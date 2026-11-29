@@ -101,9 +101,8 @@ jobs:
     permissions:
       contents: read
     steps:
-      # A run read that answers 404 just after dispatch is retried (ActionTemplates #59), which is on
-      # main but in no release yet; repin to the release that carries it.
-      - uses: The-Running-Dev/GitHub-ActionTemplates/actions/infra-deploy@6902aa7e6232397efd62782cdf6d3d3c1ca939a6 # main, after v2.4.0
+      # v2.4.1 retries a run read that answers 404 just after dispatch (ActionTemplates #59).
+      - uses: The-Running-Dev/GitHub-ActionTemplates/actions/infra-deploy@a5f124ede36c9e823fc8a7092c791a662cb5b016 # v2.4.1
         with:
           app: adventures-edge
           digest: ${{ needs.edge.outputs.digest }}
@@ -120,8 +119,8 @@ jobs:
       contents: read
     steps:
       # Both images come from this commit and deploy in one redeploy (`images`, ActionTemplates v2.4.0).
-      # Pinned with the edge deploy, for the same 404 retry; repin both to the release that carries it.
-      - uses: The-Running-Dev/GitHub-ActionTemplates/actions/infra-deploy@6902aa7e6232397efd62782cdf6d3d3c1ca939a6 # main, after v2.4.0
+      # Pinned with the edge deploy, for the same 404 retry (v2.4.1).
+      - uses: The-Running-Dev/GitHub-ActionTemplates/actions/infra-deploy@a5f124ede36c9e823fc8a7092c791a662cb5b016 # v2.4.1
         with:
           app: game-api
           images: |
