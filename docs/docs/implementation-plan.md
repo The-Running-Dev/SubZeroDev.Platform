@@ -33,7 +33,7 @@ Measured, not assumed.
 | | State |
 |---|---|
 | Game Engine | **Past MVP, and now consumable.** `@the-running-dev/game-engine` **0.4.0 is published** to GitHub Packages with a 26-entry public surface. Two further kinds and four campaign arcs beyond the MVP |
-| Platform | **D3 shipped.** Six packages — Abstractions, Core, Hosting, Observability, Persistence, Testing — build, pack and publish to a private GitHub Packages feed at an explicitly unstable 0.x, and the sample restores and runs on them ([S1–S9](https://github.com/The-Running-Dev/SubZeroDev.Platform/blob/main/design/d3/30-slices.md), merged 2026-08-03 to 2026-08-07). The public identifiers are deliberately unspent. **Proven by outside products except for migrations** ([#356](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/356)) — see §4 |
+| Platform | **D3 shipped.** Six packages — Abstractions, Core, Hosting, Observability, Persistence, Testing — build, pack and publish to a private GitHub Packages feed at an explicitly unstable 0.x, and the sample restores and runs on them ([S1–S9](https://github.com/The-Running-Dev/SubZeroDev.Platform/blob/main/design/d3/30-slices.md), merged 2026-08-03 to 2026-08-07). The public identifiers are deliberately unspent. **Outside migration consumer verified** ([#356](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/356)) — see §4 |
 | Automator | Specified, unstarted |
 | Plugin contract | **Its own repository**, [SubZeroDev.PluginContract](https://github.com/The-Running-Dev/SubZeroDev.PluginContract), public, tagged `v0.1.0`. Schemas written and validated; not yet published at version-pathed URLs |
 | Architecture specs | **Version-controlled**, [SubZeroDev.Architecture](https://github.com/The-Running-Dev/SubZeroDev.Architecture), private |
@@ -132,12 +132,11 @@ from that feed rather than from project references.
 telemetry configured by nothing but the standard registration call.** A framework whose first
 consumer needs bespoke wiring has not proven anything.
 
-> **That last criterion is met by the sample, and only by the sample.** S9.3 re-runs every S1–S8
-> assertion against the sample built on the restored packages, which proves pack, publish and
-> authenticated restore. But the sample is Platform's own, and a framework proving itself against
-> its own sample has not met the sentence above in the spirit it was written.
-> The outside proof has two halves ([#97](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/97),
-> owner's ruling of 2026-10-17, superseding 2026-10-08's).
+> **The sample supplied the initial proof.** S9.3 re-runs every S1–S8 assertion against the sample
+> built on the restored packages, proving pack, publish and authenticated restore. The outside proof
+> originally had two halves ([#97](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/97),
+> owner's ruling of 2026-10-17, superseding 2026-10-08's); FileManager now supplies the migration
+> consumer that neither half exercised.
 >
 > - **The package half.** `SubZeroDev.GameEngine`'s static host restores
 >   `SubZeroDev.Platform.Hosting` from the feed and calls `AddPlatformWebHost()` and nothing else.
@@ -163,21 +162,27 @@ consumer needs bespoke wiring has not proven anything.
 >
 > Adventures' identity replacement stays evidence only
 > ([#100](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/100)), and no Identity
-> package is created from it. Adventures is served through the edge, so one gap remains: Adventures
-> migrates with its own Node runner and the GameEngine host has no database, so **no outside consumer
-> exercises Platform's migrations yet**
-> ([#356](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/356)). Until one does,
-> **D3 is proven except for migrations.**
-
-> **2026-11-01 adopter assessment:** the inspected outside .NET candidates did not establish a
-> product-owned relational requirement: the GameEngine host is static delivery, WindowManager
-> deliberately uses hand-editable files, and WinGet does not own its source runtime. The inspected
-> database-backed products use Node. The bounded inventory, unavailable-source limits, package
-> compatibility and acceptance requirements are recorded in
-> [#356's assessment](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/356#issuecomment-6563435737).
-> The prerequisite remains an outside .NET product with a real relational schema. Automator's
-> first useful durable-execution slice is a proposed opportunity when that product starts, not
-> current adoption evidence or a scheduled dependency. **#356 stays open.**
+> package is created from it. Its Node migrations and GameEngine's persistence-free host do not
+> supply the migration proof.
+>
+> **The migration consumer is FileManager**, an outside Windows .NET product with a real SQLite
+> operation store. Its [product module](https://github.com/The-Running-Dev/SubZeroDev.FileManager/blob/30bbcd569053a88dcda03db14d6fd5d2f5480673/src/SubZeroDev.FileManager.Host/FileManagerModule.cs)
+> registers Persistence and its product migration source through the supported composition.
+> Its [host](https://github.com/The-Running-Dev/SubZeroDev.FileManager/blob/30bbcd569053a88dcda03db14d6fd5d2f5480673/src/SubZeroDev.FileManager.Host/FileManagerHost.cs)
+> calls the standard web registration and migrate-mode entry point. The pinned Platform packages
+> restore from the feed; Persistence is a transitive dependency of Identity, with no Platform
+> source checkout. The [Windows verification job](https://github.com/The-Running-Dev/SubZeroDev.FileManager/actions/runs/46317115708/job/141516438997)
+> exercises first and repeated preparation, startup over the real migrated store, and rollback
+> after a failing migration against existing jobs. The verified revision, run attempt, limitations
+> and product-owned maintenance boundary are recorded in
+> [#356](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/356).
+>
+> **D3's outside migration-consumer proof is supplied.** This is SQLite consumer evidence,
+> not a claim of an installed Windows service or a PostgreSQL product deployment. FileManager's
+> maintenance barrier and host lease protect product operations during upgrades; no new Platform
+> migration capability was needed. The bounded November 1 assessment in
+> [#356's original comment](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/356#issuecomment-6563435737)
+> remains historical; it no longer establishes that a consumer is missing.
 
 ### D4 — Extraction, on evidence *(ecosystem Phase 5)*
 
