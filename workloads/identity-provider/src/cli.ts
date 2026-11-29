@@ -11,7 +11,8 @@
  *                               print a realm's published key set, for pinning at the edge
  *   node src/cli.ts invite USERNAME --email ADDRESS [--realm NAME]
  *                               create an account and email it a link that registers a passkey and
- *                               recovery codes
+ *                               recovery codes; when the email fails, the account is kept and the
+ *                               exit is 1 with how far it got
  *   node src/cli.ts reset USERNAME [--realm NAME]
  *                               remove every credential and session of an account and email a new
  *                               link; the account and its subject are kept
@@ -103,9 +104,24 @@ async function main(command: string | undefined, argv: readonly string[]): Promi
         console.error("usage: node src/cli.ts invite USERNAME --email ADDRESS [--realm NAME]");
         return 2;
       }
-      const id = await invite(kc, one, username, email);
-      console.log(`invited ${username} to ${one.realm.realm} (${id}); the enrolment link has been emailed`);
-      return 0;
+      const realm = one.realm.realm;
+      const result = await invite(kc, one, username, email);
+      if (result.phase === "create") {
+        console.error(`whether ${username} was created in ${realm} is not known: ${result.cause}`);
+        console.error(`nothing was emailed and nothing was deleted; look ${username} up in ${realm} before inviting again (invite refuses a username that exists)`);
+        return 1;
+      }
+      if (result.submission === "acknowledged") {
+        console.log(`invited ${username} to ${realm} (${result.id}); Keycloak accepted the enrolment email for sending, which does not confirm it reached the inbox`);
+        return 0;
+      }
+      console.error(`${username} is in ${realm} (${result.id}) and the account is kept, but the enrolment email ${result.submission === "unknown" ? "may or may not have gone out" : "did not go out"}: ${result.cause}`);
+      console.error(
+        result.submission === "unknown"
+          ? `a link may already be on its way to the member; find out before acting, because \`reset ${username}\` would remove anything they have registered through it`
+          : `no link is out and the account holds no credential; once the cause is fixed, \`reset ${username}\` sends the link`,
+      );
+      return 1;
     }
     case "reset": {
       const [username] = args;
@@ -114,7 +130,7 @@ async function main(command: string | undefined, argv: readonly string[]): Promi
         return 2;
       }
       const done = await reset(kc, one, username);
-      console.log(`reset ${username} in ${one.realm.realm} (${done.id}): removed ${done.credentials} credential(s), ended every session${done.clients.length ? ` and the offline tokens of ${done.clients.join(", ")}` : ""}; a new enrolment link has been emailed`);
+      console.log(`reset ${username} in ${one.realm.realm} (${done.id}): removed ${done.credentials} credential(s), ended every session${done.clients.length ? ` and the offline tokens of ${done.clients.join(", ")}` : ""}; Keycloak accepted a new enrolment email for sending, which does not confirm it reached the inbox`);
       return 0;
     }
     default:
