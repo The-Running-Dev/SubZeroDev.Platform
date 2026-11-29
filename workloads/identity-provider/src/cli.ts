@@ -13,11 +13,26 @@
  *                               create an account and email it a link that registers a passkey and
  *                               recovery codes; when the email fails, the account is kept and the
  *                               exit is 1 with how far it got
- *   node src/cli.ts reset USERNAME [--realm NAME]
- *                               remove every credential and session of an account and email a new
- *                               link; the account and its subject are kept
+ *   node src/cli.ts reset USERNAME [--realm NAME] --state DIR
+ *                               a journalled operation: disable the account, remove every credential,
+ *                               client grant and session, enable it again and email a new link; the
+ *                               account and its subject are kept. Prints the operation id; when it is
+ *                               interrupted, the exit is 1 and `resume ID` continues it
+ *   node src/cli.ts status [ID] --state DIR
+ *                               an operation's record and what the account looks like now (changes
+ *                               nothing); every operation in the journal when no ID is given
+ *   node src/cli.ts resume ID [--realm NAME] --state DIR
+ *                               continue an unfinished operation from its record; never sends a
+ *                               second email
+ *   node src/cli.ts resend ID [--realm NAME] --state DIR
+ *                               for an operation waiting on enrolment: look at the account and, if
+ *                               nothing has been enrolled, ask for one more email; removes nothing
  *
- * jwks, invite and reset act on the members realm unless --realm names another.
+ * jwks, invite and reset act on the members realm unless --realm names another; resume and resend
+ * act on the realm the operation's record names, and refuse when --realm names another. reset,
+ * status, resume and resend exit 0 when nothing waits on the owner (the email was accepted, or the
+ * member enrolled) and 1 when something does. Their state directory (`--state DIR`, or
+ * IDP_STATE_DIR) holds the operation journal and must be outside the repository.
  *   node src/cli.ts backup --out FILE [-- COMMAND...]
  *                               dump the member database to FILE, outside the repository, with
  *                               FILE.meta.json beside it; prints only the path, size and sha256
@@ -31,7 +46,9 @@ import { pathToFileURL } from "node:url";
 
 import { KeycloakAdmin } from "./admin.ts";
 import { backup, composeDumpCommand, metaPath } from "./backup.ts";
-import { invite, reset } from "./members.ts";
+import { Journal } from "./journal.ts";
+import { invite } from "./members.ts";
+import { describe, exitCode, reset, resend, resume, status } from "./reset.ts";
 import { REALMS, check, configure, isRealmName, loadDefinition, publishedKeys } from "./realm.ts";
 import type { RealmName } from "./realm.ts";
 
@@ -69,9 +86,27 @@ function realmOption(args: readonly string[]): { realms: RealmName[]; named: boo
   return { realms: [name], named: true, rest: [...args.slice(0, at), ...args.slice(at + 2)] };
 }
 
+const JOURNALLED = new Set(["reset", "status", "resume", "resend"]);
+
+/** Takes `--state DIR` out of the arguments; IDP_STATE_DIR when absent. */
+function stateOption(args: readonly string[]): { state: string | undefined; rest: string[] } {
+  const at = args.indexOf("--state");
+  if (at < 0) return { state: process.env["IDP_STATE_DIR"] || undefined, rest: [...args] };
+  return { state: args[at + 1], rest: [...args.slice(0, at), ...args.slice(at + 2)] };
+}
+
+const print = (lines: readonly string[]): void => {
+  for (const l of lines) console.log(l);
+};
+
 async function main(command: string | undefined, argv: readonly string[]): Promise<number> {
   if (command === "backup") return runBackup(argv);
-  const { realms, named, rest: args } = realmOption(argv);
+  const { state, rest: unstated } = stateOption(argv);
+  if (command && JOURNALLED.has(command) && !state) {
+    console.error(`${command} keeps its record in a state directory outside the repository: give --state DIR, or set IDP_STATE_DIR`);
+    return 2;
+  }
+  const { realms, named, rest: args } = realmOption(unstated);
   // Commands about one account or one key set default to the members realm.
   const one = loadDefinition(process.env, named ? realms[0] : "members");
   const kc = adminFromEnv();
@@ -126,15 +161,59 @@ async function main(command: string | undefined, argv: readonly string[]): Promi
     case "reset": {
       const [username] = args;
       if (!username || username.startsWith("--")) {
-        console.error("usage: node src/cli.ts reset USERNAME [--realm NAME]");
+        console.error("usage: node src/cli.ts reset USERNAME [--realm NAME] --state DIR");
         return 2;
       }
-      const done = await reset(kc, one, username);
-      console.log(`reset ${username} in ${one.realm.realm} (${done.id}): removed ${done.credentials} credential(s), ended every session${done.clients.length ? ` and the offline tokens of ${done.clients.join(", ")}` : ""}; Keycloak accepted a new enrolment email for sending, which does not confirm it reached the inbox`);
-      return 0;
+      const journal = new Journal(state!);
+      let id: string | undefined;
+      try {
+        const done = await reset(kc, journal, one, username, { started: (r) => void (id = r.id, console.log(`operation ${r.id}: resetting ${username} in ${r.realm}`)) });
+        print(describe(done));
+        return exitCode(done);
+      } catch (e) {
+        if (id === undefined) throw e;
+        console.error(`operation ${id} was interrupted: ${e instanceof Error ? e.message : String(e)}`);
+        print(describe(journal.read(id)));
+        console.error(`\`resume ${id}\` continues it from its record`);
+        return 1;
+      }
+    }
+    case "status": {
+      const journal = new Journal(state!);
+      const [id] = args;
+      if (!id) {
+        const all = journal.list();
+        if (!all.length) console.log(`no operations in ${journal.dir}`);
+        for (const r of all) console.log(`${r.id} ${r.phase} ${r.realm} ${r.user} started ${r.started}`);
+        return 0;
+      }
+      const seen = await status(kc, journal, id);
+      print(describe(seen.record, seen.observed));
+      if (!seen.observed) console.log(`the account was not looked at: the operation belongs to ${seen.record.instance}, not ${kc.baseUrl}`);
+      return exitCode(seen.record);
+    }
+    case "resume":
+    case "resend": {
+      const [id] = args;
+      if (!id || id.startsWith("--")) {
+        console.error(`usage: node src/cli.ts ${command} ID [--realm NAME] --state DIR`);
+        return 2;
+      }
+      const journal = new Journal(state!);
+      const opts = named ? { realm: one.realm.realm } : {};
+      try {
+        const done = await (command === "resume" ? resume : resend)(kc, journal, id, opts);
+        print(describe(done));
+        return exitCode(done);
+      } catch (e) {
+        const r = journal.find(id);
+        console.error(`${command} ${id}: ${e instanceof Error ? e.message : String(e)}`);
+        if (r) print(describe(r));
+        return 1;
+      }
     }
     default:
-      console.error("usage: node src/cli.ts configure | check | jwks | invite USERNAME --email ADDRESS | reset USERNAME | backup --out FILE  (add --realm NAME for one realm)");
+      console.error("usage: node src/cli.ts configure | check | jwks | invite USERNAME --email ADDRESS | reset USERNAME | status [ID] | resume ID | resend ID | backup --out FILE  (add --realm NAME for one realm; --state DIR for reset, status, resume and resend)");
       return 2;
   }
 }

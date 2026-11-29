@@ -1061,3 +1061,39 @@ behaviour, come next, in the same review's step 2. So do bounded request deadlin
 lifetime (15 minutes proposed) is still the owner's. Nothing here closes R1 or D6, and nothing live
 was touched.
 Reversibility: cheap. It is the behaviour of one operator command; no stored state changes shape.
+
+### 2026-11-30 — The owner reset is a journalled operation that `status`, `resume` and `resend` continue
+
+Context: `reset` removed the credentials, ended the sessions, revoked the grants and sent the link as
+separate admin requests, in memory. Each commits on its own. A crash or a lost answer partway left an
+account with some of its credentials and sessions, enabled, and nothing that recorded how far the reset
+got; repeating it could send a second link, or remove what the member had just registered through the
+first. The 2026-11-29 entry left a resume or resend command with durable state as the next step.
+Chosen: `reset` writes a record to a journal in an owner-named state directory outside the repository
+(`--state DIR` or `IDP_STATE_DIR`) before its first request and after each step: disable (read back),
+revoke (logout, grants, credentials, then read back empty and still disabled; a 404 counts as removed
+only when the account is present and the thing is no longer listed), enable (read back), mail (the
+attempt recorded as sending before the request, its outcome after, as `invite` classifies it). The
+record holds the account's id, salted fingerprints of its username and address, and what was found and
+removed; never a token, code, address or link. `status` reads the record and the account and changes
+neither. `resume` continues from the record and never sends a second email. `resend` removes nothing
+and asks for one more email while nothing is enrolled. Before any email the account is looked at: the
+operation stops when the account is gone, its address changed, it was disabled after the reset enabled
+it, or the enrolment is partial, and completes when a passkey and recovery codes are both registered
+again. A new reset refuses an account with an unfinished operation, and an account already disabled
+(a suspension, or a reset whose record was lost). Every command is bound to the instance, realm and
+account its record names, and takes a per-account lock in the state directory.
+Rejected: **retrying inside one command**, which a crash still interrupts and which cannot tell a lost
+answer from a refusal. **Removing credentials before disabling**, which lets a member sign in, or enrol
+through an old link, between the steps. **Re-enabling an account found disabled at the email step**,
+which would undo a suspension made after the reset. **Storing the username or address in the record**,
+which puts personal data on the owner's disk for no gain over a fingerprint.
+Not settled here: whether `resend` should be allowed while an earlier link may still be valid (it is
+allowed, and says a second link is valid alongside the first). More than one writer per account: the
+lock serializes commands sharing one state directory on one machine, not another directory, another
+machine or the Admin Console. The link lifetime is still Keycloak's default; 15 minutes is only a
+proposal and is the owner's. An invitation link sent before the reset stays valid once the account is
+enabled again. `invite` is not journalled yet. Bounded request deadlines are still open. Nothing here
+closes R1 or D6, and nothing live was touched.
+Reversibility: cheap. It is the behaviour of operator commands; the journal is local to the owner's
+machine and holds nothing another workload reads.

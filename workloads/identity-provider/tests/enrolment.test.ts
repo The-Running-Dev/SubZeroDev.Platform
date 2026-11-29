@@ -1,12 +1,18 @@
 /**
  * Enrolment and the owner reset (decided 2026-11-27): `invite` creates the account and Keycloak
- * emails it a link that registers a passkey and recovery codes; `reset` removes every credential,
- * ends every session and offline token, and sends a new link to the same account. The links arrive at
+ * emails it a link that registers a passkey and recovery codes; `reset` (the journalled operation in
+ * `reset.ts`) removes every credential, ends every session and offline token, and sends a new link to
+ * the same account, and `resume` completes it once the member has enrolled again. The links arrive at
  * the compose mail catcher. Synthetic members only; test secrets only.
  */
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { invite, reset } from "../src/members.ts";
+import { Journal } from "../src/journal.ts";
+import { invite } from "../src/members.ts";
+import { reset, resume } from "../src/reset.ts";
 import { check, configure } from "../src/realm.ts";
 import { Authenticator } from "./support/authenticator.ts";
 import { addressOf, credentials, decode, describeWalk, enrol, environment, followLink, removeMembers, takeLink, walk } from "./support/members.ts";
@@ -73,10 +79,14 @@ describe.skipIf(!e)("enrolment and the owner reset", () => {
     expect(offline.tokens?.refresh_token, describeWalk(offline)).toBeDefined();
     expect(decode(offline.tokens!.refresh_token!).payload["typ"]).toBe("Offline");
 
-    const done = await reset(env.kc, env.def, member.username);
-    expect(done.id).toBe(member.id);
-    expect(done.credentials).toBe(2);
-    expect(done.clients).toContain("game-cli");
+    const journal = new Journal(mkdtempSync(join(tmpdir(), "idp-reset-")));
+    const done = await reset(env.kc, journal, env.def, member.username);
+    expect(done.user).toBe(member.id);
+    expect(done.phase).toBe("mail");
+    expect(done.secured).toBeDefined();
+    expect(done.mail.at(-1)?.submission).toBe("acknowledged");
+    expect(done.found.credentials).toHaveLength(2);
+    expect(done.found.consents).toContain("game-cli");
     expect(await credentials(env, member.id)).toEqual([]);
     expect(await refresh(env, online.tokens!.refresh_token!)).toBe(400);
     expect(await refresh(env, offline.tokens!.refresh_token!)).toBe(400);
@@ -92,10 +102,14 @@ describe.skipIf(!e)("enrolment and the owner reset", () => {
     const back = await walk(env, "game-cli", member.username, { passkey });
     expect(back.tokens, describeWalk(back)).toBeDefined();
     expect(decode(back.tokens!.access_token).payload["sub"]).toBe(member.id);
+    // The operation sees the new passkey and codes and completes, without sending or removing anything.
+    expect((await resume(env.kc, journal, done.id)).phase).toBe("completed");
+    expect(await types(env, member.id)).toEqual(["recovery-authn-codes", "webauthn-passwordless"]);
   });
 
   it("reset refuses a member that does not exist", async () => {
-    await expect(reset(env.kc, env.def, `${PREFIX}-nobody`)).rejects.toThrow(/does not exist/);
+    const journal = new Journal(mkdtempSync(join(tmpdir(), "idp-reset-")));
+    await expect(reset(env.kc, journal, env.def, `${PREFIX}-nobody`)).rejects.toThrow(/does not exist/);
   });
 
   it("check names a drifted session lifetime and a drifted mail server, and configure puts them back", async () => {
