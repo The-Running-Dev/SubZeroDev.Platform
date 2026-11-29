@@ -128,9 +128,10 @@ The first apply was done on 2026-11-28. Two things it showed:
 
   The host was upgraded to Portainer 2.45.4 on 2026-11-29. From 2.45 Portainer deploys after it
   answers, so the timeout should not recur, and `modules/app`'s `portainer_deploys_asynchronously`
-  check passes. No create or redeploy has run through 2.45 here yet. If an `EOF` comes back, the
-  module README's "Portainer older than 2.45" section gives the recovery: after an update, wait and
-  run `plan`; after a create, wait and `apply` again, which adopts the stack by name.
+  check passes. The first redeploy through 2.45, on 2026-11-29, took 1m44s and finished without an
+  `EOF`. If an `EOF` comes back, the module README's "Portainer older than 2.45" section gives the
+  recovery: after an update, wait and run `plan`; after a create, wait and `apply` again, which adopts
+  the stack by name.
 - **Replacing `random_password.bootstrap_admin` changes only the stack's environment.** Keycloak reads
   the bootstrap variables on its first boot only, so the stored password stays the old one. To rotate
   it, apply the replacement, then set the new value from `tofu output -raw admin_password` through the
@@ -144,6 +145,32 @@ State is in R2 at `apps/subzerodev-platform-identity-provider.tfstate`, encrypte
 
 The database is the named volume `identity-provider_postgres`. Removing the stack in Portainer does not
 remove it.
+
+## Rotating the database password
+
+Like the bootstrap admin password, `POSTGRES_PASSWORD` is read once: Postgres reads it only when it
+initializes the volume, so replacing it changes the stack's environment and Keycloak's
+`KC_DB_PASSWORD`, not the `keycloak` role. Rotate it in three steps, so Keycloak never starts with a
+password the database refuses:
+
+1. Replace the password in state only. This touches no stack:
+
+   ```powershell
+   ./deploy/tofu.ps1 identity-provider apply '-replace=module.app.random_password.generated["POSTGRES_PASSWORD"]' '-target=module.app.random_password.generated["POSTGRES_PASSWORD"]'
+   ```
+
+2. Set the new value on the role in the running database. Read it from
+   `./deploy/tofu.ps1 identity-provider show -json` (`module.app`, the `result` of
+   `random_password.generated["POSTGRES_PASSWORD"]`) into a variable, never to the screen, and send
+   `ALTER USER keycloak WITH PASSWORD '<value>';` on standard input to
+   `docker exec -i identity-provider-db-1 psql -U keycloak -d keycloak -v ON_ERROR_STOP=1` on the host,
+   so the value is not in a command line. Keycloak's open connections keep working.
+3. `./deploy/tofu.ps1 identity-provider apply`. Portainer redeploys the stack and Keycloak starts with
+   the new value. Check that Keycloak is healthy, its log has no `password authentication failed`, the
+   `members` and `operators` discovery documents answer `200`, and a second `plan` is clean.
+
+The password was rotated this way on 2026-11-29, after the first apply's value had shown in an
+operator's terminal.
 
 ## Open, and not settled here
 
