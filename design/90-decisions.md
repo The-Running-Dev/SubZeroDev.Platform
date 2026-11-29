@@ -1035,3 +1035,29 @@ later changes, and each one's first apply is an operator step.
 Reversibility: cheap for the lifetimes, the sender and OD-16, which are configuration or a label.
 Expensive for the relying-party ID and the issuer host: once anyone has enrolled, changing either
 means every account re-enrols and every edge re-pins.
+
+### 2026-11-29 — `invite` keeps the account it made when the email fails, and reports how far it got
+
+Context: `invite` creates the account and then asks Keycloak to email the enrolment link, as two
+admin requests. When the email request threw, it deleted the account, so the invite could be
+repeated. That was never an owner ruling; it was in the code and the README. The 28 Nov reliability
+review found what it does when the failure is uncertain. If Keycloak sent the email and only the
+answer was lost, the delete leaves a live link naming a subject that no longer exists. If the member
+follows that link before the delete lands, the delete removes an enrolled account. A lost create
+answer, or a Location the code could not use, left an account no one was told about.
+Chosen: `invite` never deletes. Its answer says how far it got. On the create side it throws when
+nothing was created (bad input, an existing username, a 4xx, no admin token). It reports creation
+unknown, with no id, when the create went out and the answer was lost, was 5xx, or had no Location
+naming a user of the realm. Then nothing is mailed, deleted or taken over. On the email side it
+answers the account's id with `acknowledged` (a 2xx, which is accepted for sending, not delivered),
+`rejected` (a 4xx), `unknown` (a 5xx or a lost answer) or `not-attempted` (never sent). The CLI
+exits 1 for everything but `acknowledged` and says which state it is in.
+Rejected: **keeping the delete**, which orphans a sent link and can delete an enrolled account.
+**Finding the account by username after a lost create answer and carrying on**, which can take over
+an account someone else made under that name in the meantime. **Recommending `reset` as the resend
+after `unknown`**, which removes anything the member registered through a link that did go out.
+Not settled here: a resume or resend command with durable state, and the reset's own partial-failure
+behaviour, come next, in the same review's step 2. So do bounded request deadlines. The link
+lifetime (15 minutes proposed) is still the owner's. Nothing here closes R1 or D6, and nothing live
+was touched.
+Reversibility: cheap. It is the behaviour of one operator command; no stored state changes shape.

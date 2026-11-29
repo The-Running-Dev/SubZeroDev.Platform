@@ -63,8 +63,23 @@ The address is admin-only: no member can see or change it, and no token carries 
 on "Perform the following action(s)", registers a passkey, then shows the recovery codes, and ends on
 "Your account has been updated." The account holds no credential until the member follows the link,
 and the link works once. It lasts Keycloak's default for links an administrator sends (12 hours); that
-lifetime is not decided. `invite` refuses a username that exists. When the link cannot be sent, it
-removes the account it made, so the invite can be repeated.
+lifetime is not decided. `invite` refuses a username that exists.
+
+Creating the account and sending the email are two admin requests, and neither can be taken back
+once Keycloak has carried it out. So `invite` never deletes the account it made (decided
+2026-11-29). It reports how far it got:
+
+- **Accepted** (exit 0): Keycloak took the email for sending. That is not proof it reached the
+  inbox.
+- **Refused or not sent** (exit 1): Keycloak answered 4xx to the email, or the request never went
+  out. No link is out and the account holds no credential. Once the cause is fixed,
+  `reset USERNAME` sends the link to the same account.
+- **Unknown** (exit 1): Keycloak answered 5xx, or the answer was lost after the request went out. A
+  link may be on its way and names this account. Find out before acting: `reset` would remove
+  anything the member has registered through it.
+- **Creation unknown** (exit 1): the create's answer was lost, was 5xx, or had no Location naming a
+  user of the realm. An account may exist under the username. Nothing was mailed to it, deleted or
+  taken over. Look the username up before inviting again.
 
 When a member has lost their passkeys and their recovery codes, the owner resets them:
 
@@ -262,6 +277,18 @@ npm run cli -- invite USERNAME --email ADDRESS --realm operators
   member again under the same `sub`;
 - `reset` refuses a member that does not exist;
 - `check` names a drifted SSO lifetime and a drifted mail host, and `configure` puts both back.
+
+`tests/invite-outcomes.test.ts` runs without Keycloak, against a local stand-in for the admin API that
+can refuse a request, fail it, or carry it out and drop the connection before answering. In both
+realms it proves:
+
+- when the email is refused, or its answer is lost after Keycloak accepted it, the account and its
+  id stay, `invite` answers `rejected` or `unknown`, and nothing is deleted;
+- an accepted email is answered `acknowledged`, and a 5xx from the email is `unknown`;
+- when the create's answer is lost, is 5xx, has no Location, or names another realm, `invite`
+  answers creation unknown with no id, and mails, deletes and takes over nothing;
+- a create Keycloak refuses throws and leaves nothing behind;
+- a username whose invitation is still waiting on its email is refused by a second `invite`.
 
 `tests/account.test.ts` proves the account actions:
 

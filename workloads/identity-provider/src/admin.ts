@@ -13,13 +13,33 @@ export interface AdminConnection {
   bootstrapWaitMs?: number;
 }
 
+/** Keycloak answered, with a status that is not 2xx. */
 export class AdminError extends Error {
   readonly status: number;
+  readonly method: string;
+  readonly path: string;
   readonly body: string;
   constructor(status: number, method: string, path: string, body: string) {
     super(`Keycloak admin ${method} ${path} answered ${status}: ${body.slice(0, 400)}`);
     this.status = status;
+    this.method = method;
+    this.path = path;
     this.body = body;
+  }
+}
+
+/**
+ * An admin request was sent and no complete answer came back: the connection failed or closed, or
+ * the body could not be read. Keycloak may or may not have carried it out, so a caller must not
+ * treat it as either.
+ */
+export class UncertainRequestError extends Error {
+  readonly method: string;
+  readonly path: string;
+  constructor(method: string, path: string, cause: unknown) {
+    super(`Keycloak admin ${method} ${path} got no complete answer: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    this.method = method;
+    this.path = path;
   }
 }
 
@@ -66,17 +86,26 @@ export class KeycloakAdmin {
     }
   }
 
-  /** Any admin call; answers the raw status, body and Location header without throwing. */
+  /**
+   * Any admin call; answers the raw status, body and Location header without throwing on a status.
+   * The admin token is fetched first, so a failure there means the call was never sent. Once it is
+   * sent, a lost or unreadable answer throws `UncertainRequestError`.
+   */
   async raw(method: string, path: string, json?: unknown): Promise<{ status: number; body: string; location: string | null }> {
-    const response = await fetch(`${this.baseUrl}/admin${path}`, {
-      method,
-      headers: {
-        authorization: `Bearer ${await this.accessToken()}`,
-        ...(json === undefined ? {} : { "content-type": "application/json" }),
-      },
-      ...(json === undefined ? {} : { body: JSON.stringify(json) }),
-    });
-    return { status: response.status, body: await response.text(), location: response.headers.get("location") };
+    const token = await this.accessToken();
+    try {
+      const response = await fetch(`${this.baseUrl}/admin${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          ...(json === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(json === undefined ? {} : { body: JSON.stringify(json) }),
+      });
+      return { status: response.status, body: await response.text(), location: response.headers.get("location") };
+    } catch (e) {
+      throw new UncertainRequestError(method, path, e);
+    }
   }
 
   /** An admin call that must succeed (2xx). */

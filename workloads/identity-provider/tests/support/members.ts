@@ -322,8 +322,11 @@ export async function enrol(e: Environment, prefix: string, want: { passkey?: bo
   const passkey = new Authenticator(e.base);
   const actions = [...(want.passkey ? ["webauthn-register-passwordless"] : []), ...(want.codes ? ["CONFIGURE_RECOVERY_AUTHN_CODES"] : [])];
   let id: string;
-  if (actions.length === 2) id = await invite(e.kc, e.def, username, email);
-  else {
+  if (actions.length === 2) {
+    const invited = await invite(e.kc, e.def, username, email);
+    if (invited.phase !== "mail" || invited.submission !== "acknowledged") throw new Error(`inviting ${username} stopped: ${JSON.stringify(invited)}`);
+    id = invited.id;
+  } else {
     id = KeycloakAdmin.createdId((await e.kc.call("POST", users(e), { username, email, enabled: true })).location);
     if (!actions.length) return { id, username, passkey, codes: [] };
     await e.kc.call("PUT", `${users(e)}/${id}/execute-actions-email`, actions);

@@ -35,7 +35,9 @@ describe.skipIf(!e)("enrolment and the owner reset", () => {
 
   it("an invited member follows the emailed link to a passkey and recovery codes, and signs in", async () => {
     const username = `${PREFIX}-new`;
-    const id = await invite(env.kc, env.def, username, addressOf(username));
+    const invited = await invite(env.kc, env.def, username, addressOf(username));
+    expect(invited).toMatchObject({ phase: "mail", submission: "acknowledged" });
+    const id = invited.phase === "mail" ? invited.id : "";
     expect(await credentials(env, id)).toEqual([]);
     const link = await takeLink(addressOf(username));
     const passkey = new Authenticator(env.base);
