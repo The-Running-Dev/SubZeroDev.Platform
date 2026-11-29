@@ -118,18 +118,19 @@ The first apply is an operator step.
 
 The first apply was done on 2026-11-28. Two things it showed:
 
-- **Portainer answers `EOF` on a stack create or redeploy.** Compose waits for the health checks, which
-  takes longer than the roughly 100 seconds Cloudflare allows the proxied API. Portainer still finishes,
-  about 70 seconds later. Portainer before 2.45 deploys inside the request; from 2.45 it does not, and
-  the timeout goes away. Until the host is upgraded, `modules/app` v2.6.0 warns on every `plan`
-  (check `portainer_deploys_asynchronously`). After an `EOF` on an update, wait and run `plan`; it is
-  clean once the redeploy is done. After an `EOF` on the create, the stack exists but is not in state.
-  The module README's "Portainer older than 2.45" section gives the shorter recovery: wait, then
-  `apply` again, which adopts the stack by name. That path has not been run here yet. The first apply
-  imported it instead: `tofu import module.app.portainer_stack.this 3-<stack id>-standalone-repository`,
-  then check that `plan` shows an update in place, not a replacement. The import leaves
-  `additional_files` empty, which forces a replacement; set it in state to
-  `["deploy/identity-provider/compose.tunnel.yaml"]`.
+- **Portainer answered `EOF` on the stack create.** Compose waits for the health checks, which takes
+  longer than the roughly 100 seconds Cloudflare allows the proxied API, and Portainer before 2.45
+  deploys inside the request. Portainer still finished, about 70 seconds later, so the stack existed
+  but was not in state. The first apply imported it:
+  `tofu import module.app.portainer_stack.this 3-<stack id>-standalone-repository`, then checked that
+  `plan` showed an update in place, not a replacement. The import leaves `additional_files` empty,
+  which forces a replacement; it was set in state to `["deploy/identity-provider/compose.tunnel.yaml"]`.
+
+  The host was upgraded to Portainer 2.45.4 on 2026-11-29. From 2.45 Portainer deploys after it
+  answers, so the timeout should not recur, and `modules/app`'s `portainer_deploys_asynchronously`
+  check passes. No create or redeploy has run through 2.45 here yet. If an `EOF` comes back, the
+  module README's "Portainer older than 2.45" section gives the recovery: after an update, wait and
+  run `plan`; after a create, wait and `apply` again, which adopts the stack by name.
 - **Replacing `random_password.bootstrap_admin` changes only the stack's environment.** Keycloak reads
   the bootstrap variables on its first boot only, so the stored password stays the old one. To rotate
   it, apply the replacement, then set the new value from `tofu output -raw admin_password` through the
