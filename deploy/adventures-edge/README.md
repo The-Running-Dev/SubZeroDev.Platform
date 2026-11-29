@@ -68,7 +68,7 @@ Actions write on SubZeroDev.Infra only). `GITHUB_TOKEN` falls back to `gh auth t
 
 ## First apply
 
-1. SubZeroDev.Infra's `modules/app` must be at `v2.5.0` (the `ref` in `main.tf`); `tofu init` fails until
+1. SubZeroDev.Infra's `modules/app` must be at `v2.6.0` (the `ref` in `main.tf`); `tofu init` fails until
    that tag exists.
 2. `./deploy/tofu.ps1 adventures-edge plan`. Expect the stack, the tunnel and its DNS record, the
    `production` environment, `INFRA_DISPATCH_TOKEN` and `DEPLOY_ADVENTURES_EDGE_ENABLED` to be created.

@@ -74,7 +74,7 @@ Credentials are the same User-scope variables as `deploy/adventures-edge`, witho
 
 ## First apply
 
-1. `deploy/adventures-edge` is applied, and SubZeroDev.Infra's `modules/app` is at `v2.5.0`.
+1. `deploy/adventures-edge` is applied, and SubZeroDev.Infra's `modules/app` is at `v2.6.0`.
 2. `./deploy/tofu.ps1 game-api plan`, then `apply`. The platform stack comes up first, then `game-api`.
    game-service migrates its schema on start; on a cold host it may restart until Postgres is ready.
 3. `GET https://game-api.subzerodev.com/health/deployed` answers `200` with the commit of the initial
