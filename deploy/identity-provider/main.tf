@@ -69,7 +69,7 @@ resource "random_password" "bootstrap_admin" {
 }
 
 module "app" {
-  source = "git::https://github.com/The-Running-Dev/SubZeroDev.Infra.git//modules/app?ref=v2.5.0"
+  source = "git::https://github.com/The-Running-Dev/SubZeroDev.Infra.git//modules/app?ref=v2.6.0"
 
   name          = "identity-provider" # Stack and Compose project name; it names the volume, so it never changes
   repository    = "The-Running-Dev/SubZeroDev.Platform"

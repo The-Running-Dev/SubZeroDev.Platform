@@ -105,7 +105,7 @@ The first apply is an operator step.
    `docker network inspect`). Docker refuses to create an overlapping network, so a clash fails the
    stack; it does not shadow anything. Choosing another subnet means changing the subnet, the range,
    the proxy's address and `--proxy-trusted-addresses` in `compose.yaml` together.
-2. SubZeroDev.Infra's `modules/app` must be at `v2.5.0` (the `ref` in `main.tf`).
+2. SubZeroDev.Infra's `modules/app` must be at `v2.6.0` (the `ref` in `main.tf`).
 3. `./deploy/tofu.ps1 identity-provider plan`. Expect the stack, the tunnel and its configuration, the
    `id` DNS record and the two passwords to be created, and nothing in GitHub.
 4. `./deploy/tofu.ps1 identity-provider apply`. Then
@@ -120,11 +120,16 @@ The first apply was done on 2026-11-28. Two things it showed:
 
 - **Portainer answers `EOF` on a stack create or redeploy.** Compose waits for the health checks, which
   takes longer than the roughly 100 seconds Cloudflare allows the proxied API. Portainer still finishes,
-  about 70 seconds later. After an `EOF` on an update, wait and run `plan`; it is clean once the redeploy
-  is done. After an `EOF` on the create, the stack exists but is not in state: import it with
-  `tofu import module.app.portainer_stack.this 3-<stack id>-standalone-repository`, then check that
-  `plan` shows an update in place, not a replacement. The import leaves `additional_files` empty, which
-  forces a replacement; set it in state to `["deploy/identity-provider/compose.tunnel.yaml"]`.
+  about 70 seconds later. Portainer before 2.45 deploys inside the request; from 2.45 it does not, and
+  the timeout goes away. Until the host is upgraded, `modules/app` v2.6.0 warns on every `plan`
+  (check `portainer_deploys_asynchronously`). After an `EOF` on an update, wait and run `plan`; it is
+  clean once the redeploy is done. After an `EOF` on the create, the stack exists but is not in state.
+  The module README's "Portainer older than 2.45" section gives the shorter recovery: wait, then
+  `apply` again, which adopts the stack by name. That path has not been run here yet. The first apply
+  imported it instead: `tofu import module.app.portainer_stack.this 3-<stack id>-standalone-repository`,
+  then check that `plan` shows an update in place, not a replacement. The import leaves
+  `additional_files` empty, which forces a replacement; set it in state to
+  `["deploy/identity-provider/compose.tunnel.yaml"]`.
 - **Replacing `random_password.bootstrap_admin` changes only the stack's environment.** Keycloak reads
   the bootstrap variables on its first boot only, so the stored password stays the old one. To rotate
   it, apply the replacement, then set the new value from `tofu output -raw admin_password` through the
