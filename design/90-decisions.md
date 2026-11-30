@@ -1140,3 +1140,27 @@ single-host recorder is acceptable at the owner's scale is to be decided when th
 Retention, backup frequency, and what to do when a gap cannot be closed stay open. Nothing here
 closes R1 or D6, and nothing live was touched.
 Reversibility: cheap. Nothing was built or removed.
+
+### 2026-11-30 — D6: members a restore leaves with no way to sign in get an owner reset after it reopens
+
+Context: a restore replays only removals recorded after the backup, never additions. A member who
+added passkey B after the backup and then removed passkey A comes back with neither: no passkey and no
+recovery codes (`carol` in G1). identity-restore found these members and held the realm unless
+`--allow-replay-lockouts` was passed, with how to recover them left as D6. The 2026-11-27 ruling made
+recovery codes, then an owner reset, the only way back, and the owner reset is now a journalled,
+resumable operation (2026-11-30).
+Chosen: the realm reopens and the owner resets each member the replay left with nothing. The restore
+report names them in `resetsOwed`, with the identity-provider `reset` command for each; the CLI also
+prints each to stderr. The acknowledgment flag is now `--accept-resets-owed`: without it the realm
+stays held and the blocking finding names the members. The reset keeps the member's account, subject
+and everything a consumer stored under it; the member enrols a passkey again from the new link.
+Rejected: **holding the realm until each member is recovered**, which locks everyone out and cannot
+finish, because a reset link cannot be used while the realm is held. **Skipping a replayed removal
+when it would leave nothing**, which undoes a removal that may have been a lost or compromised device.
+**The restore sending the reset links itself**, which puts email sending inside the restore workload,
+against the 2026-11-27 ruling that the reset is an owner act.
+Not settled here: R1 stays open, as do the other residual exposures in the identity-restore README.
+A member who enrolled after the backup is gone entirely; inviting them again makes a new subject,
+which this does not cover. Nothing live was touched.
+Reversibility: cheap. It is a policy in the restore's report and one flag; no restore has run in
+production.
