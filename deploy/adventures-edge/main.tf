@@ -51,6 +51,12 @@ provider "github" {
   owner = "The-Running-Dev" # GITHUB_TOKEN
 }
 
+# SubZeroDev.Infra has another owner, so the app record is written through this provider, not the module's.
+provider "github" {
+  alias = "infra"
+  owner = "AbsoluteZeroDev" # GITHUB_TOKEN
+}
+
 provider "portainer" {
   endpoint = var.portainer_url
   api_key  = var.portainer_api_key
@@ -90,6 +96,22 @@ module "app" {
   }
   git_credentials = null # the repository is public
   registry_ids    = [1]  # the shared ghcr.io registry
+
+  write_app_record = false # written below, through github.infra
+}
+
+# The record Infra's deploy workflow validates every dispatch against.
+resource "github_actions_environment_variable" "app" {
+  provider      = github.infra
+  repository    = split("/", module.app.app_record.repository)[1]
+  environment   = module.app.app_record.environment
+  variable_name = module.app.app_record.variable_name
+  value         = module.app.app_record.value
+}
+
+moved {
+  from = module.app.github_actions_environment_variable.app[0]
+  to   = github_actions_environment_variable.app
 }
 
 output "public_url" {
