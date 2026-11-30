@@ -1097,3 +1097,27 @@ enabled again. `invite` is not journalled yet. Bounded request deadlines are sti
 closes R1 or D6, and nothing live was touched.
 Reversibility: cheap. It is the behaviour of operator commands; the journal is local to the owner's
 machine and holds nothing another workload reads.
+
+### 2026-11-30 — An operator pulls the production identity backup over a remote Docker host; the scheduled copy comes next
+
+Context: `backup` read the `db` container through the `docker` on the machine it ran on, so it could
+back up a local stack but not `deploy/identity-provider` on the VPS. There was no off-host copy of the
+member realm, whose dump is the only home of its signing keys and members' credentials.
+Chosen: `backup --docker-host URL` (or `IDP_DOCKER_HOST`) passes the engine to every `docker` command
+as `-H`: the container lookup, the `pg_dump` and a reading of the database's clock. The dump streams
+to the operator's disk under the same guards as before (outside the repository, never overwritten,
+mode 0600, nothing left on failure). The sidecar keeps its four keys. Because the dump is timed by two
+clocks, `startedAtMs` is the earlier of the operator's clock and the database's before the dump and
+`finishedAtMs` the later after it, so a skew widens the replay window instead of opening a gap. A
+clock that cannot be read fails the backup. A command after `--` runs as given, so `--docker-host` is
+refused with it. Nothing in the deployment changes.
+Rejected: **a backup service on the host first**, which is the next step but needs a bucket, a token and
+a key the owner has not issued; a manual pull is available now. **Trusting the operator's clock alone**,
+which a remote host's skew could put after the snapshot and open a gap in the replay. **Copying a dump
+written on the host**, which leaves a secret on the host's disk.
+Not settled here: the scheduled push (a service in `deploy/identity-provider` that encrypts to a public
+key whose private half stays off-host, and writes through a write-only R2 token) is the next change.
+Retention is not decided, and nothing deletes a dump. The SSH leg was not exercised by the tests; it is
+Docker's own transport. No production backup has been taken by this change. Nothing here closes R1 or
+D6, and nothing live was touched.
+Reversibility: cheap. It is an operator command's option; the deployment is unchanged.

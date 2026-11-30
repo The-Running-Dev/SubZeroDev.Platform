@@ -33,9 +33,11 @@
  * status, resume and resend exit 0 when nothing waits on the owner (the email was accepted, or the
  * member enrolled) and 1 when something does. Their state directory (`--state DIR`, or
  * IDP_STATE_DIR) holds the operation journal and must be outside the repository.
- *   node src/cli.ts backup --out FILE [-- COMMAND...]
+ *   node src/cli.ts backup --out FILE [--docker-host URL | -- COMMAND...]
  *                               dump the member database to FILE, outside the repository, with
- *                               FILE.meta.json beside it; prints only the path, size and sha256
+ *                               FILE.meta.json beside it; prints only the path, size and sha256.
+ *                               --docker-host (or IDP_DOCKER_HOST) reads the stack on another
+ *                               machine's Docker, such as ssh://user@vps for the deployed stack
  *
  * Environment: KC_BASE_URL (default http://localhost:8180), KC_BOOTSTRAP_ADMIN_USERNAME (default
  * bootstrap-admin), KC_BOOTSTRAP_ADMIN_PASSWORD (required), and IDP_<NAME> to override a value in
@@ -45,7 +47,7 @@
 import { pathToFileURL } from "node:url";
 
 import { KeycloakAdmin } from "./admin.ts";
-import { backup, composeDumpCommand, metaPath } from "./backup.ts";
+import { backup, composeClock, composeDb, composeDumpCommand, dockerTarget, metaPath } from "./backup.ts";
 import { Journal } from "./journal.ts";
 import { invite } from "./members.ts";
 import { describe, exitCode, reset, resend, resume, status } from "./reset.ts";
@@ -63,15 +65,28 @@ export function adminFromEnv(env: NodeJS.ProcessEnv = process.env): KeycloakAdmi
 }
 
 async function runBackup(args: readonly string[]): Promise<number> {
-  const at = args.indexOf("--out");
-  const out = at >= 0 ? args[at + 1] : undefined;
-  if (!out) {
-    console.error("usage: node src/cli.ts backup --out FILE [-- COMMAND...]");
+  const sep = args.indexOf("--");
+  const own = sep >= 0 ? args.slice(0, sep) : args;
+  const value = (flag: string) => { const at = own.indexOf(flag); return at >= 0 ? own[at + 1] : undefined; };
+  const out = value("--out");
+  const host = own.includes("--docker-host") ? value("--docker-host") : dockerTarget().host;
+  if (!out || out.startsWith("--") || (own.includes("--docker-host") && (!host || host.startsWith("--")))) {
+    console.error("usage: node src/cli.ts backup --out FILE [--docker-host URL | -- COMMAND...]");
     return 2;
   }
-  const sep = args.indexOf("--");
-  const command = sep >= 0 ? args.slice(sep + 1) : composeDumpCommand();
-  const meta = await backup(out, command);
+  if (sep >= 0 && host) {
+    console.error("backup: a dump command after -- runs as given, so --docker-host and IDP_DOCKER_HOST cannot apply to it");
+    return 2;
+  }
+  let meta;
+  if (sep >= 0) meta = await backup(out, args.slice(sep + 1));
+  else {
+    const target = { host };
+    const project = process.env["IDP_COMPOSE_PROJECT"] ?? "identity-provider";
+    const container = composeDb(project, target);
+    console.log(`from the db container ${container.slice(0, 12)} of compose project ${project} on ${host ?? "the local Docker"}`);
+    meta = await backup(out, composeDumpCommand(container, target), Date.now, composeClock(container, target));
+  }
   console.log(`backup ${out} (${meta.bytes} bytes, sha256 ${meta.sha256})`);
   console.log(`metadata ${metaPath(out)}`);
   return 0;
@@ -213,7 +228,7 @@ async function main(command: string | undefined, argv: readonly string[]): Promi
       }
     }
     default:
-      console.error("usage: node src/cli.ts configure | check | jwks | invite USERNAME --email ADDRESS | reset USERNAME | status [ID] | resume ID | resend ID | backup --out FILE  (add --realm NAME for one realm; --state DIR for reset, status, resume and resend)");
+      console.error("usage: node src/cli.ts configure | check | jwks | invite USERNAME --email ADDRESS | reset USERNAME | status [ID] | resume ID | resend ID | backup --out FILE [--docker-host URL]  (add --realm NAME for one realm; --state DIR for reset, status, resume and resend)");
       return 2;
   }
 }
