@@ -237,6 +237,38 @@ command goes after `--`: `backup --out FILE -- pg_dump ...`; it runs as given, s
 refused with it. A dump is not a restore plan; restoring the member realm is R1, which is open. How
 long dumps are kept is not decided, and nothing here deletes one.
 
+## Rotating the members signing key
+
+Every edge that terminates member tokens pins the realm's key set and fetches nothing from it
+([game-edge README](../game-edge/README.md#the-issuer-and-what-the-edge-fetches)); today that is
+game-api's edge, through `GAME_API_TOKEN_JWKS` ([deploy/game-api](../../deploy/game-api/README.md)).
+So a rotation puts the new key on every pinning edge before Keycloak signs with it. `configure`
+plays no part in it: it never creates, replaces or reorders keys. The steps are on the realm's
+*Realm settings → Keys → Providers*:
+
+1. **Add the new key, passive.** Add an `ecdsa-generated` provider, curve P-256, with *Active* off,
+   *Enabled* on, and a priority above the current provider's. Keycloak publishes a passive key on the
+   certs endpoint but signs nothing with it, and `check` passes with both keys.
+2. **Pin both.** `npm run cli -- jwks` now prints both keys. Set that as each edge's key set and
+   redeploy each edge.
+3. **Switch the signer.** Turn *Active* on for the new provider and off for the old one. New tokens
+   carry the new `kid`. Tokens signed with the old key keep working, because every edge still pins it.
+4. **Retire the old key.** Wait until no token signed with it can still be presented: more than the
+   5-minute access-token lifetime (D9) after the switch. Then pin only the new key on each edge,
+   redeploy, and turn *Enabled* off for the old provider, which takes it off the certs endpoint. Delete
+   that provider once it is disabled. `configure` and `check` pass afterwards, and nothing recreates
+   the original `es256` provider.
+
+The order is the safety. An edge that does not yet pin the new key answers `401 CredentialRejected`
+to every token signed with it, so switching before step 2 reaches every edge locks every player
+out. Retiring too early refuses the old key's tokens that have not yet expired.
+
+This was rehearsed on 2026-11-30 against a disposable local stack: Keycloak from this compose
+file under its own project name, the edge image built from this repository in Terminate mode, and synthetic members
+minted by `tests/support/mint.ts`. Every step behaved as described, including a control that kept an
+edge pinned to the old key only, which refused the first token signed with the new key. No
+production key has been rotated.
+
 ## Run it
 
 ```powershell
