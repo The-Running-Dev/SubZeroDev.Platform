@@ -19,18 +19,31 @@ Platform provides the instrumentation; products decide what to instrument.
 
 ## Defaults
 
-**Implementation status: S8 is queued.** The following is the S8 contract, not current runtime
-behaviour. Today, `AddPlatformObservability` configures trace-context propagation only; it does
-not add local log sinks, OpenTelemetry instrumentation, or an OTLP exporter.
-
-When S8 ships, the standard registration call will configure logs, traces and metrics. Serilog
-will supply mandatory UTF-8 JSON Lines console and file logging through one redaction and buffering
-boundary, and the official OpenTelemetry SDK will provide instrumentation and optional OTLP export.
+The standard registration call, `AddPlatformObservability`, configures logs, traces and metrics.
+Serilog supplies mandatory UTF-8 JSON Lines console and file logging through one redaction and
+buffering boundary, and the official OpenTelemetry SDK provides instrumentation and optional OTLP
+export.
 
 Nothing requires a product to write exporter code. A product that wants a collector sets the typed
 `Platform:Telemetry:OtlpEndpoint` URI. When it is absent, no exporter starts and no outbound
 connection is attempted. The only local-log setting is `Platform:Telemetry:LogDirectory`, which
 defaults to `<content-root>/logs`.
+
+### In a read-only container
+
+The file log is not optional, so a container whose root filesystem is read-only needs two writable
+places, both owned by the host's user:
+
+- `LogDirectory`. Mount a volume there, or point the setting at one. A named volume keeps the files
+  across restarts; Docker fills an empty one from the image, so an image that creates the directory
+  for its user hands that ownership to the volume.
+- .NET's named-mutex shared memory, under `$HOME/.dotnet`. The file log is shared between processes
+  and locks through a named mutex, which .NET keeps there. A tmpfs is enough.
+
+Without either, startup still succeeds, but the file log fails and the console reports
+`RollingFileSink` errors. Platform's own edge image creates `/app/logs` for `app` (UID 1654), and its
+stacks mount a named volume there and a tmpfs at `/home/app/.dotnet`
+(`deploy/adventures-edge/compose.yaml`, `deploy/game-api/compose.yaml`).
 
 ## Logs
 

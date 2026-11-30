@@ -161,7 +161,7 @@ Everything else has a default. The keys most hosts touch are, beneath `Platform:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `Telemetry:LogDirectory` | `logs` | Where the rolling log file is written, beneath the content root. |
+| `Telemetry:LogDirectory` | `logs` | Where the rolling log file is written, beneath the content root. Must be writable; a read-only container also needs a writable `$HOME/.dotnet` ([Observability](observability.md#in-a-read-only-container)). |
 | `Telemetry:OtlpEndpoint` | absent | Opt-in OTLP export. Absent means no exporter and no outbound connection. |
 | `Hosting:WorkerProbePort` | `5100` | The worker's probe port. |
 | `Hosting:GracefulShutdownDrainWindow` | `30s` | Must be less than `Outbox:ClaimWindow` (`5m`). |
