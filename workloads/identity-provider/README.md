@@ -73,7 +73,7 @@ once Keycloak has carried it out. So `invite` never deletes the account it made 
   inbox.
 - **Refused or not sent** (exit 1): Keycloak answered 4xx to the email, or the request never went
   out. No link is out and the account holds no credential. Once the cause is fixed,
-  `reset USERNAME` sends the link to the same account.
+  `reset USERNAME --state DIR` sends the link to the same account.
 - **Unknown** (exit 1): Keycloak answered 5xx, or the answer was lost after the request went out. A
   link may be on its way and names this account. Find out before acting: `reset` would remove
   anything the member has registered through it.
@@ -84,12 +84,56 @@ once Keycloak has carried it out. So `invite` never deletes the account it made 
 When a member has lost their passkeys and their recovery codes, the owner resets them:
 
 ```powershell
-npm run cli -- reset USERNAME
+npm run cli -- reset USERNAME --state DIR
 ```
 
 `reset` removes every credential, ends every session, and revokes every client's grant, which ends
 the offline sessions too. It then sends a new link to the address on the account. The account is
 kept, so the member keeps their subject: the `sub` the edge and game-service know them by.
+
+A reset is several admin requests that each commit on their own, so it is a journalled operation
+(decided 2026-11-30). `DIR` (or `IDP_STATE_DIR`) is a state directory outside the repository; the
+journal in it holds one record per operation: the account's id, salted fingerprints of its username
+and address, the phase, and what was found and removed. It never holds a token, passkey, code,
+address or link. The record is written before the first request and again after each step:
+
+1. **disable**: the account is disabled and read back disabled, so nothing signs in or enrols while
+   the rest happens;
+2. **revoke**: every session is ended, then every client grant and every credential is removed, and
+   the account is read back with none left and still disabled. A 404 counts as removed only once the
+   account is read back present and the thing is no longer listed;
+3. **enable**: the account is enabled again (if it was before) and read back enabled;
+4. **mail**: one enrolment email is asked for. The attempt is recorded as sending before the request
+   and as `acknowledged`, `rejected`, `unknown` or `not-attempted` after it, as for `invite`.
+
+`reset` prints the operation id. When it is interrupted (a crash, a lost answer, a journal write that
+fails), it exits 1 and the record says where it stopped; nothing re-enables the account until the
+revocation has been read back. Three more commands act on an operation by its id:
+
+```powershell
+npm run cli -- status [ID] --state DIR
+npm run cli -- resume ID --state DIR
+npm run cli -- resend ID --state DIR
+```
+
+- `status` shows the record and what the account looks like now, and changes neither. With no id it
+  lists the journal.
+- `resume` continues an unfinished operation from its record. It never sends a second email: when
+  the record shows an attempt whose outcome was lost, it reports it as unknown.
+- `resend` is for an operation waiting on enrolment. It removes nothing; it looks at the account and,
+  while nothing has been enrolled, asks for one more email. A second link is valid alongside the first.
+
+Before any email the account is looked at. The operation stops, and does nothing more, when the
+account is gone, its address has changed, it was disabled after the reset enabled it (a suspension is
+never undone), or only one of a passkey and recovery codes was registered. It completes when both are
+registered again. An operation acts only on the Keycloak instance, realm and account its record names;
+`--realm` on `resume` or `resend` is refused when the record names another. A new `reset` refuses
+while an earlier one on the account is unfinished, and refuses an account that is already disabled. A
+lock file per account keeps two commands sharing one state directory from running at once; it does not
+serialize another state directory, another machine, or the Admin Console.
+
+These commands exit 0 when nothing waits on the owner (the email was accepted, or the member enrolled)
+and 1 when something does.
 
 Neither command is reachable from sign-in. The browser flow still refuses a username with no
 credential.
@@ -265,7 +309,7 @@ Supabase-exit sequence's step 6; until then nothing signs in here.
 npm run cli -- invite USERNAME --email ADDRESS --realm operators
 ```
 
-`reset USERNAME --realm operators` starts an operator again, as for a member.
+`reset USERNAME --realm operators --state DIR` starts an operator again, as for a member.
 
 ## Tests
 
@@ -289,8 +333,8 @@ npm run cli -- invite USERNAME --email ADDRESS --realm operators
 - a link that has been followed registers nothing the second time;
 - `invite` refuses an existing username, a malformed username and a malformed address;
 - `reset` keeps the account and its id and removes both credentials. The member's refresh token,
-  offline token, old passkey and old recovery codes are then refused, and the new link enrols the
-  member again under the same `sub`;
+  offline token, old passkey and old recovery codes are then refused, the new link enrols the
+  member again under the same `sub`, and `resume` then completes the operation;
 - `reset` refuses a member that does not exist;
 - `check` names a drifted SSO lifetime and a drifted mail host, and `configure` puts both back.
 
@@ -305,6 +349,31 @@ realms it proves:
   answers creation unknown with no id, and mails, deletes and takes over nothing;
 - a create Keycloak refuses throws and leaves nothing behind;
 - a username whose invitation is still waiting on its email is refused by a second `invite`.
+
+`tests/reset-coordinator.test.ts` runs the owner reset without Keycloak, against a stand-in
+(`tests/support/stand-in.ts`) that can fail any request before it takes effect, carry it out and drop
+the connection, or answer 404 while leaving the thing in place. In both realms it proves:
+
+- a crash after every journal write, and a failed journal write after every step, are finished by
+  `resume` in a fresh process: no old credential, grant or session is left, the account is enabled
+  only after the revocation was read back, and at most one link is sent per command;
+- a lost answer on the disable, the logout, a grant or credential removal, the re-enable and the email
+  is finished the same way; a lost email answer is reported as unknown and `resume` does not send again;
+- `resend` sends one more email and removes nothing; after re-enrolment it completes instead, and it
+  stops on a partial enrolment, a changed address, or an account suspended after the reset;
+- an account re-enabled during the revocation is disabled again and noted; a 404 that left a credential
+  in place is not taken as removed; a logout answered as done that left sessions keeps the operation at
+  revoke, disabled and unmailed, until a read-back finds nothing left;
+- an account deleted and replaced under the same username stops the operation, and the new account is
+  untouched;
+- a new `reset` is refused while one is unfinished, or waiting on a link not yet used, and on a
+  disabled account or an unreadable journal;
+- the journal holds no username, address or token, and is mode 0600 outside Windows; a live lock
+  refuses a second command, and a stale one on this host is broken;
+- an operation is refused on another Keycloak instance or realm before any request, and `status`
+  changes nothing;
+- the commands, each in a new process: a state directory is required, an interrupted `reset` prints
+  its id and `resume ID`, and `resume` and `resend` finish it from the journal.
 
 `tests/account.test.ts` proves the account actions:
 
@@ -407,6 +476,10 @@ Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` se
   then has no way to sign in. `tests/account.test.ts` pins this as Keycloak's behaviour. It is
   recorded, not accepted. The owner reset (`reset`) is the way back; whether the deletion should be
   allowed is still open.
+- **The reset's open policies** (`design/90-decisions.md`, 2026-11-30): whether `resend` should be
+  allowed while an earlier link may still be valid, more than one writer per account, an invitation
+  link that stays valid after a reset re-enables the account, and journalling `invite` are not
+  decided.
 - **Event retention.** The 30-day expiries are test values. How long events and backups are kept is
   not decided.
 - **Restoring the realm** is R1. `backup` writes a dump the restore can verify; nothing here

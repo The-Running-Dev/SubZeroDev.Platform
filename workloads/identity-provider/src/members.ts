@@ -10,9 +10,10 @@
  * cannot be undone together, so `invite` never deletes what it made: when the email fails or its
  * answer is lost, the account and its id stay, and the answer says how far the invitation got (see
  * `Invitation`). An accepted email is only accepted for sending; nothing here learns whether it
- * reached the inbox. `reset` is the way back when the recovery codes are gone
- * too: it removes every credential, ends every session and offline token, and sends the same link to
- * the same account, so the member keeps their subject (the `sub` the edge and game-service know).
+ * reached the inbox. The owner reset (`reset.ts`) is the way back when the recovery codes are gone
+ * too: a journalled operation that removes every credential, ends every session and offline token,
+ * and sends the same link to the same account, so the member keeps their subject (the `sub` the edge
+ * and game-service know).
  *
  * The address is admin-only (see the realm's user profile): no member can see or change it and no
  * token carries it. The link lasts Keycloak's default for admin-sent action links; that lifetime is
@@ -35,10 +36,26 @@ export async function findMember(kc: KeycloakAdmin, realm: string, username: str
   return (await kc.get<User[]>(`/realms/${enc(realm)}/users?username=${enc(username)}&exact=true`)).find((u) => u.username === username);
 }
 
-const linkPath = (realm: string, id: string): string => `/realms/${enc(realm)}/users/${enc(id)}/execute-actions-email`;
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-async function sendLink(kc: KeycloakAdmin, realm: string, id: string): Promise<void> {
+export const linkPath = (realm: string, id: string): string => `/realms/${enc(realm)}/users/${enc(id)}/execute-actions-email`;
+
+/** Asks Keycloak to email the enrolment link to the account's address. */
+export async function sendLink(kc: KeycloakAdmin, realm: string, id: string): Promise<void> {
   await kc.call("PUT", linkPath(realm, id), [...ENROLMENT_ACTIONS]);
+}
+
+/**
+ * What a failed `sendLink` means: `rejected` when Keycloak refused it (4xx) so no link is out,
+ * `unknown` when it failed or its answer was lost after the request went out, `not-attempted` when the
+ * request never went out (the admin token could not be had).
+ */
+export function mailOutcome(e: unknown, path: string): { submission: "rejected" | "unknown" | "not-attempted"; cause: string } {
+  const submission =
+    e instanceof AdminError && e.path === path ? (e.status >= 400 && e.status < 500 ? "rejected" : "unknown")
+    : e instanceof UncertainRequestError && e.path === path ? "unknown"
+    : "not-attempted";
+  return { submission, cause: message(e) };
 }
 
 /**
@@ -58,8 +75,6 @@ export type Invitation =
   | { phase: "mail"; id: string; submission: "acknowledged" }
   | { phase: "mail"; id: string; submission: "rejected" | "unknown" | "not-attempted"; cause: string }
   | { phase: "create"; submission: "not-attempted"; cause: string };
-
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** The id a create's Location names, when it names a user of this realm; otherwise undefined. */
 function createdUser(kc: KeycloakAdmin, realm: string, location: string | null): string | undefined {
@@ -102,32 +117,6 @@ export async function invite(kc: KeycloakAdmin, def: RealmDefinition, username: 
     await sendLink(kc, realm, id);
     return { phase: "mail", id, submission: "acknowledged" };
   } catch (e) {
-    const path = linkPath(realm, id);
-    const submission =
-      e instanceof AdminError && e.path === path ? (e.status >= 400 && e.status < 500 ? "rejected" : "unknown")
-      : e instanceof UncertainRequestError && e.path === path ? "unknown"
-      : "not-attempted";
-    return { phase: "mail", id, submission, cause: message(e) };
+    return { phase: "mail", id, ...mailOutcome(e, linkPath(realm, id)) };
   }
-}
-
-/**
- * Removes every credential of the member, ends their sessions and offline tokens, and emails a new
- * enrolment link. The account, and so its subject, is kept. Answers what it removed.
- */
-export async function reset(kc: KeycloakAdmin, def: RealmDefinition, username: string): Promise<{ id: string; credentials: number; clients: string[] }> {
-  const realm = def.realm.realm;
-  const user = await findMember(kc, realm, username);
-  if (!user) throw new Error(`${username} does not exist in realm ${realm}`);
-  if (!user.email) throw new Error(`${username} in realm ${realm} has no address to send the link to`);
-  const base = `/realms/${enc(realm)}/users/${user.id}`;
-  const credentials = await kc.get<{ id: string }[]>(`${base}/credentials`);
-  for (const c of credentials) await kc.call("DELETE", `${base}/credentials/${c.id}`);
-  // Logout ends the sessions and refuses refresh tokens issued before it; revoking each client's
-  // grant ends the offline sessions, which a logout leaves in place.
-  await kc.call("POST", `${base}/logout`);
-  const grants = await kc.get<{ clientId: string }[]>(`${base}/consents`);
-  for (const g of grants) await kc.call("DELETE", `${base}/consents/${enc(g.clientId)}`);
-  await sendLink(kc, realm, user.id);
-  return { id: user.id, credentials: credentials.length, clients: grants.map((g) => g.clientId) };
 }
