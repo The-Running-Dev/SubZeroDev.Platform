@@ -483,8 +483,9 @@ Touches:
   `game-api.subzerodev.com`, pinning the `members` realm's keys and
   accepting the game audience of its `game-cli` client
 
-Depends on: S11, S13. The identity provider live at `id.subzerodev.com`, which R1 (a G1 production
-gate) stands in front of, with the invite-only enrolment decided on 2026-11-27 built.
+Depends on: S11, S13. The identity provider live at `id.subzerodev.com`, with the invite-only
+enrolment decided on 2026-11-27 built, and R1's first part (split on 2026-11-30): a scheduled backup
+that leaves the VPS and the owner-only restore.
 The deployment path decided on 2026-11-25
 (through SubZeroDev.Infra, one stack per workload), built.
 

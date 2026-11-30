@@ -185,9 +185,11 @@ operator's terminal.
   reading at that engine, and the default compose project `identity-provider` is this stack's. The
   dump holds the realm's signing keys and every member's credentials: keep it outside the repository
   (it is refused there) and off shared storage. Nothing is written on the host and the stack is not
-  changed. This is a manual pull. The scheduled, encrypted copy, the identity-restore recorder and a
-  restore rehearsal are parked until before the first consumer signs in through this stack (decided
-  2026-11-30). Retention is not decided, and restore (R1) is not rehearsed, so neither is closed.
+  changed. This is a manual pull. R1 is split (decided 2026-11-30): before `game-api` goes live, a
+  scheduled copy that leaves the VPS, which is not built, and the owner-only restore in
+  [`workloads/identity-provider`](../../workloads/identity-provider/README.md#restoring-the-realm-owner-only),
+  rehearsed on a disposable stack. The identity-restore recorder waits until before anyone other
+  than the owner enrols. Backup frequency and retention are not decided.
 - **The Access gate** (SubZeroDev.Infra PR #6) would replace the session route with a gated admin host.
 - **The Resend domain** is ready. `id-mail.subzerodev.com` is verified in Resend (Ireland, sending
   only); its DNS records (DKIM, and the return path that carries SPF) are applied from SubZeroDev.Infra's

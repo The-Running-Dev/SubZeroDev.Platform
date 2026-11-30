@@ -19,7 +19,9 @@ What this workload owns:
   reports every difference that matters for sign-in safety. Both take every realm, or one with
   `--realm NAME`. `invite` and `reset` enrol a member and start one again (see *Enrolment and
   reset*). `jwks` prints the published key set for pinning at the edge. These three act on `members`
-  unless `--realm operators` is given. `backup` dumps the database, which holds both realms.
+  unless `--realm operators` is given. `backup` dumps the database, which holds both realms;
+  `restore` puts a dump back and `end-sessions` ends every session after it (see *Restoring the
+  realm (owner only)*).
 
 ## Sign-in
 
@@ -234,8 +236,53 @@ credentials. So `backup`:
 
 `IDP_COMPOSE_PROJECT` names the compose project (default `identity-provider`). Any other dump
 command goes after `--`: `backup --out FILE -- pg_dump ...`; it runs as given, so `--docker-host` is
-refused with it. A dump is not a restore plan; restoring the member realm is R1, which is open. How
-long dumps are kept is not decided, and nothing here deletes one.
+refused with it. How long dumps are kept is not decided, and nothing here deletes one.
+
+## Restoring the realm (owner only)
+
+R1 was split on 2026-11-30 (`design/90-decisions.md`): while the owner is the only member, a restore
+puts a dump back and the owner repairs what it revived by hand. Once anyone else has enrolled, a
+restore needs the removals record and its replay in
+[`workloads/identity-restore`](../identity-restore/README.md); this procedure is then not enough.
+
+A dump is the realm as it was when it was taken. Putting it back revives everything removed since:
+a passkey the owner deleted, a recovery code already used, a session signed out of, and every
+refresh token, offline ones included. Anything created since is lost. So:
+
+1. **Take a backup of the current state** first, if the database still answers, so the restore can
+   itself be undone.
+2. **Stop Keycloak**: `docker stop identity-provider-keycloak-1` (with `-H ssh://USER@HOST` for the
+   deployed stack). Its restart policy is `unless-stopped`, so it stays stopped.
+3. **Restore:**
+
+   ```powershell
+   npm run cli -- restore --from D:\backups\members.dump --docker-host ssh://USER@HOST
+   ```
+
+   `restore` takes only a dump `backup` wrote: its size and sha256 must match the sidecar. It
+   refuses, and sends nothing, while the stack's Keycloak runs. The dump streams to `pg_restore
+   --clean --if-exists --single-transaction` in the `db` container, so nothing is written on the
+   host and a failure leaves the database as it was. It needs no admin credentials.
+4. **Start Keycloak**: `docker start identity-provider-keycloak-1`, and wait until it is healthy.
+5. **End every session**: `npm run cli -- end-sessions` (both realms; `--realm NAME` for one). It
+   sets each realm's `notBefore` to now, so Keycloak refuses every token issued before it, and logs
+   out every session. Members sign in again; no credential changes.
+6. **Check**: `npm run cli -- check`, and `configure` if it reports drift.
+7. **Re-apply what the dump revived**, by hand in the account console: delete any passkey removed
+   since the backup, and regenerate the recovery codes if any was used since.
+8. **Re-pin the edges** if the members signing key was rotated after the backup: the dump brings
+   back the old key set, so pin `npm run cli -- jwks` on every edge and redeploy it.
+
+Steps 5 to 8 need admin access, through the session route on the deployed stack
+([`deploy/identity-provider`](../../deploy/identity-provider/README.md)).
+
+This was rehearsed on 2026-11-30 against a disposable local stack under its own compose project,
+with a synthetic member. After the backup the member signed out, used recovery code #1 and had its
+passkey deleted, and a second member enrolled. `restore` refused while Keycloak ran, then restored
+with it stopped. Before `end-sessions`, the passkey was back and an offline refresh token issued
+before the backup refreshed; the second member was gone. After `end-sessions` that token was
+refused, the deleted passkey still signed in and code #1 was asked for again, which is why step 7
+exists. Deleting the passkey again stopped it signing in. No production realm has been restored.
 
 ## Rotating the members signing key
 
@@ -503,7 +550,10 @@ Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` se
   Supabase, and `game-api` (S14) is not live.
 - **The enrolment link's lifetime** is Keycloak's default (12 hours). It is not decided.
 - **D3:** the brute-force numbers are test values.
-- **R1:** a production gate under G1. It does not block building and is not waived by it.
+- **R1** is split (`design/90-decisions.md`, 2026-11-30). Before `game-api` (S14) goes live: a
+  scheduled backup that leaves the VPS, and the owner-only restore above. Before anyone other than
+  the owner enrols: the removals record, its replay and their rehearsal. The scheduled backup is
+  not built; its frequency and retention are not decided.
 - **D6** is decided (`design/90-decisions.md`, 2026-11-30): a member a restore's replay leaves with
   no passkey and no recovery codes is recovered with `reset`, which the restore report names.
 - **Deleting the last credential.** Keycloak lets a member delete their only credential. The member
@@ -516,10 +566,8 @@ Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` se
   decided.
 - **Event retention.** The 30-day expiries are test values. How long events and backups are kept is
   not decided.
-- **Restoring the realm** is R1. `backup` writes a dump the restore can verify; nothing here
-  restores the live realm, replays events, or shows complete-loss recovery. The scheduled off-host
-  copy, the recorder and a restore rehearsal are parked until before the first consumer cuts over
-  (`design/90-decisions.md`, 2026-11-30).
+- **Restoring the realm.** `restore` puts a dump back for the owner only; it replays nothing, and
+  no production realm has been restored. Complete-loss recovery of the host is not shown.
 - **Backup file modes on Windows.** Mode 0600 is not enforced there.
 - An unknown username answers "Invalid username.", while a known username with no credential gets
   a generic error page. The two answers differ, so they reveal whether a username exists. This is
