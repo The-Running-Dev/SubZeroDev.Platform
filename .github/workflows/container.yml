@@ -57,6 +57,8 @@ jobs:
       smoke-options: |
         --read-only
         --tmpfs=/tmp:uid=1654,gid=1654,mode=0700
+        --tmpfs=/home/app/.dotnet:uid=1654,gid=1654,mode=0700
+        --volume=/app/logs
         --cap-drop=ALL
         --security-opt=no-new-privileges:true
 

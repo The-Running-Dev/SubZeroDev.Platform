@@ -301,7 +301,9 @@ docker build -f workloads/game-edge/Dockerfile --target runtime --build-arg REVI
 ```
 
 It runs as `app` (UID 1654) on port 8080, from `/app`, and works on a read-only root filesystem with a
-tmpfs at `/tmp`. `REVISION` becomes `GameEdge__Revision`; an image built without it answers
+tmpfs at `/tmp`. Platform's file log also needs `/app/logs`, which the image creates for `app`, on a volume,
+and a tmpfs at `/home/app/.dotnet` for the lock it takes (docs/docs/observability.md, "In a read-only
+container"); without them the edge still serves, but writes no log file. `REVISION` becomes `GameEdge__Revision`; an image built without it answers
 `/health/deployed` with `503` and a `null` revision. CI builds it as `ghcr.io/the-running-dev/platform-game-edge`
 (`.github/workflows/container.yml`), one image for both modes.
 

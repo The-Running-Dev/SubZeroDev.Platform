@@ -37,6 +37,12 @@ services:
     tmpfs:
       - /tmp:uid=1654,gid=1654,mode=0700
       - /run/game-edge:uid=1654,gid=1654,mode=0700
+      # .NET's named-mutex shared memory, which the shared file log below locks through.
+      - /home/app/.dotnet:uid=1654,gid=1654,mode=0700
+    volumes:
+      # Platform's rolling file log (Platform:Telemetry:LogDirectory, /app/logs); the root file system
+      # is read-only, and the image owns this directory for the app user.
+      - game-edge-logs:/app/logs
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     logging:
@@ -74,6 +80,9 @@ services:
     networks:
       - default
       - game-api-data
+
+volumes:
+  game-edge-logs:
 
 networks:
   # Created by compose.platform.yaml (game-api-platform). External, so this stack fails fast when the

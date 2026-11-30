@@ -31,6 +31,12 @@ ENV GameEdge__Revision=$REVISION \
 WORKDIR /app
 COPY --from=build /app ./
 COPY --chmod=0755 workloads/game-edge/docker-entrypoint.sh /usr/local/bin/game-edge-entrypoint
+# Platform's rolling file log goes to Platform:Telemetry:LogDirectory, `logs` beneath the content
+# root, so /app/logs. The stacks run the root file system read-only and mount a named volume here;
+# Docker fills an empty named volume from the image, so the directory's owner carries over and the
+# app user can write the log. The log is shared, so it also locks through .NET's named-mutex shared
+# memory under /home/app/.dotnet, which the stacks mount as tmpfs.
+RUN install -d -o app -g app -m 0700 /app/logs
 USER app
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/game-edge-entrypoint"]

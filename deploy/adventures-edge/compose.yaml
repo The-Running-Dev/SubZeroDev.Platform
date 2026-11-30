@@ -23,6 +23,12 @@ services:
     read_only: true
     tmpfs:
       - /tmp:uid=1654,gid=1654,mode=0700
+      # .NET's named-mutex shared memory, which the shared file log below locks through.
+      - /home/app/.dotnet:uid=1654,gid=1654,mode=0700
+    volumes:
+      # Platform's rolling file log (Platform:Telemetry:LogDirectory, /app/logs); the root file system
+      # is read-only, and the image owns this directory for the app user.
+      - adventures-edge-logs:/app/logs
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     logging:
@@ -35,6 +41,9 @@ services:
         # connector always arrives from its trusted address; `adventures-edge` resolves on proxy-net too,
         # where the connector's address is not fixed.
         aliases: [adventures-edge-ingress]
+
+volumes:
+  adventures-edge-logs:
 
 networks:
   # Created outside every stack (`docker network create proxy-net`); external, so Compose fails fast
