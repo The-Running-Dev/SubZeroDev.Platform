@@ -1164,3 +1164,34 @@ A member who enrolled after the backup is gone entirely; inviting them again mak
 which this does not cover. Nothing live was touched.
 Reversibility: cheap. It is a policy in the restore's report and one flag; no restore has run in
 production.
+
+### 2026-11-30 — R1, split: an off-host scheduled backup and an owner-only restore before S14; the removals record before anyone else enrols
+
+Context: R1 asks how the member realm is restored, and is a G1 gate in front of S14. R1-a
+(2026-11-21) answered with a mechanism: an off-host PostgreSQL record of Keycloak's events, replayed
+as removals onto a held realm, because a dump restored on its own brings back what was removed after
+it was taken: passkeys, used recovery codes, deleted or disabled accounts, and sessions. That
+mechanism is built in `workloads/identity-restore` and has never been deployed or rehearsed, and the
+scheduled backup, the recorder and the rehearsal were parked (2026-11-30). S14 is the first consumer
+that stores data under a member's subject: game progress that a lost realm would orphan. Today the
+owner is the only member.
+Chosen: R1 is met in two parts. **Before S14 goes live:** a scheduled backup that leaves the VPS, and
+an owner-only restore: put the dump back, end every session in both realms, `check` the realm, and
+the owner re-applies by hand whatever they removed or used since the backup (a passkey, a recovery
+code). The procedure is in the identity-provider README and was rehearsed on a disposable stack.
+`restore` puts the dump back after checking it against its sidecar, and `end-sessions` ends the
+sessions; both are identity-provider commands. **Before anyone other than
+the owner enrols:** the recorder, the replay and its rehearsal, as R1-a rules them. Until then a
+restore is safe because the only member whose removals it could undo is the person running it.
+Rejected: **the whole of R1-a with the record on the same VPS**, which reverses R1-a's off-host rule to
+save a host. **The whole of R1-a on a second host or managed PostgreSQL now**, which pays for a host
+and a rehearsal to protect removals only the owner can make. **Staying parked**, which lets S14 store
+game progress under subject ids with no off-host copy of the realm that issues them.
+Not settled here: the scheduled push itself (encrypting to a public key whose private half stays
+off-host, through a write-only R2 token) is the next change and needs a bucket, token and key the
+owner issues. Its frequency (the recovery point) and how long copies are kept are proposed there for
+the owner to confirm. What to do when a gap in the record cannot be closed returns with the recorder.
+Whether the record may share the Keycloak host is still R1-a's off-host rule, unchanged. Nothing here
+deploys anything or touches the live realm.
+Reversibility: cheap. It is an order of work and a documented procedure; the trigger for the second
+part (anyone else enrolling) can be moved earlier at any time.

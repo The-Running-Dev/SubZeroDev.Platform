@@ -7,7 +7,8 @@
  * What it shows: on this realm's event settings, with the identity-recorder client's own token, a
  * recorder window after a bootstrap is "covered" (its canary found, no configuration violation), and
  * it holds the member's sign-in. identity-restore's `verifiedMeta` accepts a dump written by `backup`.
- * It does not show a restore, retention, or anything about production (R1 and OD-16 stay open).
+ * It does not show a restore, retention, or anything about production (the removals record R1
+ * still owes, and OD-16, stay open).
  */
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
