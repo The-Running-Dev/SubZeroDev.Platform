@@ -147,8 +147,149 @@ services:
       front:
         ipv4_address: 10.213.81.10
 
+  # The scheduled backup (decided 2026-11-30, README.md "Backups"): once at start, then daily at
+  # BACKUP_AT UTC. pg_dump streams through a hash and a byte count into gpg, which encrypts to the
+  # owner's public key; the private key never reaches the host, so the plaintext dump exists only in
+  # the pipe. Beside each copy goes the sidecar `backup` writes (startedAtMs, finishedAtMs, and the
+  # sha256 and bytes of the plaintext), which `restore` checks after the owner decrypts. This service
+  # holds the database password and has no way out: it is on `db` only. A failed run is retried hourly.
+  backup:
+    image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    restart: unless-stopped
+    init: true
+    user: "999:999"
+    entrypoint: ["bash", "-c"]
+    command: ['eval "$$BACKUP_SCRIPT"']
+    environment:
+      BACKUP_AT: "02:30"
+      PGHOST: db
+      PGUSER: keycloak
+      PGDATABASE: keycloak
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      # The owner's OpenPGP public key, base64 (README.md, "Backups"). Not a secret.
+      BACKUP_PUBLIC_KEY: ${BACKUP_PUBLIC_KEY:?Set BACKUP_PUBLIC_KEY}
+      BACKUP_SCRIPT: |
+        set -uo pipefail
+        umask 077
+        export GNUPGHOME=/tmp/gnupg
+        mkdir -p "$$GNUPGHOME" /out/.partial
+        printf '%s' "$$BACKUP_PUBLIC_KEY" | base64 -d > /tmp/recipient.key || exit 1
+        fpr=$$(gpg --batch --with-colons --import-options show-only --import /tmp/recipient.key 2>/dev/null | awk -F: '$$1 == "fpr" { print $$10; exit }')
+        [ -n "$$fpr" ] || { echo "BACKUP_PUBLIC_KEY is not an OpenPGP public key" >&2; exit 1; }
+        date -u -d "today $$BACKUP_AT" > /dev/null || { echo "BACKUP_AT is not a time of day" >&2; exit 1; }
+        echo "encrypting to $$fpr; daily at $$BACKUP_AT UTC"
+
+        # One copy: the dump streams through perl (sha256 and byte count of the plaintext, written to
+        # /tmp/digest) into gpg. Nothing reaches /out until both files are complete.
+        run() {
+          local name started finished sha bytes
+          name="identity-provider-$$(date -u +%Y%m%dT%H%M%SZ).dump"
+          rm -f /out/.partial/* /tmp/digest
+          started=$$(date +%s%3N)
+          pg_dump --format=custom --no-password \
+            | perl -MDigest::SHA -e '
+                binmode STDIN; binmode STDOUT;
+                my ($$d, $$n, $$r) = (Digest::SHA->new(256), 0);
+                while ($$r = sysread(STDIN, my $$buf, 65536)) { $$d->add($$buf); $$n += $$r; print STDOUT $$buf or die "write: $$!" }
+                defined $$r or die "read: $$!";
+                close STDOUT or die "close: $$!";
+                open my $$o, ">", $$ARGV[0] or die "$$ARGV[0]: $$!";
+                print $$o $$d->hexdigest, " ", $$n, "\n";
+                close $$o or die "$$ARGV[0]: $$!"' /tmp/digest \
+            | gpg --batch --quiet --trust-model always --recipient-file /tmp/recipient.key --encrypt --output "/out/.partial/$$name.gpg" \
+            || { echo "$$name: the dump or its encryption failed" >&2; return 1; }
+          finished=$$(date +%s%3N)
+          read -r sha bytes < /tmp/digest || return 1
+          [ "$$bytes" -gt 0 ] || { echo "$$name: the dump was empty" >&2; return 1; }
+          printf '{\n  "startedAtMs": %s,\n  "finishedAtMs": %s,\n  "sha256": "%s",\n  "bytes": %s\n}\n' \
+            "$$started" "$$finished" "$$sha" "$$bytes" > "/out/.partial/$$name.meta.json" || return 1
+          mv "/out/.partial/$$name.gpg" "/out/.partial/$$name.meta.json" /out/ || return 1
+          touch /tmp/last-ok
+          echo "$$name: $$bytes bytes, encrypted"
+        }
+
+        until_next() {
+          local now at
+          now=$$(date -u +%s)
+          at=$$(date -u -d "today $$BACKUP_AT" +%s)
+          [ "$$at" -gt "$$now" ] || at=$$(date -u -d "tomorrow $$BACKUP_AT" +%s)
+          echo $$((at - now))
+        }
+
+        while :; do
+          if run; then sleep "$$(until_next)"; else echo "retrying in an hour" >&2; sleep 3600; fi
+        done
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - backups:/out
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      db:
+        condition: service_healthy
+    # Healthy while the last good copy is under 26 hours old.
+    healthcheck:
+      test: ["CMD-SHELL", "test -n \"$$(find /tmp/last-ok -mmin -1560 2>/dev/null)\""]
+      interval: 1m
+      timeout: 5s
+      retries: 1
+      start_period: 15m
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+    networks:
+      - db
+
+  # Moves each finished copy to the R2 bucket and deletes it here. It holds the bucket's token and sees
+  # only ciphertext and sidecars, never the database. The bucket is locked for 30 days, so the token
+  # (R2 has no write-only scope) cannot delete or overwrite a copy; names never repeat, and
+  # --immutable refuses to replace one.
+  upload:
+    image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
+    restart: unless-stopped
+    init: true
+    user: "999:999"
+    entrypoint: ["/bin/sh", "-c"]
+    command: ['while :; do rclone move /out "r2:$$BACKUP_BUCKET" --exclude ".partial/**" --immutable --no-traverse --stats 0 -v; sleep 300; done']
+    environment:
+      HOME: /tmp
+      BACKUP_BUCKET: ${BACKUP_BUCKET:?Set BACKUP_BUCKET}
+      RCLONE_CONFIG_R2_TYPE: s3
+      RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+      RCLONE_CONFIG_R2_ENDPOINT: ${BACKUP_ENDPOINT:?Set BACKUP_ENDPOINT}
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${BACKUP_ACCESS_KEY_ID:?Set BACKUP_ACCESS_KEY_ID}
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${BACKUP_SECRET_ACCESS_KEY:?Set BACKUP_SECRET_ACCESS_KEY}
+      # The token is scoped to objects in one bucket; it cannot create or inspect buckets.
+      RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - backups:/out
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    # Healthy while no finished copy has waited here over an hour.
+    healthcheck:
+      test: ["CMD-SHELL", "test -z \"$$(find /out -maxdepth 1 -type f -mmin +60)\""]
+      interval: 1m
+      timeout: 5s
+      retries: 1
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+    networks:
+      - upload
+
 volumes:
   postgres:
+  # Copies waiting for `upload`, in memory: nothing lands on the host's disk. They are ciphertext.
+  backups:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=256m,uid=999,gid=999,mode=0700
 
 networks:
   # The tunnel connector, the proxy and Keycloak. Dynamic addresses are limited to 10.213.81.0/29, so
@@ -159,6 +300,8 @@ networks:
       config:
         - subnet: 10.213.81.0/28
           ip_range: 10.213.81.0/29
-  # Keycloak and its database, with no way out.
+  # Keycloak, its database and the backup, with no way out.
   db:
     internal: true
+  # The upload's way out to R2, shared with nothing else.
+  upload:

@@ -1195,3 +1195,32 @@ Whether the record may share the Keycloak host is still R1-a's off-host rule, un
 deploys anything or touches the live realm.
 Reversibility: cheap. It is an order of work and a documented procedure; the trigger for the second
 part (anyone else enrolling) can be moved earlier at any time.
+
+### 2026-11-30 — The identity provider's scheduled backup: daily, encrypted to the owner's key, pushed to a locked R2 bucket and kept 30 days
+
+Context: the R1 split (2026-11-30) made a scheduled backup that leaves the VPS the remaining part due
+before S14, with its frequency and retention left for the owner to confirm. The owner confirmed daily
+and 30 days.
+Chosen: two services in the identity-provider stack. `backup` dumps the realm's database at start and
+daily at 02:30 UTC, piping it through a digest into `gpg`, encrypted to the owner's OpenPGP public key,
+so the plaintext dump never touches a disk. Beside each copy it writes the sidecar `restore` checks
+(start and finish times, sha256 and size of the plaintext). It holds the database password and sits
+only on the `db` network, which has no way out. `upload` holds the R2 token, sits on its own network,
+never reaches the database, and moves finished copies to the bucket every five minutes, refusing to
+overwrite one. The copies wait on a memory-only volume between the two. The bucket, its 30-day bucket
+lock, a lifecycle rule deleting copies after 31 days, the token and the key pair are made by the owner
+by hand, like the state bucket; the deploy README lists the steps. The bucket name, endpoint and
+public key live in the var-file; the token in `TF_VAR_backup_*`. The next apply, an admin session's
+included, needs them.
+Rejected: **a write-only token**, which R2 does not offer: the token is Object Read & Write scoped to
+the one bucket, and the bucket lock stops it deleting or overwriting a copy for 30 days, which is what
+write-only was for. **One container holding both the database password and the token**, which puts
+both secrets one compromise apart. **Signing the copies**, which adds a key on the VPS to protect
+against someone who holds the token adding a copy, while the lock already keeps every existing one as
+written. **A dump on the host's disk**, which leaves plaintext on the VPS.
+Not settled here: nothing alerts when either service is unhealthy; that waits for the Watchdog. A copy
+older than 30 days is gone. The private key's custody is the owner's. Nothing here deploys anything:
+R1's first part is met only once the owner has made the bucket, token and key, applied, and decrypted
+one copy. The recorder and the replay stay parked until anyone else enrols.
+Reversibility: cheap. Removing the two services and the inputs stops it; the bucket and its copies
+expire on their own.

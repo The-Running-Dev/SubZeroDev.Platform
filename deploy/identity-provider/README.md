@@ -6,7 +6,8 @@ and `https://id.subzerodev.com/realms/operators`, and the passkey relying-party 
 `id.subzerodev.com`. This root manages:
 
 - the Portainer Git stack `identity-provider` (`compose.yaml` and `compose.tunnel.yaml`): Keycloak 26.8.1
-  on its own PostgreSQL 17, a filtering proxy, and the tunnel connector. Nothing is published on the host;
+  on its own PostgreSQL 17, a filtering proxy, the tunnel connector, and the scheduled backup's two
+  services (see "Backups"). Nothing is published on the host;
 - a Cloudflare tunnel and the DNS record for `id.subzerodev.com`, which reaches only the proxy;
 - during an admin session only, a second hostname that reaches Keycloak itself (see "Admin sessions");
 - the database password (`POSTGRES_PASSWORD`, in `modules/app`) and Keycloak's bootstrap admin password
@@ -89,12 +90,25 @@ run without the password when the realm asks for SMTP authentication.
 ## The var-file
 
 `$HOME\.subzerodev\identity-provider.tfvars.json` (or the path in `PLATFORM_IDENTITY_PROVIDER_TFVARS`)
-must exist. This root has no required values, so it holds `{}`. `admin_route` is passed with `-var` for
-a session, never stored here.
+must exist. It holds the scheduled backup's destination and recipient, none of it secret (see
+"Backups"):
+
+```json
+{
+  "backup": {
+    "bucket": "<bucket name>",
+    "endpoint": "https://<account id>.r2.cloudflarestorage.com",
+    "public_key": "<the exported public key, base64 on one line>"
+  }
+}
+```
+
+`admin_route` is passed with `-var` for a session, never stored here.
 
 Credentials, from User-scope environment variables: `CLOUDFLARE_API_TOKEN`, `R2_ACCOUNT_ID`,
 `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `TF_VAR_state_passphrase`, `TF_VAR_portainer_api_key`,
-`TF_VAR_cf_access_client_id` and `TF_VAR_cf_access_client_secret`. No dispatch token: this root writes
+`TF_VAR_cf_access_client_id`, `TF_VAR_cf_access_client_secret`, and the backup bucket's token,
+`TF_VAR_backup_access_key_id` and `TF_VAR_backup_secret_access_key`. No dispatch token: this root writes
 no GitHub settings. `GITHUB_TOKEN` falls back to `gh auth token`.
 
 ## First apply
@@ -172,6 +186,78 @@ password the database refuses:
 The password was rotated this way on 2026-11-29, after the first apply's value had shown in an
 operator's terminal.
 
+## Backups
+
+The stack copies the realm's database off the VPS at start and daily at 02:30 UTC (decided 2026-11-30):
+
+- `backup` runs `pg_dump` and pipes it through a digest into `gpg`, encrypted to the owner's public key,
+  so the plaintext dump never touches a disk and the VPS cannot read a copy back. Beside each
+  `identity-provider-<UTC time>.dump.gpg` it writes `.dump.meta.json`, the sidecar `restore` checks.
+  It holds the database password and is only on the `db` network, which has no way out.
+- `upload` holds the bucket's token, is on its own network and never reaches the database. Every five
+  minutes it moves finished copies to the bucket and never overwrites one.
+- Copies wait between the two on a memory-only volume (256 MB; a dump is about 1 MB today).
+- The bucket's lock keeps every copy as written for 30 days, and its lifecycle rule deletes it after 31.
+
+`backup` is unhealthy when no copy has succeeded for 26 hours, and a failed run says so in its log and
+retries an hour later; `upload` is unhealthy when a copy has waited more than an hour. Nothing alerts on
+either yet: look at the stack in Portainer. Every redeploy also takes a copy.
+
+### Setting it up
+
+An owner step, once, before the first apply that carries these services. Nothing here goes in the
+repository.
+
+1. In the Cloudflare dashboard, create an R2 bucket for the copies, such as
+   `subzerodev-identity-backups`, separate from the state bucket.
+2. In the bucket's settings, add a bucket lock rule on all objects, retained 30 days, and an object
+   lifecycle rule deleting objects 31 days after upload. The lock must be shorter than the lifecycle
+   rule, or the rule cannot delete.
+3. Create an R2 API token with **Object Read & Write**, applied to that bucket only. R2 has no
+   write-only permission; the lock is what stops the token deleting or overwriting a copy. Save its
+   access key ID and secret access key as `TF_VAR_backup_access_key_id` and
+   `TF_VAR_backup_secret_access_key` at User scope.
+4. Make the key pair on your own machine (Git for Windows includes `gpg`):
+
+   ```powershell
+   gpg --quick-generate-key "SubZeroDev identity backup" default default never
+   ```
+
+   Give it a passphrase. Note the fingerprint it prints, then export the public half and encode it:
+
+   ```powershell
+   gpg --export --output identity-backup.pub.gpg <fingerprint>
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("identity-backup.pub.gpg"))
+   ```
+
+   The private key never goes to the VPS. Keep a copy somewhere other than this machine
+   (`gpg --export-secret-keys --armor <fingerprint>`, still protected by its passphrase): without it no
+   copy can be read.
+5. Put the bucket name, `https://<account id>.r2.cloudflarestorage.com` and the base64 key in the
+   var-file's `backup` object ("The var-file").
+6. `./deploy/tofu.ps1 identity-provider plan`. Expect an update in place to the stack and nothing
+   else; then `apply`.
+7. Within a few minutes the bucket holds the first `.dump.gpg` and its `.dump.meta.json`. `backup`'s log
+   names the key's fingerprint, which must be yours. Decrypt that copy once ("Reading a copy") to know
+   the key works.
+
+Every later apply, an admin session's included, needs the var-file's `backup` object and both
+`TF_VAR_backup_*` variables.
+
+### Reading a copy
+
+Download a `.dump.gpg` and its `.dump.meta.json` from the bucket into the same folder, outside the
+repository, and decrypt it beside its sidecar:
+
+```powershell
+gpg --output identity-provider-<time>.dump --decrypt identity-provider-<time>.dump.gpg
+```
+
+The `.dump` and `.dump.meta.json` are then what `backup --out` writes; the restore procedure in
+[`workloads/identity-provider`](../../workloads/identity-provider/README.md#restoring-the-realm-owner-only)
+takes them. The plaintext dump holds the realm's signing keys and every member's credentials: delete it
+when done.
+
 ## Open, and not settled here
 
 - **Backups and R1.** An operator pulls a backup of this stack to their own machine (2026-11-30):
@@ -186,10 +272,11 @@ operator's terminal.
   dump holds the realm's signing keys and every member's credentials: keep it outside the repository
   (it is refused there) and off shared storage. Nothing is written on the host and the stack is not
   changed. This is a manual pull. R1 is split (decided 2026-11-30): before `game-api` goes live, a
-  scheduled copy that leaves the VPS, which is not built, and the owner-only restore in
+  scheduled copy that leaves the VPS ("Backups", built and rehearsed on a disposable stack, but met only
+  once the owner has set it up, applied and decrypted a copy), and the owner-only restore in
   [`workloads/identity-provider`](../../workloads/identity-provider/README.md#restoring-the-realm-owner-only),
   rehearsed on a disposable stack. The identity-restore recorder waits until before anyone other
-  than the owner enrols. Backup frequency and retention are not decided.
+  than the owner enrols. Nothing alerts on an unhealthy backup until the Watchdog does.
 - **The Access gate** (SubZeroDev.Infra PR #6) would replace the session route with a gated admin host.
 - **The Resend domain** is ready. `id-mail.subzerodev.com` is verified in Resend (Ireland, sending
   only); its DNS records (DKIM, and the return path that carries SPF) are applied from SubZeroDev.Infra's
