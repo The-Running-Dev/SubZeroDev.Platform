@@ -483,7 +483,9 @@ Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` se
 - **Event retention.** The 30-day expiries are test values. How long events and backups are kept is
   not decided.
 - **Restoring the realm** is R1. `backup` writes a dump the restore can verify; nothing here
-  restores the live realm, replays events, or shows complete-loss recovery.
+  restores the live realm, replays events, or shows complete-loss recovery. The scheduled off-host
+  copy, the recorder and a restore rehearsal are parked until before the first consumer cuts over
+  (`design/90-decisions.md`, 2026-11-30).
 - **Backup file modes on Windows.** Mode 0600 is not enforced there.
 - An unknown username answers "Invalid username.", while a known username with no credential gets
   a generic error page. The two answers differ, so they reveal whether a username exists. This is

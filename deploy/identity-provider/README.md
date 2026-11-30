@@ -185,8 +185,9 @@ operator's terminal.
   reading at that engine, and the default compose project `identity-provider` is this stack's. The
   dump holds the realm's signing keys and every member's credentials: keep it outside the repository
   (it is refused there) and off shared storage. Nothing is written on the host and the stack is not
-  changed. This is a manual pull; a scheduled, encrypted copy is not built. Retention is not decided,
-  and restore (R1) is not rehearsed, so neither is closed by this.
+  changed. This is a manual pull. The scheduled, encrypted copy, the identity-restore recorder and a
+  restore rehearsal are parked until before the first consumer signs in through this stack (decided
+  2026-11-30). Retention is not decided, and restore (R1) is not rehearsed, so neither is closed.
 - **The Access gate** (SubZeroDev.Infra PR #6) would replace the session route with a gated admin host.
 - **The Resend domain** is ready. `id-mail.subzerodev.com` is verified in Resend (Ireland, sending
   only); its DNS records (DKIM, and the return path that carries SPF) are applied from SubZeroDev.Infra's

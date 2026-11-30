@@ -1121,3 +1121,22 @@ Retention is not decided, and nothing deletes a dump. The SSH leg was not exerci
 Docker's own transport. No production backup has been taken by this change. Nothing here closes R1 or
 D6, and nothing live was touched.
 Reversibility: cheap. It is an operator command's option; the deployment is unchanged.
+
+### 2026-11-30 — The identity provider's scheduled backup, recorder and restore rehearsal wait until before the first consumer cuts over
+
+Context: the 2026-11-30 backup entry named a scheduled, encrypted push to R2 as the next change, and the
+Supabase-exit plan put the identity-restore recorder and a restore rehearsal after it, as gates before
+any consumer moves. The deployment at `id.subzerodev.com` is live, but no consumer signs in through
+it: the Dashboard, Watchdog and Adventures still sign in through Supabase and `game-api` (S14) is not
+live. The owner is its only user and there is one VPS. Losing the realm today costs a `configure` and
+one re-enrolment.
+Chosen: park the scheduled push, deploying the recorder and the restore rehearsal. They come back
+before the first consumer depends on the realm: a consumer storing data under its subject ids, or
+anyone other than the owner enrolling. The manual pull (`backup --docker-host`) stays.
+Rejected: **building them now**, which spends the bucket, token, key and a second host on a realm that
+nothing depends on yet.
+Not settled here: R1-a's ruling that the record is kept off the Keycloak host stands. Whether a
+single-host recorder is acceptable at the owner's scale is to be decided when this work comes back.
+Retention, backup frequency, and what to do when a gap cannot be closed stay open. Nothing here
+closes R1 or D6, and nothing live was touched.
+Reversibility: cheap. Nothing was built or removed.
