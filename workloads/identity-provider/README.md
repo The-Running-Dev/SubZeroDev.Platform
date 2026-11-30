@@ -164,6 +164,21 @@ the format the identity-restore workload's `verifiedMeta` reads. `startedAtMs` i
 dump starts, because a restore replays events from that time. It prints only the path, the size and
 the hash.
 
+To back up the deployed stack from the operator's machine, name its Docker engine:
+
+```powershell
+npm run cli -- backup --out D:\backups\members.dump --docker-host ssh://USER@HOST
+```
+
+`--docker-host` (or `IDP_DOCKER_HOST`) is passed to every `docker` command as `-H`: finding the `db`
+container, the dump, and reading the database's clock. The dump streams over that connection and is
+written only on the operator's disk; nothing is left on the host, and the deployment is not changed.
+Because the dump is timed by two clocks, `startedAtMs` is the earlier of the operator's clock and the
+database's before the dump, and `finishedAtMs` the later of the two after it, so a skew between the
+machines widens the replay window and never opens a gap. A clock that cannot be read fails the
+backup like a failed dump. An `ssh://` host needs SSH access to an account that can run `docker` on
+it; the deployment's runbook is in [`deploy/identity-provider`](../../deploy/identity-provider/README.md).
+
 The dump is a secret: it holds the realm's private signing keys, client secrets and every member's
 credentials. So `backup`:
 
@@ -174,8 +189,9 @@ credentials. So `backup`:
   permissions are the only protection.
 
 `IDP_COMPOSE_PROJECT` names the compose project (default `identity-provider`). Any other dump
-command goes after `--`: `backup --out FILE -- pg_dump ...`. A dump is not a restore plan; restoring
-the member realm is R1, which is open.
+command goes after `--`: `backup --out FILE -- pg_dump ...`; it runs as given, so `--docker-host` is
+refused with it. A dump is not a restore plan; restoring the member realm is R1, which is open. How
+long dumps are kept is not decided, and nothing here deletes one.
 
 ## Run it
 
@@ -323,7 +339,15 @@ realms it proves:
   failed, empty or missing dump command leaves no file behind (these run without Keycloak);
 - a dump of the compose database starts with `PGDMP` and matches its sidecar's hash and size;
 - the dump restores, through `pg_restore`, into a scratch database that holds the member, the
-  member's credentials and the realm's signing keys. The scratch database is dropped afterwards.
+  member's credentials and the realm's signing keys. The scratch database is dropped afterwards;
+- `--docker-host` reaches the stack through the named engine: with the local engine's own endpoint
+  the dump matches its sidecar, and with an engine nothing listens on, the container lookup, the
+  dump and the clock reading each fail and no file is left, even while a local stack is running;
+- the sidecar's start is the earlier and its finish the later of the two clocks, whichever is ahead,
+  and a clock that cannot be read before or after the dump leaves no file;
+- `--docker-host` without a value, or with a command after `--`, is refused.
+
+The SSH transport itself is not exercised by the tests; it is Docker's own `-H ssh://`.
 
 `tests/restore-boundary.test.ts` starts identity-restore's recorder and dump check in a child
 process (`tests/support/restore-boundary.ts`), importing them from `workloads/identity-restore` at
@@ -369,12 +393,13 @@ Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` se
 
 ## Open, and not settled here
 
-- **Decided on 2026-11-27, built but not applied** (`design/90-decisions.md`): the deployment at
-  `id.subzerodev.com` is [`deploy/identity-provider`](../../deploy/identity-provider/README.md), whose
-  first apply is an operator step. The realms here carry the other rulings: enrolment by invitation,
-  the owner reset, the D9 lifetimes, the relying-party ID as a setting, and the `operators` realm.
-  Nothing is applied to a live Keycloak, the Resend domain is not set up, and the Dashboard still
-  signs in through Supabase.
+- **Decided on 2026-11-27, live since 2026-11-28** (`design/90-decisions.md`): the deployment at
+  `id.subzerodev.com` is [`deploy/identity-provider`](../../deploy/identity-provider/README.md), first
+  applied on 2026-11-28, with both realms written by `configure`. The realms here carry the other
+  rulings: enrolment by invitation, the owner reset, the D9 lifetimes, the relying-party ID as a
+  setting, and the `operators` realm. The Resend domain `id-mail.subzerodev.com` is verified. No
+  consumer signs in through it yet: the Dashboard, Watchdog and Adventures still sign in through
+  Supabase, and `game-api` (S14) is not live.
 - **The enrolment link's lifetime** is Keycloak's default (12 hours). It is not decided.
 - **D3:** the brute-force numbers are test values.
 - **R1 and D6:** production gates under G1. They do not block building and are not waived by it.
