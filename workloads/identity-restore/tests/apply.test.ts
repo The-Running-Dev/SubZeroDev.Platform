@@ -88,7 +88,7 @@ async function scenario(opts: { gapDuring?: boolean; beforeDump?: (w: World) => 
 const input = (s: Scenario, over: Partial<RestoreInput> = {}): RestoreInput => ({
   kc: s.operator, realm: REALM, store: s.store, restoreId: "restore-1", backup: s.backup, marginMs: 60_000,
   serviceEndedAtMs: s.serviceEndedAtMs, storeRetiredAtMs: s.storeRetiredAtMs, memberClients: ["members-web"],
-  restoreClientIds: [OPERATOR, clientUuid(OPERATOR)], reopen: true, allowReplayLockouts: false, now: s.clock.now, ...over,
+  restoreClientIds: [OPERATOR, clientUuid(OPERATOR)], reopen: true, acceptResetsOwed: false, now: s.clock.now, ...over,
 });
 
 const creds = (s: Scenario, id: string) => s.kc.users.get(id)?.credentials.map((c) => c.type).sort();
@@ -105,8 +105,10 @@ describe("rollback replay", () => {
     expect(r.coverage?.complete).toBe(true);
     expect(r.outcome).toBe("held");
     expect(r.blocking).toEqual([expect.stringContaining("no passkey and no recovery codes")]);
+    expect(r.blocking[0]).toContain("owe an owner reset (D6): carol");
     expect(r.lockouts?.replayAffected.map((x) => x.username)).toEqual(["carol"]);
     expect(r.lockouts?.preExisting).toEqual([]);
+    expect(r.resetsOwed).toEqual([{ userId: s.ids.carol, username: "carol", command: "npm run cli -- reset carol --state DIR" }]);
 
     expect(creds(s, s.ids.alice)).toEqual([RECOVERY_CODES]);
     expect(creds(s, s.ids.bob)).toEqual([PASSKEY]);
@@ -127,16 +129,18 @@ describe("rollback replay", () => {
     expect(r.verify?.ok).toBe(true);
   });
 
-  it("is a no-op the second time, keeps the first run's release target, and reopens once the owner allows the lockout", async () => {
+  it("is a no-op the second time, keeps the first run's release target, and reopens once the owner accepts the resets owed", async () => {
     const s = await scenario();
     await restore(input(s));
     const before = userWrites(s);
     s.clock.t += 60_000;
-    const r = await restore(input(s, { allowReplayLockouts: true }));
+    const r = await restore(input(s, { acceptResetsOwed: true }));
     expect(userWrites(s)).toBe(before);
     expect(new Set(r.applied!.map((x) => x.result))).toEqual(new Set(["no-op", "absent"]));
     expect(r.outcome).toBe("reopened");
     expect(r.blocking).toEqual([]);
+    // Reopening does not settle carol: the report still names her reset (D6).
+    expect(r.resetsOwed?.map((x) => x.username)).toEqual(["carol"]);
     // erin is disabled by the first run now; her release target is still the state before the lock.
     expect(r.tempLocks).toEqual([expect.objectContaining({ userId: s.ids.erin, releaseTo: true })]);
     expect(s.kc.realm.enabled).toBe(true);
@@ -145,9 +149,9 @@ describe("rollback replay", () => {
 
   it("refuses to run again after it reopened, and writes nothing", async () => {
     const s = await scenario();
-    await restore(input(s, { allowReplayLockouts: true }));
+    await restore(input(s, { acceptResetsOwed: true }));
     const writes = s.kc.writes.length;
-    const r = await restore(input(s, { allowReplayLockouts: true }));
+    const r = await restore(input(s, { acceptResetsOwed: true }));
     expect(r).toMatchObject({ outcome: "refused", refusedBecause: expect.stringContaining("already reopened") });
     expect(s.kc.writes.length).toBe(writes);
   });
@@ -163,7 +167,7 @@ describe("rollback replay", () => {
   it("does not refuse for an earlier restore that reopened before the window", async () => {
     const s = await scenario();
     await s.store.appendRestoreLog({ restoreId: "restore-0", phase: "reopened", atMs: s.backup.startedAtMs - 61_000, detail: {} });
-    expect((await restore(input(s, { allowReplayLockouts: true }))).outcome).toBe("reopened");
+    expect((await restore(input(s, { acceptResetsOwed: true }))).outcome).toBe("reopened");
   });
 });
 
@@ -173,7 +177,7 @@ describe("temporary locks", () => {
     await restore(input(s));
     expect(s.kc.users.get(s.ids.erin)?.enabled).toBe(false);
     s.clock.t = s.erinUntilMs + 1000;
-    const r = await restore(input(s, { allowReplayLockouts: true }));
+    const r = await restore(input(s, { acceptResetsOwed: true }));
     expect(s.kc.users.get(s.ids.erin)?.enabled).toBe(true);
     expect(r.applied).toContainEqual(expect.objectContaining({ op: "temp-lock", userId: s.ids.erin, result: "applied" }));
     expect(r.tempLocks).toEqual([]);
@@ -182,7 +186,7 @@ describe("temporary locks", () => {
 
   it("releases after the reopen only once the lock has ended", async () => {
     const s = await scenario();
-    await restore(input(s, { allowReplayLockouts: true }));
+    await restore(input(s, { acceptResetsOwed: true }));
     const ids = await s.operator.identities();
     const rel = () => releaseTempLocks({ kc: s.operator, realm: REALM, store: s.store, restoreClientIds: ids, now: s.clock.now });
     expect(await rel()).toEqual([expect.objectContaining({ userId: s.ids.erin, result: "pending" })]);
@@ -196,7 +200,7 @@ describe("temporary locks", () => {
 
   it("leaves disabled a member an admin disabled after the reopen", async () => {
     const s = await scenario();
-    await restore(input(s, { allowReplayLockouts: true }));
+    await restore(input(s, { acceptResetsOwed: true }));
     s.clock.t += 1000;
     s.kc.adminSetEnabled(s.kc.users.get(s.ids.erin)!, false);
     s.clock.t = s.erinUntilMs + 1;
@@ -209,7 +213,7 @@ describe("temporary locks", () => {
 describe("release after an admin's change that leaves no enabled detail (G1)", () => {
   const released = async (change: (s: Scenario) => void) => {
     const s = await scenario();
-    await restore(input(s, { allowReplayLockouts: true }));
+    await restore(input(s, { acceptResetsOwed: true }));
     s.clock.t += 1000;
     change(s);
     s.clock.t = s.erinUntilMs + 1;
@@ -289,12 +293,12 @@ describe("a restore interrupted after it disabled a temporarily locked member (r
     });
     expect(s.kc.users.get(s.ids.erin)?.enabled).toBe(true);
     s.kc.failOnce.add(LOGOUT_ALL);
-    await expect(restore(input(s, { allowReplayLockouts: true }))).rejects.toThrow(/500/);
+    await expect(restore(input(s, { acceptResetsOwed: true }))).rejects.toThrow(/500/);
     // The first run got as far as the disable and stopped at the session reset.
     expect(s.kc.users.get(s.ids.erin)?.enabled).toBe(false);
     expect(s.kc.logoutAll).toBe(0);
     s.clock.t += 60_000;
-    const retry = await restore(input(s, { allowReplayLockouts: true }));
+    const retry = await restore(input(s, { acceptResetsOwed: true }));
     return { s, hana, hanaUntilMs, retry };
   };
 
@@ -365,7 +369,7 @@ describe("admin events Keycloak expired before the recorder read them (regressio
   it("holds the restore: the missing deletion blocks reopening, and the realm stays closed", async () => {
     const { s } = await outage();
     expect(s.kc.users.has(s.ids.dave)).toBe(true); // the rollback brought dave back
-    const r = await restore(input(s, { allowReplayLockouts: true }));
+    const r = await restore(input(s, { acceptResetsOwed: true }));
     // Without the admin expiry check this reopens with dave's deleted account back and signed-in-able.
     expect({ outcome: r.outcome, realmOpen: s.kc.realm.enabled, daveBack: s.kc.users.get(s.ids.dave)?.enabled === true })
       .toEqual({ outcome: "held", realmOpen: false, daveBack: true });
@@ -377,7 +381,7 @@ describe("admin events Keycloak expired before the recorder read them (regressio
 describe("missing events fail closed (negative cases)", () => {
   it("an unrecorded removal is a gap: the realm stays held and nothing reopens", async () => {
     const s = await scenario({ gapDuring: true });
-    const r = await restore(input(s, { allowReplayLockouts: true }));
+    const r = await restore(input(s, { acceptResetsOwed: true }));
     expect(r.outcome).toBe("held");
     expect(r.coverage?.complete).toBe(false);
     expect(r.blocking).toContainEqual(expect.stringMatching(/record gap \(interior\).*canary/));
@@ -388,7 +392,7 @@ describe("missing events fail closed (negative cases)", () => {
 
   it("blocks when the end of service is not given", async () => {
     const s = await scenario();
-    const { serviceEndedAtMs: _x, ...rest } = input(s, { allowReplayLockouts: true });
+    const { serviceEndedAtMs: _x, ...rest } = input(s, { acceptResetsOwed: true });
     const r = await restore(rest);
     expect(r.outcome).toBe("held");
     expect(r.blocking).toContainEqual(expect.stringContaining("record gap (tail)"));
@@ -396,7 +400,7 @@ describe("missing events fail closed (negative cases)", () => {
 
   it("blocks when the store-retired time is not given", async () => {
     const s = await scenario();
-    const { storeRetiredAtMs: _x, ...rest } = input(s, { allowReplayLockouts: true });
+    const { storeRetiredAtMs: _x, ...rest } = input(s, { acceptResetsOwed: true });
     const r = await restore(rest);
     expect(r.outcome).toBe("held");
     expect(r.blocking).toContainEqual(expect.stringContaining("record gap (read-source)"));
@@ -407,14 +411,14 @@ describe("missing events fail closed (negative cases)", () => {
     // The restored realm accepts the recorder's token, so its canary is found; the window must still not count.
     s.clock.t = s.serviceEndedAtMs + 60_000;
     expect(await runCycle(s.recorder, s.store, s.o)).toMatchObject({ wrote: true, window: { status: "covered" } });
-    const r = await restore(input(s, { allowReplayLockouts: true }));
+    const r = await restore(input(s, { acceptResetsOwed: true }));
     expect(r.outcome).toBe("held");
     expect(r.blocking).toContainEqual(expect.stringContaining("record gap (tail)"));
   });
 
   it("blocks on a restored realm whose member client is bound to the unsafe recovery flow", async () => {
     const s = await scenario({ beforeDump: (w) => { w.kc.clients[0]!.authenticationFlowBindingOverrides.browser = "flow-browser"; } });
-    const r = await restore(input(s, { allowReplayLockouts: true }));
+    const r = await restore(input(s, { acceptResetsOwed: true }));
     expect(r.fixA?.ok).toBe(false);
     expect(r.outcome).toBe("held");
     expect(r.blocking).toContainEqual(expect.stringContaining("fixA"));
@@ -423,14 +427,14 @@ describe("missing events fail closed (negative cases)", () => {
 
   it("blocks when the realm's own browser flow is unsafe, even if every member client overrides it", async () => {
     const s = await scenario({ beforeDump: (w) => { w.kc.realm.browserFlow = "browser"; } });
-    const r = await restore(input(s, { allowReplayLockouts: true }));
+    const r = await restore(input(s, { acceptResetsOwed: true }));
     expect(r.outcome).toBe("held");
     expect(r.fixA?.flows.find((f) => f.boundTo === "realm browser flow")?.problems.length).toBeGreaterThan(0);
   });
 
   it("blocks when a named member client is missing from the restored realm", async () => {
     const s = await scenario();
-    const r = await restore(input(s, { allowReplayLockouts: true, memberClients: ["members-web", "members-app"] }));
+    const r = await restore(input(s, { acceptResetsOwed: true, memberClients: ["members-web", "members-app"] }));
     expect(r.outcome).toBe("held");
     expect(r.blocking).toContainEqual(expect.stringContaining("does not exist"));
   });

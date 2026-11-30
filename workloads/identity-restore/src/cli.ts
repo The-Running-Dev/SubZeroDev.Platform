@@ -10,7 +10,7 @@
  *   release-temp-locks                 lift the disables standing in for temporary lockouts that have ended
  *
  * Shared restore options: --margin-ms N (default 60000), --service-ended-at T, --store-retired-at T
- * (T is epoch ms or an ISO time), --member-clients a,b, --allow-replay-lockouts.
+ * (T is epoch ms or an ISO time), --member-clients a,b, --accept-resets-owed.
  *
  * Environment: KC_BASE_URL, KC_REALM, KC_RECORDER_CLIENT_ID, KC_RECORDER_CLIENT_SECRET (record),
  * KC_ADMIN_REALM (default master), KC_OPERATOR_CLIENT_ID, KC_OPERATOR_CLIENT_SECRET (coverage, plan,
@@ -50,7 +50,7 @@ const options = {
   once: { type: "boolean" }, "interval-ms": { type: "string" }, out: { type: "string" }, dump: { type: "string" },
   "margin-ms": { type: "string" }, "service-ended-at": { type: "string" }, "store-retired-at": { type: "string" },
   "member-clients": { type: "string" }, "restore-id": { type: "string" }, reopen: { type: "boolean" },
-  "allow-replay-lockouts": { type: "boolean" }, "settle-ms": { type: "string" }, "lookback-ms": { type: "string" },
+  "accept-resets-owed": { type: "boolean" }, "settle-ms": { type: "string" }, "lookback-ms": { type: "string" },
 } as const;
 
 async function main(argv: string[]): Promise<number> {
@@ -125,9 +125,13 @@ async function main(argv: string[]): Promise<number> {
           kc, realm: realm(), store: s, restoreId: v["restore-id"], backup: meta, marginMs: margin,
           ...(serviceEnd === undefined ? {} : { serviceEndedAtMs: serviceEnd }), ...(retired === undefined ? {} : { storeRetiredAtMs: retired }),
           memberClients: (v["member-clients"] ?? "").split(",").filter(Boolean), restoreClientIds: await kc.identities(),
-          reopen: v.reopen === true, allowReplayLockouts: v["allow-replay-lockouts"] === true, now: Date.now,
+          reopen: v.reopen === true, acceptResetsOwed: v["accept-resets-owed"] === true, now: Date.now,
         });
         print(report);
+        // D6: the owner resets each member the replay left with nothing, from workloads/identity-provider.
+        for (const owed of report.resetsOwed ?? [])
+          process.stderr.write(`reset owed (${report.outcome === "reopened" ? "realm reopened" : "realm held"}): ${owed.command}
+`);
         return report.outcome === "refused" ? 3 : report.blocking.length > 0 ? 2 : 0;
       } finally { await s.close(); }
     }

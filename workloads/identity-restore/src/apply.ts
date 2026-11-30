@@ -39,8 +39,11 @@ export interface RestoreInput {
   /** Clients the restore and the release authenticate as; their admin events are the restore's own. */
   readonly restoreClientIds: readonly string[];
   readonly reopen: boolean;
-  /** Members newly left with no way to sign in block reopening unless this is set. Owner policy (D6). */
-  readonly allowReplayLockouts: boolean;
+  /**
+   * The replay can leave a member with no passkey and no recovery codes. The owner recovers them with
+   * a reset (D6), so the realm reopens once this acknowledges the resets owed; without it, it holds.
+   */
+  readonly acceptResetsOwed: boolean;
   readonly now: () => number;
 }
 
@@ -56,6 +59,9 @@ export interface TempLockMarker { readonly userId: string; readonly untilMs: num
 
 export interface Lockout { readonly userId: string; readonly username: string; readonly credentialTypes: readonly string[] }
 
+/** A member the replay left with no way to sign in, and the identity-provider command that recovers them (D6). */
+export interface ResetOwed { readonly userId: string; readonly username: string; readonly command: string }
+
 export interface RestoreReport {
   readonly restoreId: string;
   readonly outcome: "refused" | "held" | "reopened";
@@ -68,6 +74,7 @@ export interface RestoreReport {
   readonly sessionReset?: { readonly notBefore: number };
   readonly fixA?: FixACheck;
   readonly lockouts?: { readonly replayAffected: readonly Lockout[]; readonly preExisting: readonly Lockout[] };
+  readonly resetsOwed?: readonly ResetOwed[];
   readonly verify?: { readonly ok: boolean; readonly notNoop: readonly OpResult[] };
   readonly blocking: readonly string[];
 }
@@ -248,8 +255,11 @@ export async function restore(input: RestoreInput): Promise<RestoreReport> {
   // 7. Lockouts.
   const credentialTouched = new Set(p.intents.filter((i) => i.op === "delete-credential" || i.op === "drop-recovery-codes").map((i) => i.userId));
   const lockouts = await lockoutCensus(kc, realm, credentialTouched);
-  if (lockouts.replayAffected.length > 0 && !input.allowReplayLockouts)
-    blocking.push(`${lockouts.replayAffected.length} member(s) left with no passkey and no recovery codes by the replay; recovering them is D6, unresolved`);
+  // D6: each is recovered by an owner reset, which keeps the account and its subject.
+  const resetsOwed: ResetOwed[] = lockouts.replayAffected.map((l) =>
+    ({ userId: l.userId, username: l.username, command: `npm run cli -- reset ${l.username} --state DIR` }));
+  if (resetsOwed.length > 0 && !input.acceptResetsOwed)
+    blocking.push(`${resetsOwed.length} member(s) left with no passkey and no recovery codes by the replay owe an owner reset (D6): ${resetsOwed.map((x) => x.username).join(", ")}; rerun with --accept-resets-owed to reopen, then reset each`);
 
   // 8. Verify.
   const check = await ensurePlan(kc, realm, p.intents, nowMs, false, new Map([...prior, ...applied.markers.map((m) => [m.userId, m] as const)]));
@@ -271,7 +281,7 @@ export async function restore(input: RestoreInput): Promise<RestoreReport> {
   return {
     restoreId, outcome, windowStartMs, coverage,
     plan: { intents: p.intents.length, findings: p.findings, counts: p.counts },
-    applied: applied.results, tempLocks, sessionReset: { notBefore }, fixA, lockouts,
+    applied: applied.results, tempLocks, sessionReset: { notBefore }, fixA, lockouts, resetsOwed,
     verify: { ok: notNoop.length === 0, notNoop }, blocking,
   };
 }

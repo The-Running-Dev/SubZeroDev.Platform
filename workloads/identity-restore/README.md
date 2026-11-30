@@ -41,7 +41,7 @@ What happens when a gap cannot be closed is an owner decision and is not settled
 | `release-temp-locks` | operator client, record restorer role | lifts the disables that stand in for temporary lockouts that have ended |
 
 Shared options: `--margin-ms N` (default 60000), `--service-ended-at T`, `--store-retired-at T` (epoch
-ms or ISO), `--member-clients a,b`, `--allow-replay-lockouts`.
+ms or ISO), `--member-clients a,b`, `--accept-resets-owed`.
 Environment and exit codes are listed in the header of [`src/cli.ts`](src/cli.ts). Exit 0 is success,
 2 means blocking findings (the realm stays held), 3 means the restore was refused, and 1 is an error.
 
@@ -57,7 +57,9 @@ Environment and exit codes are listed in the header of [`src/cli.ts`](src/cli.ts
    interruption takes the target from that entry, not from the account it has already disabled.
 5. Session reset: realm `notBefore` = now, and log every session out.
 6. Check that every member client signs in through fixA.
-7. List members left with no passkey and no recovery codes.
+7. List members left with no passkey and no recovery codes. Those the replay left that way owe an
+   owner reset (D6), and the report names each in `resetsOwed` with the command that resets them.
+   They hold the realm until `--accept-resets-owed` acknowledges them; they do not stop it reopening.
 8. Re-run step 4 without writing: every removal must now be a no-op.
 9. Reopen only with `--reopen` and only if nothing above blocks.
 
@@ -90,7 +92,12 @@ A rerun with the same `--restore-id` continues a held restore. A rerun after it 
    `--member-clients`. The member clients must be complete: a client left off the list is not
    checked for fixA (see *Open owner decisions*).
 7. When it reports `held` with nothing blocking, rerun it with the same `--restore-id` and `--reopen`.
+   If the only blocking finding is resets owed, read the names, then add `--accept-resets-owed`.
 8. Reopen ingress. Run `release-temp-locks` on a schedule until it reports nothing pending.
+9. For each member in `resetsOwed`, run its command in `workloads/identity-provider`: the owner reset
+   ([`identity-provider`, "Enrolment and reset"](../identity-provider/README.md#enrolment-and-reset)). It is journalled, so
+   `status`, `resume` and `resend` continue it. The member keeps their account and subject, and
+   enrols a passkey again from the new link. Until then they cannot sign in.
 
 **Do not**
 
@@ -99,7 +106,7 @@ A rerun with the same `--restore-id` continues a held restore. A rerun after it 
   because the replay cannot reproduce it.
 - Re-apply fixA to a restored realm by hand to clear a fixA finding. A backup taken before fixA was
   applied needs a decision (see below).
-- Use `--allow-replay-lockouts` unless the owner has decided how those members are recovered.
+- Pass `--accept-resets-owed` without reading the names it accepts. Each one is a reset you owe.
 
 ## What G1 established about Keycloak 26.8.1
 
@@ -136,14 +143,17 @@ Keycloak's behaviour, it was observed there, not assumed:
 ## Residual exposures
 
 These remain with R1-a as built. None of them has been accepted; each needs an owner decision before
-production.
+production, except the one marked decided.
 
-- Anything a member added after the backup is lost: a new passkey, a new account, an enrolment.
+- Anything a member added after the backup is lost: a new passkey, a new account, an enrolment. A
+  member who enrolled after the backup is gone entirely. Inviting them again makes a new account with
+  a new subject, so whatever a consumer stored under the old subject no longer belongs to anyone.
 - One used recovery code removes the member's whole code set, not just that code. A code-set
   *creation* event inside the margin is also read as a use and drops the set (observed in G1 for the
   margin member `pia`).
 - A member whose only credential was removed after the backup is left with nothing (`carol` in G1).
-  Recovering them is D6, which is unresolved.
+  *Decided (D6, 2026-11-30):* the restore names them and the owner resets each after it reopens.
+  They cannot sign in until their reset is done.
 - A compromised recorder can insert false `covered` windows or false events. The schema stops it from
   updating or deleting rows, not from inserting them.
 - The record trusts the clocks of the Keycloak host, the recorder and the record store. Skew wider
@@ -156,7 +166,6 @@ production.
 ## Open owner decisions
 
 - What to do when a gap cannot be closed: keep the realm held, or accept named members' rollback.
-- `--allow-replay-lockouts` and D6: how members left without credentials are recovered.
 - The margin before the backup start (default 60 s).
 - What to do with backups taken before fixA was applied.
 - D2, D3 and D9, and the backup frequency, which sets the recovery point.

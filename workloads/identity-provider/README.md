@@ -503,7 +503,9 @@ Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` se
   Supabase, and `game-api` (S14) is not live.
 - **The enrolment link's lifetime** is Keycloak's default (12 hours). It is not decided.
 - **D3:** the brute-force numbers are test values.
-- **R1 and D6:** production gates under G1. They do not block building and are not waived by it.
+- **R1:** a production gate under G1. It does not block building and is not waived by it.
+- **D6** is decided (`design/90-decisions.md`, 2026-11-30): a member a restore's replay leaves with
+  no passkey and no recovery codes is recovered with `reset`, which the restore report names.
 - **Deleting the last credential.** Keycloak lets a member delete their only credential. The member
   then has no way to sign in. `tests/account.test.ts` pins this as Keycloak's behaviour. It is
   recorded, not accepted. The owner reset (`reset`) is the way back; whether the deletion should be
