@@ -109,6 +109,7 @@ jobs:
           app: adventures-edge
           digest: ${{ needs.edge.outputs.digest }}
           token: ${{ secrets.INFRA_DISPATCH_TOKEN }}
+          infra-repository: AbsoluteZeroDev/SubZeroDev.Infra
 
   deploy-game-api:
     name: Deploy game-api
@@ -129,3 +130,4 @@ jobs:
             ghcr.io/the-running-dev/platform-game-edge@${{ needs.edge.outputs.digest }}
             ghcr.io/the-running-dev/platform-game-service@${{ needs.service.outputs.digest }}
           token: ${{ secrets.INFRA_DISPATCH_TOKEN }}
+          infra-repository: AbsoluteZeroDev/SubZeroDev.Infra
