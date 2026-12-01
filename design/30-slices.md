@@ -472,7 +472,8 @@ Out of scope: any MCP-specific authentication. MCP clients authenticate at the e
 callers.
 
 ## S14 — game-service live behind its own edge
-**Status:** queued
+**Status:** shipped. Live since 2026-12-01: on that day's first apply, built from `9788dbe`, the live
+check passed S14.1–S14.4 (`deploy/game-api/README.md`, "Live since 2026-12-01").
 
 Delivers: real players sign in through the Keycloak `members` realm and play game-service
 sessions live, through Platform's edge, on the existing VPS.
