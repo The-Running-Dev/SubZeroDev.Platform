@@ -17,10 +17,28 @@ Run everything through `./deploy/tofu.ps1 game-api <command>`.
 
 ## Not live yet
 
-The issuer is the Keycloak `members` realm with the public `game-cli` client. That realm is not live, and the
-G1 gates still stand in front of S14; nothing here passes them. `GameEdge:TrustedProxies` is unset here, so
-every request reaches the edge from the tunnel connector's address. Anonymous callers therefore share one
-`AbuseLimits` budget. The ruling of 2026-11-26 covers `adventures-edge` only.
+The issuer is the Keycloak `members` realm at `https://id.subzerodev.com/realms/members`, with the public
+`game-cli` client ([`deploy/identity-provider`](../identity-provider/README.md), live since 2026-11-28).
+S14 still waits on R1's first part (split on 2026-11-30): the scheduled off-host backup and the owner-only
+restore are built, and the backup counts only once the owner has made its bucket, token and key, applied,
+and decrypted a copy ([`deploy/identity-provider`, "Backups"](../identity-provider/README.md#backups)).
+Nothing here passes that gate. The live check for S14.2–S14.4 is
+[`workloads/game-service/scripts/live-smoke.ts`](../../workloads/game-service/scripts/live-smoke.ts); see
+"After the first apply".
+
+## Trusted proxy
+
+The edge counts each anonymous caller against `GameEdge:AbuseLimits` by address. Behind the tunnel every
+connection comes from `game-api-tunnel`, so the edge trusts that one address (`GameEdge:TrustedProxies`)
+and counts the visitor's address that Cloudflare appends to `X-Forwarded-For`. This is the
+`adventures-edge` arrangement ([its README, "Trusted proxy"](../adventures-edge/README.md#trusted-proxy)):
+
+- `game-api-ingress`, created by the platform stack: subnet `10.213.82.0/28`, with dynamic addresses
+  limited to `10.213.82.0/29`.
+- `game-api-tunnel` joins it at `10.213.82.10`, the address the edge trusts. Docker never assigns that
+  address dynamically.
+- The tunnel is on no other network, so its route `http://game-edge:8080` can only be reached from the
+  trusted address.
 
 ## Keys
 
@@ -37,8 +55,10 @@ Two kinds, neither ever in the repository:
   `secrets.GAME_API_SIGNING_KEY_PEM_B64` in the var-file. Add the public half to `env` by hand, as
   `GAME_API_VERIFICATION_KEY_PEM_B64`: the base64 of the whole `game-api-verification-key.pem` file.
 - **The issuer's signing keys.** `GAME_API_TOKEN_JWKS` is the realm's JWKS, pinned: the edge fetches nothing
-  from the issuer. Rotating a realm key means adding it here and applying before the realm signs with it
-  (`workloads/game-edge/README.md`, "The issuer, and what the edge fetches").
+  from the issuer. Take it from `https://id.subzerodev.com/realms/members/protocol/openid-connect/certs`,
+  which `npm run cli -- jwks` in `workloads/identity-provider` prints during an admin session. Rotating a
+  realm key means adding it here and applying before the realm signs with it
+  ([`workloads/identity-provider`, "Rotating the members signing key"](../../workloads/identity-provider/README.md#rotating-the-members-signing-key)).
 
 ## The var-file
 
@@ -54,9 +74,9 @@ Two kinds, neither ever in the repository:
     "GAME_API_HANDOFF_ISSUER": "<the edge's assertion issuer>",
     "GAME_API_HANDOFF_AUDIENCE": "<game-service's audience>",
     "GAME_API_HANDOFF_KEY_ID": "<key id: letters, digits, dot, underscore or hyphen>",
-    "GAME_API_TOKEN_ISSUER": "<the members realm issuer URL>",
+    "GAME_API_TOKEN_ISSUER": "https://id.subzerodev.com/realms/members",
     "GAME_API_TOKEN_JWKS": "<the realm's JWKS JSON, as one string>",
-    "GAME_API_TOKEN_AUDIENCE": "<the audience game-cli tokens carry>",
+    "GAME_API_TOKEN_AUDIENCE": "https://game-api.subzerodev.com/",
     "GAME_API_VERIFICATION_KEY_PEM_B64": "<base64 of game-api-verification-key.pem>"
   },
   "secrets": {
@@ -65,7 +85,9 @@ Two kinds, neither ever in the repository:
 }
 ```
 
-`GAME_API_HANDOFF_LIFETIME` (default `00:00:30`) is optional in `env`. Both `initial_images` come from one
+`GAME_API_TOKEN_AUDIENCE` must equal the identity provider's `IDP_GAME_AUDIENCE`
+([`deploy/identity-provider`, "Admin sessions"](../identity-provider/README.md#admin-sessions)); a token
+whose audience differs is refused. `GAME_API_HANDOFF_LIFETIME` (default `00:00:30`) is optional in `env`. Both `initial_images` come from one
 `main` run of `.github/workflows/container.yml` (the `edge` and `service` jobs' digests); they are used only
 when the stacks are created. The plan refuses a missing value, a tag in place of a digest, and a key id that
 could name a path.
@@ -74,12 +96,51 @@ Credentials are the same User-scope variables as `deploy/adventures-edge`, witho
 
 ## First apply
 
-1. `deploy/adventures-edge` is applied, and SubZeroDev.Infra's `modules/app` is at `v2.6.0`.
+1. `deploy/adventures-edge` is applied, and SubZeroDev.Infra's `modules/app` is at `v2.6.0`. Nothing on
+   the host already uses `10.213.82.0/28` (`docker network ls`, then `docker network inspect`). Docker
+   refuses an overlapping network, so a clash fails the apply; it does not shadow anything. Choosing
+   another subnet means changing it in `compose.platform.yaml` and the trusted address in `compose.yaml`.
 2. `./deploy/tofu.ps1 game-api plan`, then `apply`. The platform stack comes up first, then `game-api`.
    game-service migrates its schema on start; on a cold host it may restart until Postgres is ready.
 3. `GET https://game-api.subzerodev.com/health/deployed` answers `200` with the commit of the initial
    images; then work through "Verifying a deployment" in `workloads/game-edge/README.md`. A second `plan`
    shows no changes.
+
+## After the first apply
+
+`workloads/game-service/scripts/live-smoke.ts` checks S14.2–S14.4 against the live stacks with two
+synthetic members, each a software passkey the owner keeps outside the repository
+([`workloads/identity-provider`, "Tests"](../../workloads/identity-provider/README.md#tests)). It
+reports the edge's revision and game-service's, and passes only if:
+
+- both run the same commit;
+- member A starts a game, acts on it and reads it back through the edge;
+- member B is refused A's session with `404 unknown_session`;
+- game-service, reached directly on its own network, refuses a request with no assertion and a request
+  carrying A's member token, each with `401 assertion_refused`.
+
+Once, in an admin session ([`deploy/identity-provider`](../identity-provider/README.md#admin-sessions)),
+invite two members to addresses the owner reads. In `workloads/identity-provider`:
+
+```powershell
+npm run cli -- invite USERNAME --email ADDRESS
+```
+
+```powershell
+node tests/support/smoke-member.ts enrol --link LINK --username USERNAME --store FILE
+```
+
+Then, after any deploy, in `workloads/game-service`:
+
+```powershell
+npx tsx scripts/live-smoke.ts --member-a FILE_A --member-b FILE_B --docker-host ssh://USER@HOST
+```
+
+`--docker-host` is the Docker host the stacks run on: the direct requests come from a throwaway
+container on game-service's network, started from game-service's own image. The check prints a JSON
+report with no token in it and exits non-zero on any failure. Each run leaves one game under member A.
+The two members are the owner's and count for nothing else: whether they change when R1's recorder is
+due is not settled (`design/90-decisions.md`, 2026-12-01).
 
 State is in R2 at `apps/subzerodev-platform-game-api.tfstate`.
 

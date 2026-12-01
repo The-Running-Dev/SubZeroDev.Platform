@@ -520,6 +520,25 @@ node tests/support/mint.ts remove t2-example
 The tests use a software WebAuthn authenticator (`tests/support/authenticator.ts`). It proves the
 server side of the ceremony. It says nothing about real browsers or real authenticators.
 
+`tests/support/smoke-member.ts` keeps one such authenticator between runs, for game-api's live check
+([`deploy/game-api`, "After the first apply"](../../deploy/game-api/README.md#after-the-first-apply)).
+It needs no admin access and no mail catcher: it uses only the realm's public sign-in pages.
+
+```powershell
+node tests/support/smoke-member.ts enrol --link LINK --username USERNAME --store FILE
+```
+
+```powershell
+node tests/support/smoke-member.ts token --store FILE
+```
+
+`enrol` follows an `invite` link, registers the passkey and signs in once through game-cli. `token`
+signs in through game-cli and prints the issuer, the subject and a member access token as JSON. `FILE`
+holds the passkey's private key, so whoever reads it can sign in as that member. It is refused inside
+this repository, never overwritten by `enrol`, and rewritten after every sign-in so the signature count
+keeps rising. The recovery codes Keycloak shows during enrolment are not kept: a smoke member that
+loses its store needs an owner reset.
+
 The suites enrol their synthetic members the way the owner does: `invite`, then the link, which they
 read from the mail catcher's API (`IDP_MAIL_API`, default `http://localhost:8025`). No member ever
 holds a password. A member with only one credential, which `invite` never makes, gets the same kind of
