@@ -564,16 +564,16 @@ Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` se
   `id.subzerodev.com` is [`deploy/identity-provider`](../../deploy/identity-provider/README.md), first
   applied on 2026-11-28, with both realms written by `configure`. The realms here carry the other
   rulings: enrolment by invitation, the owner reset, the D9 lifetimes, the relying-party ID as a
-  setting, and the `operators` realm. The Resend domain `id-mail.subzerodev.com` is verified. No
-  consumer signs in through it yet: the Dashboard, Watchdog and Adventures still sign in through
-  Supabase, and `game-api` (S14) is not live.
+  setting, and the `operators` realm. The Resend domain `id-mail.subzerodev.com` is verified.
+  `game-api` (S14) has been its first consumer since 2026-12-01. The Dashboard, Watchdog and
+  Adventures still sign in through Supabase.
 - **The enrolment link's lifetime** is Keycloak's default (12 hours). It is not decided.
 - **D3:** the brute-force numbers are test values.
 - **R1** is split (`design/90-decisions.md`, 2026-11-30). Before `game-api` (S14) goes live: a
   scheduled backup that leaves the VPS, and the owner-only restore above. Before anyone other than
   the owner enrols: the removals record, its replay and their rehearsal. The scheduled backup is
-  built (daily, kept 30 days; `deploy/identity-provider/README.md`, "Backups") and waits on the
-  owner's bucket, token and key.
+  live (daily, kept 30 days; `deploy/identity-provider/README.md`, "Backups"): it started on
+  2026-12-01, when the owner decrypted its first copy. That met the first part.
 - **D6** is decided (`design/90-decisions.md`, 2026-11-30): a member a restore's replay leaves with
   no passkey and no recovery codes is recovered with `reset`, which the restore report names.
 - **Deleting the last credential.** Keycloak lets a member delete their only credential. The member

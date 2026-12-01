@@ -15,16 +15,20 @@ This root also creates the tunnel route and DNS record for `game-api.subzerodev.
 
 Run everything through `./deploy/tofu.ps1 game-api <command>`.
 
-## Not live yet
+## Live since 2026-12-01
 
 The issuer is the Keycloak `members` realm at `https://id.subzerodev.com/realms/members`, with the public
 `game-cli` client ([`deploy/identity-provider`](../identity-provider/README.md), live since 2026-11-28).
-R1's first part (split on 2026-11-30) is met: the scheduled off-host backup has been live since
-2026-12-01, when the owner decrypted its first copy, and the owner-only restore is rehearsed
-([`deploy/identity-provider`, "Backups"](../identity-provider/README.md#backups)). What remains is this
-stack's first apply and the live check. The live check for S14.2–S14.4 is
-[`workloads/game-service/scripts/live-smoke.ts`](../../workloads/game-service/scripts/live-smoke.ts); see
-"After the first apply".
+R1's first part (split on 2026-11-30) was met first: the scheduled off-host backup, whose first copy the
+owner decrypted, and the rehearsed owner-only restore
+([`deploy/identity-provider`, "Backups"](../identity-provider/README.md#backups)).
+
+The first apply was on 2026-12-01, with both images built from `9788dbe`. The same day, the two
+synthetic members were invited and enrolled, and
+[`workloads/game-service/scripts/live-smoke.ts`](../../workloads/game-service/scripts/live-smoke.ts)
+passed every check ("After the first apply"). The edge and game-service both reported `9788dbe`. Member
+B was refused A's session with `404 unknown_session`. game-service, reached directly, refused a request
+with no assertion and one carrying A's token, each with `401 assertion_refused`. That meets S14.1–S14.4.
 
 ## Trusted proxy
 
