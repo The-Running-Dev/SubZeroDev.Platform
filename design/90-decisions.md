@@ -1270,3 +1270,24 @@ after S14 passes. Nothing here enrols them or runs the check: both are the owner
 apply, and neither passes R1's first part.
 Reversibility: cheap. Removing the two accounts and their files ends it; the script and the test stay
 harmless without them.
+
+### 2026-12-02 — S12's member sign-in checks move to the Adventures identity migration
+
+Context: S12.2 asks the live check to cover a sign-in, and a sign-in made before cutover still being
+recognised. Through the edge, the sign-in start and the callback route work, and the state cookie is
+`HttpOnly`, `SameSite=Lax` and `Secure`. A completed member sign-in fails between the browser and
+Supabase, before any request reaches Adventures or the edge. Adventures' consent page fails after the
+emailed link, and Supabase's built-in mailer allows only a few emails an hour.
+The three member sessions created in August 2026 are valid until February 2027, but none is in a
+browser the owner uses. Adventures still signs in through Supabase (2026-11-30), and moving it to the
+`members` realm at `id.subzerodev.com` is the next step of the Supabase-exit plan.
+Chosen: S12 ships on S12.1 and S12.2's edge checks (`deploy/adventures-edge/README.md`, "Live since
+2026-11-26"). The two member checks become acceptance for the Adventures identity migration. That
+migration's live check signs in through `id.subzerodev.com`, through the edge, and says what happens
+to sessions minted through Supabase.
+Rejected: **repairing the Supabase sign-in first**, which spends work on a provider the next step
+removes. **Leaving S12 open**, which ties a finished edge to an identity change outside its scope.
+Not settled here: why the consent page fails after the emailed link (Adventures now shows
+Supabase's reason, SubZeroDev.Adventures #119). Whether members signed in through Supabase keep their
+players after the migration.
+Reversibility: cheap. Only the acceptance moves; nothing live changed.

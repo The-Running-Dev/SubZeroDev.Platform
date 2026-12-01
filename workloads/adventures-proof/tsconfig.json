@@ -14,5 +14,5 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "include": ["tests"]
+  "include": ["tests", "scripts/**/*.ts"]
 }
