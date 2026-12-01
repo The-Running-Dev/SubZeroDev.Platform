@@ -485,7 +485,7 @@ Touches:
 
 Depends on: S11, S13. The identity provider live at `id.subzerodev.com`, with the invite-only
 enrolment decided on 2026-11-27 built, and R1's first part (split on 2026-11-30): a scheduled backup
-that leaves the VPS and the owner-only restore.
+that leaves the VPS and the owner-only restore (met 2026-12-01).
 The deployment path decided on 2026-11-25
 (through SubZeroDev.Infra, one stack per workload), built.
 
