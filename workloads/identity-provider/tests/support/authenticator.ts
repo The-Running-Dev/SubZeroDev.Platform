@@ -4,8 +4,8 @@
  * verified). It is what lets the sign-in proof run headless; it says nothing about real browsers or
  * real authenticators, which remain gate G3.
  */
-import { createHash, createSign, generateKeyPairSync, randomBytes } from "node:crypto";
-import type { KeyObject } from "node:crypto";
+import { createHash, createPrivateKey, createSign, generateKeyPairSync, randomBytes } from "node:crypto";
+import type { JsonWebKey, KeyObject } from "node:crypto";
 
 /** The CBOR subset WebAuthn needs: unsigned and negative integers, text, bytes and maps. */
 function cbor(v: unknown): Buffer {
@@ -28,17 +28,57 @@ const FLAG_UP = 0x01;
 const FLAG_UV = 0x04;
 const FLAG_AT = 0x40;
 
-export class Authenticator {
-  readonly credentialId = randomBytes(16);
-  readonly label = `soft-${randomBytes(3).toString("hex")}`;
-  private readonly key: KeyObject = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey;
-  private readonly origin: string;
-  private signCount = 0;
-  private userHandle = "";
+/**
+ * Everything an authenticator holds, so a passkey can outlive the process that registered it. It
+ * includes the private key: whoever holds it can sign in as the member.
+ */
+export interface AuthenticatorState {
+  origin: string;
+  credentialId: string;
+  label: string;
+  /** The private key as a JWK. */
+  key: JsonWebKey;
+  signCount: number;
+  userHandle: string;
+}
 
-  /** `origin` is the page origin the browser would report, i.e. Keycloak's public origin. */
-  constructor(origin: string) {
+export class Authenticator {
+  readonly credentialId: Buffer;
+  readonly label: string;
+  private readonly key: KeyObject;
+  private readonly origin: string;
+  private signCount: number;
+  private userHandle: string;
+
+  /**
+   * `origin` is the page origin the browser would report, i.e. Keycloak's public origin. Without
+   * `state` this is a new authenticator with a new key; with it, it carries on from that state.
+   */
+  constructor(origin: string, state?: Omit<AuthenticatorState, "origin">) {
     this.origin = origin;
+    this.credentialId = state ? Buffer.from(state.credentialId, "base64url") : randomBytes(16);
+    this.label = state?.label ?? `soft-${randomBytes(3).toString("hex")}`;
+    this.key = state ? createPrivateKey({ key: state.key, format: "jwk" }) : generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey;
+    this.signCount = state?.signCount ?? 0;
+    this.userHandle = state?.userHandle ?? "";
+  }
+
+  /** An authenticator that carries on from `state`, the way a device keeps its passkey. */
+  static restore(state: AuthenticatorState): Authenticator {
+    const { origin, ...rest } = state;
+    return new Authenticator(origin, rest);
+  }
+
+  /** The state `restore` takes. Save it after every sign-in, so the next one presents a higher signature count. */
+  save(): AuthenticatorState {
+    return {
+      origin: this.origin,
+      credentialId: this.credentialId.toString("base64url"),
+      label: this.label,
+      key: this.key.export({ format: "jwk" }),
+      signCount: this.signCount,
+      userHandle: this.userHandle,
+    };
   }
 
   private authData(rpId: string, flags: number, attested?: Buffer): Buffer {

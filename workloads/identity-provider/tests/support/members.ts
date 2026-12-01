@@ -29,6 +29,9 @@ export interface Environment {
   issuer: string;
 }
 
+/** What a sign-in or an enrolment link needs: Keycloak's public origin and the realm's issuer. No admin access. */
+export type Endpoint = Pick<Environment, "base" | "issuer">;
+
 /**
  * The Keycloak under test, or undefined when none is configured. Locally the suite skips without
  * one; under CI (CI=true) a missing Keycloak is a failure, never a skip.
@@ -67,7 +70,7 @@ export async function clientSecret(e: Environment, clientId: string): Promise<st
   return (await e.kc.get<{ value: string }>(`/realms/${e.realm}/clients/${c.id}/client-secret`)).value;
 }
 
-export function authorizeUrl(e: Environment, clientId: string, extra: Record<string, string> = {}, redirect = CALLBACK): { url: string; verifier: string } {
+export function authorizeUrl(e: Endpoint, clientId: string, extra: Record<string, string> = {}, redirect = CALLBACK): { url: string; verifier: string } {
   const verifier = randomBytes(32).toString("base64url");
   const q = new URLSearchParams({
     client_id: clientId,
@@ -82,7 +85,7 @@ export function authorizeUrl(e: Environment, clientId: string, extra: Record<str
   return { url: `${e.issuer}/protocol/openid-connect/auth?${q}`, verifier };
 }
 
-export async function exchange(e: Environment, clientId: string, code: string, verifier: string, auth: ClientAuth = {}): Promise<{ status: number; body: string }> {
+export async function exchange(e: Endpoint, clientId: string, code: string, verifier: string, auth: ClientAuth = {}): Promise<{ status: number; body: string }> {
   const r = await fetch(`${e.issuer}/protocol/openid-connect/token`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -101,7 +104,7 @@ export async function exchange(e: Environment, clientId: string, code: string, v
 const codeOf = (a: Answer, redirect = CALLBACK): string | null =>
   (a.status === 302 || a.status === 303) && a.location?.startsWith(redirect) ? new URL(a.location).searchParams.get("code") : null;
 
-export const outcome = (e: Environment, a: Answer): string =>
+export const outcome = (e: Endpoint, a: Answer): string =>
   (a.status === 302 || a.status === 303) && a.location && !a.location.startsWith(e.base)
     ? a.location.includes("code=")
       ? "code issued"
@@ -169,7 +172,7 @@ async function requiredAction(a: UserAgent, r: Answer, plan: Plan, w: Walk): Pro
   return undefined;
 }
 
-export async function walk(e: Environment, clientId: string, username: string | undefined, plan: Plan = {}): Promise<Walk> {
+export async function walk(e: Endpoint, clientId: string, username: string | undefined, plan: Plan = {}): Promise<Walk> {
   const a = plan.agent ?? new UserAgent(e.base);
   const redirect = plan.client?.redirect ?? CALLBACK;
   const { url, verifier } = authorizeUrl(e, clientId, plan.extra ?? {}, redirect);
@@ -284,7 +287,7 @@ export async function takeLink(address: string): Promise<string> {
 }
 
 /** Follows an enrolment link: proceeds, registers the passkey with this authenticator, and records the codes shown. */
-export async function followLink(e: Environment, link: string, register?: Authenticator): Promise<Walk> {
+export async function followLink(e: Endpoint, link: string, register?: Authenticator): Promise<Walk> {
   const a = new UserAgent(e.base);
   let r = await a.open(link);
   const w: Walk = { trail: [], status: "", agent: a };

@@ -1224,3 +1224,49 @@ R1's first part is met only once the owner has made the bucket, token and key, a
 one copy. The recorder and the replay stay parked until anyone else enrols.
 Reversibility: cheap. Removing the two services and the inputs stops it; the bucket and its copies
 expire on their own.
+
+### 2026-12-01 — game-api's edge trusts its tunnel connector, at a fixed address on `game-api-ingress`
+
+Context: the 2026-11-26 entries left `game-api`'s `TrustedProxies` empty. Its connector was already
+alone on `game-api-ingress`, but that network had no fixed subnet, so the connector's address was
+assigned when it started. Behind the tunnel every anonymous player would share one `AbuseLimits`
+budget under the connector's address. The 2026-11-26 entry calls its arrangement "the
+`game-api-ingress` pattern"; `game-api-ingress` had no fixed subnet then, and gets one here.
+Chosen: the `adventures-edge` arrangement. `game-api-platform` creates `game-api-ingress` with subnet
+`10.213.82.0/28` and dynamic addresses limited to `10.213.82.0/29`. `game-api-tunnel` joins it at
+`10.213.82.10`, which is `GameEdge:TrustedProxies:0`, and the edge counts the address Cloudflare
+appends last to `X-Forwarded-For`. The connector joins no other network, so the route
+`http://game-edge:8080` reaches the edge only from the trusted address.
+Rejected: **leaving it empty**, which lets one player exhaust the budget for every anonymous caller.
+**Trusting the whole subnet**, which would trust anything else that ever joins the network.
+Not settled here: nothing is applied. The subnet must not overlap a network already on the VPS; the
+first-apply steps in `deploy/game-api/README.md` check it, and Docker refuses an overlap. The G1
+gates in front of S14 are unchanged.
+Reversibility: cheap. One setting and the network's IPAM block; the platform stack is created with
+them, so changing the subnet later means recreating `game-api-ingress`, which restarts the tunnel.
+
+### 2026-12-01 — S14's live check uses two synthetic members the owner enrols and keeps
+
+Context: S14.2–S14.4 need two members of the live `members` realm signing in through game-cli, one
+reaching for the other's session, and a request that reaches game-service without the edge. The
+repository's own proofs mint members against a disposable Keycloak with admin access and a mail
+catcher (`tests/support/mint.ts`), which the live realm has neither of.
+Chosen: two synthetic members, invited by the owner with `invite` to addresses the owner reads, each
+enrolled with a software passkey by `tests/support/smoke-member.ts` in `workloads/identity-provider`.
+The passkey's private key is kept in a file outside the repository, which the owner holds; the
+recovery codes are not kept. `workloads/game-service/scripts/live-smoke.ts` signs both in through
+game-cli on each run, plays as A, reaches for A's session as B, reads the edge's and game-service's
+revisions, and sends two requests straight to game-service from a throwaway container on its
+network. It prints a report with no token in it. A unit test proves the check fails for each wrong
+answer.
+Rejected: **the owner's own passkey**, which a script cannot use and which is one member, not two.
+**Minting through the admin API on the live realm**, which needs a member created without an email
+and an admin session for every run. **A browser automation of a real authenticator**, which proves
+nothing more about the server and needs a device on hand.
+Not settled here: whether two owner-held synthetic members count as "anyone other than the owner"
+enrolling, which is R1's trigger for the recorder and the replay (2026-11-30). They are read here as
+the owner's, since only the owner holds their keys; the owner is to confirm. Whether they are removed
+after S14 passes. Nothing here enrols them or runs the check: both are the owner's, after the first
+apply, and neither passes R1's first part.
+Reversibility: cheap. Removing the two accounts and their files ends it; the script and the test stay
+harmless without them.
