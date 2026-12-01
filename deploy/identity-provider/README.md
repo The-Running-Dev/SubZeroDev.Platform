@@ -241,6 +241,15 @@ repository.
    names the key's fingerprint, which must be yours. Decrypt that copy once ("Reading a copy") to know
    the key works.
 
+This was done on 2026-12-01. The bucket is `subzerodev-identity-backups`, with a bucket lock of 30 days
+and a lifecycle rule deleting after 31, both on all objects; the token is an account token scoped to
+that bucket. The plan was one update in place to the stack, and the redeploy took 4m28s. `backup`
+encrypted its first copy, `identity-provider-20261201T175133Z`, to the owner's key
+`A3ADE5AAD307C52E95BD7DF7BA986C43DC3423B9`; `upload` moved it and its sidecar to the bucket at the
+next pass. The owner downloaded and decrypted that copy, and its sha256 and size matched the sidecar.
+That met R1's first part: the backup that leaves the VPS, beside the owner-only restore already
+rehearsed on a disposable stack.
+
 Every later apply, an admin session's included, needs the var-file's `backup` object and both
 `TF_VAR_backup_*` variables.
 
@@ -272,8 +281,8 @@ when done.
   dump holds the realm's signing keys and every member's credentials: keep it outside the repository
   (it is refused there) and off shared storage. Nothing is written on the host and the stack is not
   changed. This is a manual pull. R1 is split (decided 2026-11-30): before `game-api` goes live, a
-  scheduled copy that leaves the VPS ("Backups", built and rehearsed on a disposable stack, but met only
-  once the owner has set it up, applied and decrypted a copy), and the owner-only restore in
+  scheduled copy that leaves the VPS ("Backups", live and its first copy decrypted by the owner on
+  2026-12-01), and the owner-only restore in
   [`workloads/identity-provider`](../../workloads/identity-provider/README.md#restoring-the-realm-owner-only),
   rehearsed on a disposable stack. The identity-restore recorder waits until before anyone other
   than the owner enrols. Nothing alerts on an unhealthy backup until the Watchdog does.

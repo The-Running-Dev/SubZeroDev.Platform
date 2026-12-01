@@ -19,10 +19,10 @@ Run everything through `./deploy/tofu.ps1 game-api <command>`.
 
 The issuer is the Keycloak `members` realm at `https://id.subzerodev.com/realms/members`, with the public
 `game-cli` client ([`deploy/identity-provider`](../identity-provider/README.md), live since 2026-11-28).
-S14 still waits on R1's first part (split on 2026-11-30): the scheduled off-host backup and the owner-only
-restore are built, and the backup counts only once the owner has made its bucket, token and key, applied,
-and decrypted a copy ([`deploy/identity-provider`, "Backups"](../identity-provider/README.md#backups)).
-Nothing here passes that gate. The live check for S14.2–S14.4 is
+R1's first part (split on 2026-11-30) is met: the scheduled off-host backup has been live since
+2026-12-01, when the owner decrypted its first copy, and the owner-only restore is rehearsed
+([`deploy/identity-provider`, "Backups"](../identity-provider/README.md#backups)). What remains is this
+stack's first apply and the live check. The live check for S14.2–S14.4 is
 [`workloads/game-service/scripts/live-smoke.ts`](../../workloads/game-service/scripts/live-smoke.ts); see
 "After the first apply".
 
