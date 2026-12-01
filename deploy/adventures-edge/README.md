@@ -20,6 +20,41 @@ made in the Adventures repository; pointing it back is the rollback (`workloads/
 Run everything through `./deploy/tofu.ps1 adventures-edge <command>`: it loads credentials from your
 User-scope environment and the stack's values from a private var-file outside the repository.
 
+## Live since 2026-11-26
+
+Adventures' tunnel route for `adventures-api.subzerodev.com` has pointed at `http://adventures-edge-ingress:8080`
+since 2026-11-26 (SubZeroDev.Adventures #107, #111). Cloudflare terminates TLS.
+
+[`workloads/adventures-proof/scripts/live-smoke.ts`](../../workloads/adventures-proof/scripts/live-smoke.ts)
+passed on 2026-12-02:
+
+```
+npx tsx scripts/live-smoke.ts --api https://adventures-api.subzerodev.com --site https://adventures.subzerodev.com --provider supabase
+```
+
+Run it from `workloads/adventures-proof`. It paces its calls to stay inside the edge's anonymous budget,
+and it prints a report with no cookie or token in it.
+
+- **Revisions.** The edge reported `2bc50bd` and Adventures `265350d`, read through the edge.
+- **Routes.** Adventures itself answered each of its 60 routes. None came back as route-not-found,
+  and none was answered by the edge, so there was no `502`, `503 workload_unreachable` or `429`.
+- **Path not found.** A path Adventures has no route for came back as Fastify's own route-not-found.
+- **Guest.** One guest was minted. Its next call recognised it without minting a second one, and the
+  run logged it out at the end. Every write a guest may not make was refused.
+- **Cross-origin write.** A write from Adventures' site was answered, and a write from a foreign
+  origin was refused with `origin_check/forbidden_origin`.
+- **Sign-in start.** It redirects to the provider and keeps its state in an `HttpOnly`, `SameSite=Lax`,
+  `Secure` cookie. The callback route is answered by Adventures.
+- **Recorded, not failed.** `POST /api/content/refresh` answers `503` from Adventures itself, because
+  content refresh is not configured on this deployment.
+
+Not checked, and moved to the Adventures identity migration (`design/90-decisions.md`, 2026-12-02):
+
+- **A completed member sign-in.** It fails between the browser and Supabase, before any request reaches
+  Adventures or the edge.
+- **A sign-in from before cutover still being recognised.** The three member sessions created in
+  August 2026 are valid until February 2027, but none is in a browser the owner uses.
+
 ## Trusted proxy
 
 The edge counts each anonymous caller against `GameEdge:AbuseLimits` by address. Behind the tunnel the

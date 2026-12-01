@@ -425,7 +425,11 @@ Proved by the `g3-composition` job in `.github/workflows/build.yml`, which needs
 Out of scope: the live cutover (S12).
 
 ## S12 — adventures-api live through the edge
-**Status:** in progress
+**Status:** shipped. Live since 2026-11-26, when Adventures pointed `adventures-api.subzerodev.com` at
+the edge. On 2026-12-02 the live check passed S12.1 and S12.2's edge checks. The edge reported `2bc50bd`
+and Adventures `265350d`. A completed member sign-in, and a sign-in from before cutover still being
+recognised, moved to the Adventures identity migration on 2026-12-02 (`deploy/adventures-edge/README.md`,
+"Live since 2026-11-26").
 
 Delivers: Adventures' real players reach it through Platform's edge on the existing VPS, with
 nothing they can notice except that it still works.
