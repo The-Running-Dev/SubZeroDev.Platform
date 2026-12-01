@@ -168,7 +168,8 @@ production, except the one marked decided.
 - What to do when a gap cannot be closed: keep the realm held, or accept named members' rollback.
 - The margin before the backup start (default 60 s).
 - What to do with backups taken before fixA was applied.
-- D2, D3 and D9, and the backup frequency, which sets the recovery point.
+- D2, D3 and D9. The identity provider's backup frequency, which sets the recovery point, is daily
+  (decided 2026-11-30).
 - The full list of member clients, including Adventures'.
 - Whether configuration changes inside the margin are forbidden by policy or handled another way.
 

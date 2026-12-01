@@ -8,8 +8,10 @@
 
   Reads User-scope environment variables, never prints them, and sets them for this process only:
   CLOUDFLARE_API_TOKEN, R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, TF_VAR_state_passphrase,
-  TF_VAR_portainer_api_key, TF_VAR_cf_access_client_id, TF_VAR_cf_access_client_secret, and for
-  adventures-edge (the root that owns the repository's deploy settings) TF_VAR_dispatch_token.
+  TF_VAR_portainer_api_key, TF_VAR_cf_access_client_id, TF_VAR_cf_access_client_secret, for
+  adventures-edge (the root that owns the repository's deploy settings) TF_VAR_dispatch_token, and for
+  identity-provider (its backup bucket's token) TF_VAR_backup_access_key_id and
+  TF_VAR_backup_secret_access_key.
   GITHUB_TOKEN falls back to `gh auth token`.
 
   The stack's own values come from a private var-file outside the repository:
@@ -32,6 +34,7 @@ $required = @('CLOUDFLARE_API_TOKEN', 'R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_S
   'TF_VAR_state_passphrase', 'TF_VAR_portainer_api_key', 'TF_VAR_cf_access_client_id',
   'TF_VAR_cf_access_client_secret')
 if ($Root -eq 'adventures-edge') { $required += 'TF_VAR_dispatch_token' }
+if ($Root -eq 'identity-provider') { $required += 'TF_VAR_backup_access_key_id', 'TF_VAR_backup_secret_access_key' }
 $missing = foreach ($name in $required) {
   # The saved User value wins: a terminal opened before it changed still holds the old one.
   $value = [Environment]::GetEnvironmentVariable($name, 'User')

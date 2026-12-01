@@ -39,3 +39,36 @@ variable "admin_route" {
     error_message = "admin_route must not be the public hostname."
   }
 }
+
+variable "backup" {
+  description = "Where the scheduled backup goes and whom it is encrypted to (README.md, \"Backups\"): the R2 bucket, its S3 endpoint, and the owner's OpenPGP public key, base64. None of it is secret; it lives in the var-file."
+  type = object({
+    bucket     = string
+    endpoint   = string
+    public_key = string
+  })
+
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$", var.backup.bucket))
+    error_message = "backup.bucket must be an R2 bucket name."
+  }
+  validation {
+    condition     = can(regex("^https://[a-z0-9]+[.](eu[.])?r2[.]cloudflarestorage[.]com$", var.backup.endpoint))
+    error_message = "backup.endpoint must be the account's R2 endpoint, https://<account id>.r2.cloudflarestorage.com."
+  }
+  validation {
+    condition     = can(regex("^[A-Za-z0-9+/]{100,}={0,2}$", var.backup.public_key))
+    error_message = "backup.public_key must be the exported public key, base64 on one line."
+  }
+}
+
+variable "backup_access_key_id" {
+  description = "Access key ID of the R2 token for the backup bucket only (Object Read & Write)."
+  type        = string
+  sensitive   = true
+}
+
+variable "backup_secret_access_key" {
+  type      = string
+  sensitive = true
+}

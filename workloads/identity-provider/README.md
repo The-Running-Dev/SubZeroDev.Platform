@@ -553,7 +553,8 @@ Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` se
 - **R1** is split (`design/90-decisions.md`, 2026-11-30). Before `game-api` (S14) goes live: a
   scheduled backup that leaves the VPS, and the owner-only restore above. Before anyone other than
   the owner enrols: the removals record, its replay and their rehearsal. The scheduled backup is
-  not built; its frequency and retention are not decided.
+  built (daily, kept 30 days; `deploy/identity-provider/README.md`, "Backups") and waits on the
+  owner's bucket, token and key.
 - **D6** is decided (`design/90-decisions.md`, 2026-11-30): a member a restore's replay leaves with
   no passkey and no recovery codes is recovered with `reset`, which the restore report names.
 - **Deleting the last credential.** Keycloak lets a member delete their only credential. The member

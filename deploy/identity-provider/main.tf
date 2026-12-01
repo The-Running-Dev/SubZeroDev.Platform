@@ -88,7 +88,17 @@ module "app" {
   repository_settings = false # adventures-edge owns this repository's deploy settings
 
   generated = ["POSTGRES_PASSWORD"]
-  secrets   = { KC_BOOTSTRAP_ADMIN_PASSWORD = random_password.bootstrap_admin.result }
+  secrets = {
+    KC_BOOTSTRAP_ADMIN_PASSWORD = random_password.bootstrap_admin.result
+    BACKUP_ACCESS_KEY_ID        = var.backup_access_key_id
+    BACKUP_SECRET_ACCESS_KEY    = var.backup_secret_access_key
+  }
+  # The scheduled backup's destination and recipient (README.md, "Backups").
+  env = {
+    BACKUP_BUCKET     = var.backup.bucket
+    BACKUP_ENDPOINT   = var.backup.endpoint
+    BACKUP_PUBLIC_KEY = var.backup.public_key
+  }
 
   portainer_url = var.portainer_url
   portainer_credentials = {
