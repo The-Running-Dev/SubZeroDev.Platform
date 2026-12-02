@@ -567,7 +567,8 @@ Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` se
   `game-api` (S14) has been its first consumer since 2026-12-01. The Dashboard signs in through
   `operators` (S37). Adventures has signed in through `members` since 2026-12-02
   (SubZeroDev.Adventures `deploy/README.md`, "Sign-in"); enrolment there is by invitation only, so a
-  visitor without one plays as a guest. Watchdog still signs in through Supabase.
+  visitor without one plays as a guest. Watchdog has no sign-in of its own turned on (checked
+  2026-12-02: its auth status reports `authEnabled: false`); Cloudflare Access fronts it.
 - **The enrolment link's lifetime** is Keycloak's default (12 hours). It is not decided.
 - **D3:** the brute-force numbers are test values.
 - **R1** is split (`design/90-decisions.md`, 2026-11-30). Before `game-api` (S14) goes live: a
