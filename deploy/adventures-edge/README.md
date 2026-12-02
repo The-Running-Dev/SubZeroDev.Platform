@@ -26,10 +26,12 @@ Adventures' tunnel route for `adventures-api.subzerodev.com` has pointed at `htt
 since 2026-11-26 (SubZeroDev.Adventures #107, #111). Cloudflare terminates TLS.
 
 [`workloads/adventures-proof/scripts/live-smoke.ts`](../../workloads/adventures-proof/scripts/live-smoke.ts)
-passed on 2026-12-02:
+passed on 2026-12-02. That run passed `--provider supabase`, before Adventures moved to the `members`
+realm; Adventures no longer has a `supabase` sign-in, so run it now without `--provider`, which
+defaults to `members`:
 
 ```
-npx tsx scripts/live-smoke.ts --api https://adventures-api.subzerodev.com --site https://adventures.subzerodev.com --provider supabase
+npx tsx scripts/live-smoke.ts --api https://adventures-api.subzerodev.com --site https://adventures.subzerodev.com
 ```
 
 Run it from `workloads/adventures-proof`. It paces its calls to stay inside the edge's anonymous budget,
