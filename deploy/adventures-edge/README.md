@@ -48,12 +48,15 @@ and it prints a report with no cookie or token in it.
 - **Recorded, not failed.** `POST /api/content/refresh` answers `503` from Adventures itself, because
   content refresh is not configured on this deployment.
 
-Not checked, and moved to the Adventures identity migration (`design/90-decisions.md`, 2026-12-02):
+Not checked by the script, and moved to the Adventures identity migration (`design/90-decisions.md`,
+2026-12-02). Both were settled there on 2026-12-02:
 
-- **A completed member sign-in.** It fails between the browser and Supabase, before any request reaches
-  Adventures or the edge.
-- **A sign-in from before cutover still being recognised.** The three member sessions created in
-  August 2026 are valid until February 2027, but none is in a browser the owner uses.
+- **A completed member sign-in.** Adventures signs in through the `members` realm at `id.subzerodev.com`
+  (SubZeroDev.Adventures #122). The owner signed in through the edge on revision `cc60633`, and the
+  sign-in reached the owner's existing player and its achievements.
+- **A sign-in from before cutover still being recognised.** Not kept. The member sessions minted through
+  Supabase were ended at cutover, so a member signs in again through `id.subzerodev.com`. The owner's
+  player moved to the new identity, so it keeps its progress.
 
 ## Trusted proxy
 
