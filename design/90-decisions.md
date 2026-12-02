@@ -1291,3 +1291,25 @@ Not settled here: why the consent page fails after the emailed link (Adventures 
 Supabase's reason, SubZeroDev.Adventures #119). Whether members signed in through Supabase keep their
 players after the migration.
 Reversibility: cheap. Only the acceptance moves; nothing live changed.
+
+### 2026-12-02 — Adventures signs in through the `members` realm, and the owner's player moves with it
+
+Context: Adventures signed in through Supabase (2026-11-30), and moving it to the `members` realm at
+`id.subzerodev.com` is the next step of the Supabase-exit plan. S12's two member checks became that
+migration's acceptance (2026-12-02, above). The production database held one member signed in through
+Supabase, the owner, whose player carries the owner's progress.
+Chosen: Adventures' OIDC settings point at the `members` realm with the `adventures` client
+(SubZeroDev.Adventures #122). The client asks for `openid` only, the one scope the realm grants it
+(#125). The owner's player was rebound from the Supabase identity to the owner's `members` identity
+with a one-off command (#124), after a database backup. The member sessions minted through Supabase
+were ended at cutover. The callback passes the issuer's `iss` through (#127): Keycloak sends it
+(RFC 9207), and its absence had failed every sign-in. The owner then signed in through the edge and
+reached the same player and its achievements.
+Rejected: **leaving the owner's progress on an orphaned player**, which loses it for no gain with one
+member to move. **Keeping Supabase sessions valid after cutover**, which leaves sign-ins alive that no
+longer have a provider behind them.
+Not settled here: whether the `members` realm accepts an email address at sign-in. It is
+username-only today (`workloads/identity-provider/realm/members.json`).
+Reversibility: moderate. The previous OIDC settings and the pre-cutover database backup are kept
+outside the repository, so restoring both brings Supabase sign-in back. Sign-ins made through
+`members` since then would be lost.

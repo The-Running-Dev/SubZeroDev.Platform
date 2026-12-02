@@ -381,8 +381,7 @@ provider: there is no GitHub sign-in, and `check` fails on any.
 
 Its one client is `dashboard`: confidential, standard flow only, PKCE S256, no offline session, and
 no game audience. Keycloak generates its secret; the secret is never in the definition and is read
-through the admin API by whoever deploys the Dashboard. The Dashboard moves to this issuer in the
-Supabase-exit sequence's step 6; until then nothing signs in here.
+through the admin API by whoever deploys the Dashboard, which signs in here since S37.
 
 ```powershell
 npm run cli -- invite USERNAME --email ADDRESS --realm operators
@@ -565,8 +564,10 @@ Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` se
   applied on 2026-11-28, with both realms written by `configure`. The realms here carry the other
   rulings: enrolment by invitation, the owner reset, the D9 lifetimes, the relying-party ID as a
   setting, and the `operators` realm. The Resend domain `id-mail.subzerodev.com` is verified.
-  `game-api` (S14) has been its first consumer since 2026-12-01. The Dashboard, Watchdog and
-  Adventures still sign in through Supabase.
+  `game-api` (S14) has been its first consumer since 2026-12-01. The Dashboard signs in through
+  `operators` (S37). Adventures has signed in through `members` since 2026-12-02
+  (SubZeroDev.Adventures `deploy/README.md`, "Sign-in"); enrolment there is by invitation only, so a
+  visitor without one plays as a guest. Watchdog still signs in through Supabase.
 - **The enrolment link's lifetime** is Keycloak's default (12 hours). It is not decided.
 - **D3:** the brute-force numbers are test values.
 - **R1** is split (`design/90-decisions.md`, 2026-11-30). Before `game-api` (S14) goes live: a
