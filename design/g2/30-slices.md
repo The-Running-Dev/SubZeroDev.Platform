@@ -539,7 +539,7 @@ hand-started and compose-started processes this effort already proves.
 ---
 
 ## S12 — The durable service an operator can actually start
-**Status:** in progress
+**Status:** shipped · [#148](https://github.com/The-Running-Dev/SubZeroDev.Platform/pull/148)
 
 Delivers: an operator can start the service against their own PostgreSQL database by following the
 README, instead of only ever getting the in-memory demo — the process is told where the database is,
@@ -606,7 +606,7 @@ forbids; the guards S13 carries.
 ---
 
 ## S13 — The guards the durable slices declared and never enforced
-**Status:** queued
+**Status:** shipped · [#149](https://github.com/The-Running-Dev/SubZeroDev.Platform/pull/149)
 
 Delivers: whoever runs this service, and whoever picks up the authorization work that comes next,
 gets five promises the design made turned into enforced behaviour — a database row that is not the
