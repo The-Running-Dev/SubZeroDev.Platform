@@ -22,7 +22,7 @@
  * browser; nothing here holds a member's session.
  *
  *   npx tsx scripts/live-smoke.ts [--api https://adventures-api.subzerodev.com]
- *       [--site https://adventures.subzerodev.com] [--provider supabase] [--gap-ms 1100]
+ *       [--site https://adventures.subzerodev.com] [--provider members] [--gap-ms 1100]
  *
  * Calls are spaced by `--gap-ms`, keeping the run under the edge's default budget of 60 requests a
  * minute per client. It prints a JSON report with no cookie in it and exits 0 only if every check
@@ -400,7 +400,7 @@ async function main(args: readonly string[]): Promise<number> {
     {
       api: (value("--api") ?? "https://adventures-api.subzerodev.com").replace(/\/+$/, ""),
       site: (value("--site") ?? "https://adventures.subzerodev.com").replace(/\/+$/, ""),
-      provider: value("--provider") ?? "supabase",
+      provider: value("--provider") ?? "members",
       gapMs: gap,
     },
     liveDeps,

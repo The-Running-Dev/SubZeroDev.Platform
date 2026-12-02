@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { CHECKED_ROUTES, ROUTES, SESSION_COOKIE, STATE_COOKIE, smoke } from "../scripts/live-smoke.js";
 import type { Deps, Options } from "../scripts/live-smoke.js";
 
-const OPTIONS: Options = { api: "https://api.example.test", site: "https://site.example.test", provider: "supabase", gapMs: 1100 };
+const OPTIONS: Options = { api: "https://api.example.test", site: "https://site.example.test", provider: "members", gapMs: 1100 };
 const ISSUER = "https://issuer.example.test/auth/v1/oauth/authorize";
 const EDGE_REVISION = "e".repeat(40);
 const ADVENTURES_REVISION = "a".repeat(40);
@@ -81,7 +81,7 @@ function fake(w: World): { deps: Deps; calls: { method: string; path: string; co
         return new Response(null, {
           status: 302,
           headers: {
-            location: `${ISSUER}?redirect_uri=${encodeURIComponent(`${OPTIONS.api}/api/auth/supabase/callback`)}&response_type=code&state=s`,
+            location: `${ISSUER}?redirect_uri=${encodeURIComponent(`${OPTIONS.api}/api/auth/members/callback`)}&response_type=code&state=s`,
             "set-cookie": w.stateCookie,
           },
         });
