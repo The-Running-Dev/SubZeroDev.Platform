@@ -13,6 +13,7 @@ import {
   CONFORMANCE_OWNERS,
   inMemoryConformanceTarget,
   openDurableConformanceTarget,
+  runGuardedStartConformance,
   runPortConformance,
   verifyCallerProfileWrites,
 } from "../src/conformance.js";
@@ -30,6 +31,10 @@ describe("S9 — port conformance", () => {
       expect(target.label).toBe("in-memory");
       const result = await runPortConformance(target);
       expect(result).toEqual({ ok: true, value: undefined });
+    });
+
+    it("G4 S1.12: passes the guarded-write suite", async () => {
+      expect(await runGuardedStartConformance(inMemoryConformanceTarget())).toEqual({ ok: true, value: undefined });
     });
   });
 
@@ -66,6 +71,11 @@ describe("S9 — port conformance", () => {
       } finally {
         await pool.end();
       }
+    });
+
+    // After S4.4, whose owner census the guarded suite's own owners would otherwise widen.
+    it("G4 S1.12: passes the guarded-write suite", async () => {
+      expect(await runGuardedStartConformance(target)).toEqual({ ok: true, value: undefined });
     });
   });
 

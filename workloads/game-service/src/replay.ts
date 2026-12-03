@@ -15,7 +15,7 @@ import { createDispatcher } from "./dispatch.js";
 import { compose } from "./compose.js";
 import { canonicalEncode } from "./canonical.js";
 import { ASSERTION_HEADER } from "./handoff.js";
-import { err, ok } from "./types.js";
+import { DEFAULT_UPLOAD_MAX_BYTES, err, ok } from "./types.js";
 import type {
   CanonicalJson,
   ComparisonResult,
@@ -83,6 +83,14 @@ export async function runInProcess(
     // Unused for the same reason: no listener is started, so no request is verified. An empty key
     // set is what `startWorkload` itself refuses, which keeps this from ever serving.
     handoff: { issuer: "", audience: "", keys: new Map(), clockToleranceSeconds: 0, maxLifetimeSeconds: 0 },
+    // Limits no fixture meets, and an owner no request is ever verified as: the in-process run
+    // proves determinism, not the catalogue.
+    catalogue: {
+      defaults: { packsLive: 0, sessionsPerMonth: Number.MAX_SAFE_INTEGER },
+      owner: { issuer: "(runInProcess: no owner)", subject: "(runInProcess: no owner)" },
+      uploadMaxBytes: DEFAULT_UPLOAD_MAX_BYTES,
+      import: undefined,
+    },
   };
 
   const composed = await compose(configuration, contract);
@@ -95,10 +103,13 @@ export async function runInProcess(
   for (const [index, step] of fixture.steps.entries()) {
     // One dispatcher per step, as `serve` builds one per request, all for the one replay owner.
     const ports = composed.value.stores.forRequest(REPLAY_OWNER);
-    const dispatcher = createDispatcher(contract, ports.store, ports.lifecycle);
+    const dispatcher = createDispatcher(contract, ports.store, ports.lifecycle, ports.start);
     const outcome = await dispatcher.invoke(step.operation, step.arguments as ValidatedArguments);
     if (outcome.kind === "error") {
       return err({ code: "StepFailed", step: index, operation: step.operation as string, wireErrorCode: outcome.code as string });
+    }
+    if (outcome.kind === "refused") {
+      return err({ code: "StepFailed", step: index, operation: step.operation as string, wireErrorCode: outcome.refusal.code });
     }
     const encoded = canonicalEncode(outcome.value);
     if (!encoded.ok) {

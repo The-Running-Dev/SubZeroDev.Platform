@@ -12,6 +12,7 @@ import { Pool, types as pgTypes } from "pg";
 import type { CustomTypesConfig, PoolClient, PoolConfig } from "pg";
 import type {
   KindProfileRecord,
+  PackRef,
   ProfileLoadResult,
   ProfileSaveResult,
   ProfileStore,
@@ -26,12 +27,19 @@ import { err, ok } from "./types.js";
 import type {
   AccountSaveEntry,
   AccountStore,
+  CatalogueChange,
+  CatalogueRows,
+  CatalogueStore,
+  CommitFailure,
+  CommittedChange,
   DatabaseInstant,
   DurableStore,
   DurableStoreConfiguration,
   EngineInstant,
   GuardedWriteOutcome,
+  JsonValue,
   LifecycleProbe,
+  Limits,
   LifecycleState,
   Outcome,
   OwnedLifecycleProbe,
@@ -47,6 +55,7 @@ import type {
   SemanticVersion,
   SessionRow,
   SessionRowVersion,
+  StartGuard,
   StoreError,
   StoreSerializationHandle,
   StoreSerializationSnapshot,
@@ -102,7 +111,7 @@ function sleep(ms: number): Promise<void> {
  *  was refused has no statement to name. Supplied by the sweep, whose log line is the whole of its
  *  observability (`10-design.md`, "The sweep fails"); the serving-path callers leave it off,
  *  because there the operation already identifies the statement. */
-function classifyStoreError(error: unknown, context: "insert" | "other", statement?: string): StoreError {
+export function classifyStoreError(error: unknown, context: "insert" | "other", statement?: string): StoreError {
   const code = pgErrorCode(error);
   if (context === "insert" && code === "23505") return { code: "IdCollision" };
   if (code === "ECONNREFUSED" || code === "ECONNRESET" || code === "ETIMEDOUT" || code === "EHOSTUNREACH") {
@@ -871,11 +880,250 @@ export async function writeSessionRow(
   }
 }
 
+// ---------------------------------------------------------------------------- the guarded start (G4)
+
+/** The defaults with the account's override applied, member by member (`account_limit`; a `null`
+ *  column keeps the default). Throws what the query throws — each caller classifies it. */
+export async function readLimits(q: Queryable, tenantId: TenantId, defaults: Limits, owner: OwnerKey): Promise<Limits> {
+  const { rows } = await q.query<{ packs_live: number | null; sessions_per_month: number | null }>(
+    "select packs_live, sessions_per_month from account_limit " +
+      "where tenant_id = $1 and owner_issuer = $2 and owner_subject = $3",
+    [tenantId, owner.issuer, owner.subject],
+  );
+  const row = rows[0];
+  return {
+    packsLive: row?.packs_live ?? defaults.packsLive,
+    sessionsPerMonth: row?.sessions_per_month ?? defaults.sessionsPerMonth,
+  };
+}
+
+/** One advisory-lock key per account: the owner pair as JSON, so no two distinct pairs share a
+ *  text before hashing. */
+function ownerLockKey(owner: OwnerKey): string {
+  return JSON.stringify([owner.issuer, owner.subject]);
+}
+
+/** The month and the next month's start, both from the database clock in UTC (invariant 153). */
+const START_MONTH_SQL =
+  "select date_trunc('month', now() at time zone 'utc')::date::text as month, " +
+  "((date_trunc('month', now() at time zone 'utc') + interval '1 month') at time zone 'utc') as resets_at";
+
+/** The first write of a new session under a start guard (invariant 150): the quota check, the
+ *  session row and the ledger row commit in one transaction under a per-account transaction
+ *  advisory lock, so two starts at the limit cannot both pass. A refusal is recorded on the guard
+ *  before the error returns; the gate answers from the guard (decision log, "The quota check runs
+ *  in the session adapter's first write"). Any failure before the check completes is
+ *  `quota_unavailable` (invariant 154); a failed session or ledger insert rolls both back and is
+ *  an ordinary `StoreError`, which the engine answers `storage_failure`. */
+export async function guardedSessionInsert(
+  pool: Pool,
+  tenantId: TenantId,
+  owner: OwnerKey,
+  engineVersion: SemanticVersion,
+  sessionIdleTtlSeconds: number,
+  defaults: Limits,
+  guard: StartGuard,
+  row: SessionRowInput,
+): Promise<Outcome<void, StoreError>> {
+  let client: PoolClient | undefined;
+  let checked = false;
+  try {
+    client = await pool.connect();
+    await client.query("begin");
+    await client.query("select pg_advisory_xact_lock(hashtext($1))", [ownerLockKey(owner)]);
+    const clock = await client.query<{ month: string; resets_at: Date }>(START_MONTH_SQL);
+    const { month, resets_at: resetsAt } = clock.rows[0] as { month: string; resets_at: Date };
+    const limits = await readLimits(client, tenantId, defaults, owner);
+    const counted = await client.query<{ n: number }>(
+      "select count(*)::int as n from session_start " +
+        "where tenant_id = $1 and owner_issuer = $2 and owner_subject = $3 and month = $4::date",
+      [tenantId, owner.issuer, owner.subject, month],
+    );
+    const used = Number(counted.rows[0]?.n ?? 0);
+    checked = true;
+    if (used >= limits.sessionsPerMonth) {
+      guard.refusal = { kind: "limit_reached", limit: limits.sessionsPerMonth, resetsAt: new Date(resetsAt) };
+      await client.query("rollback").catch(() => {});
+      return err({ code: "StatementFailed", statement: "session_limit_reached" });
+    }
+    const insert = sessionInsertStatement(tenantId, owner, row, engineVersion, sessionIdleTtlSeconds);
+    try {
+      await client.query(insert.text, insert.values as unknown[]);
+    } catch (error) {
+      await client.query("rollback").catch(() => {});
+      return err(classifyStoreError(error, "insert"));
+    }
+    await client.query(
+      "insert into session_start (tenant_id, session_id, owner_issuer, owner_subject, campaign_id, month, " +
+        "idempotency_key, started_at) values ($1, $2, $3, $4, $5, $6::date, $7, now())",
+      [tenantId, row.sessionId, owner.issuer, owner.subject, guard.campaignId, month, guard.idempotencyKey ?? null],
+    );
+    await client.query("commit");
+    return ok(undefined);
+  } catch (error) {
+    if (client) await client.query("rollback").catch(() => {});
+    if (!checked) guard.refusal = { kind: "quota_unavailable" };
+    return err(classifyStoreError(error, "other"));
+  } finally {
+    client?.release();
+  }
+}
+
+// ---------------------------------------------------------------------------- the catalogue store (G4)
+
+/** A failure where the statement may have reached the server and its effect is unknown. */
+function connectionLost(error: unknown): boolean {
+  const code = classifyStoreError(error, "other").code;
+  return code === "Unreachable";
+}
+
+/** The durable `CatalogueStore` (`design/20-contract.md`, "Persisted schemas"). Every change is one
+ *  transaction under one `catalogue_change_seq` value (invariants 136, 139). `loadAll` returns the
+ *  epochs in change order, the order boot restores them in (invariant 145). */
+export function createDurableCatalogueStore(pool: Pool, tenantId: TenantId, defaults: Limits): CatalogueStore {
+  return {
+    async loadAll(): Promise<Outcome<CatalogueRows, StoreError>> {
+      try {
+        const [packs, versions, epochs, pointers] = await Promise.all([
+          pool.query<{ pack_id: string; owner_issuer: string; owner_subject: string; taken_down_seq: bigint | null; taken_down_at: Date | null }>(
+            "select pack_id, owner_issuer, owner_subject, taken_down_seq, taken_down_at from pack where tenant_id = $1",
+            [tenantId],
+          ),
+          pool.query<{ pack_id: string; version: string; change_seq: bigint; digest: string; body: JsonValue; source: "upload" | "import"; published_at: Date }>(
+            "select pack_id, version, change_seq, digest, body, source, published_at from pack_version " +
+              "where tenant_id = $1 order by change_seq",
+            [tenantId],
+          ),
+          pool.query<{ campaign_id: string; campaign_version: string; digest: string; stored: JsonValue; resolution_id: string; packs: PackRef[]; change_seq: bigint }>(
+            "select campaign_id, campaign_version, digest, stored, resolution_id, packs, change_seq from content_epoch " +
+              "where tenant_id = $1 order by change_seq, campaign_id",
+            [tenantId],
+          ),
+          pool.query<{ campaign_id: string; state: "live" | "withdrawn"; campaign_version: string | null; change_seq: bigint }>(
+            "select campaign_id, state, campaign_version, change_seq from campaign_pointer where tenant_id = $1",
+            [tenantId],
+          ),
+        ]);
+        return ok({
+          packs: packs.rows.map((r) => ({
+            packId: r.pack_id,
+            owner: { issuer: r.owner_issuer, subject: r.owner_subject },
+            takenDownSeq: r.taken_down_seq === null ? null : Number(r.taken_down_seq),
+            takenDownAt: r.taken_down_at,
+          })),
+          versions: versions.rows.map((r) => ({
+            packId: r.pack_id,
+            version: r.version,
+            changeSeq: Number(r.change_seq),
+            digest: r.digest,
+            body: r.body,
+            source: r.source,
+            publishedAt: r.published_at,
+          })),
+          epochs: epochs.rows.map((r) => ({
+            campaignId: r.campaign_id,
+            campaignVersion: r.campaign_version,
+            digest: r.digest,
+            stored: r.stored,
+            resolutionId: r.resolution_id,
+            packs: r.packs,
+            changeSeq: Number(r.change_seq),
+          })),
+          pointers: pointers.rows.map((r) => ({
+            campaignId: r.campaign_id,
+            state: r.state,
+            campaignVersion: r.campaign_version,
+            changeSeq: Number(r.change_seq),
+          })),
+        });
+      } catch (error) {
+        return err(classifyStoreError(error, "other"));
+      }
+    },
+
+    async commit(change: CatalogueChange): Promise<Outcome<CommittedChange, CommitFailure>> {
+      let client: PoolClient | undefined;
+      let committing = false;
+      try {
+        client = await pool.connect();
+        await client.query("begin");
+        const seq = await client.query<{ seq: bigint; at: Date }>(
+          "select nextval('catalogue_change_seq') as seq, now() as at",
+        );
+        const changeSeq = Number(seq.rows[0]?.seq);
+        const committedAt = seq.rows[0]?.at as Date;
+        await client.query(
+          "insert into pack (tenant_id, pack_id, owner_issuer, owner_subject, created_at) " +
+            "values ($1, $2, $3, $4, now()) on conflict do nothing",
+          [tenantId, change.packId, change.actor.issuer, change.actor.subject],
+        );
+        await client.query(
+          "insert into pack_version (tenant_id, pack_id, version, change_seq, digest, body, source, published_at) " +
+            "values ($1, $2, $3, $4, $5, $6::jsonb, $7, now())",
+          [tenantId, change.packId, change.version, changeSeq, change.digest, JSON.stringify(change.body), change.source],
+        );
+        await client.query(
+          "insert into catalogue_change (tenant_id, change_seq, kind, pack_id, version, actor_issuer, actor_subject, committed_at) " +
+            "values ($1, $2, $3, $4, $5, $6, $7, now())",
+          [tenantId, changeSeq, change.kind, change.packId, change.version, change.actor.issuer, change.actor.subject],
+        );
+        for (const epoch of change.epochs) {
+          await client.query(
+            "insert into content_epoch (tenant_id, campaign_id, campaign_version, digest, stored, resolution_id, packs, change_seq, created_at) " +
+              "values ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, $8, now())",
+            [
+              tenantId,
+              epoch.campaignId,
+              epoch.campaignVersion,
+              epoch.digest,
+              JSON.stringify(epoch.stored),
+              epoch.resolutionId,
+              JSON.stringify(epoch.packs),
+              changeSeq,
+            ],
+          );
+        }
+        for (const pointer of change.pointers) {
+          await client.query(
+            "insert into campaign_pointer (tenant_id, campaign_id, state, campaign_version, change_seq) values ($1, $2, $3, $4, $5) " +
+              "on conflict (tenant_id, campaign_id) do update set state = excluded.state, " +
+              "campaign_version = excluded.campaign_version, change_seq = excluded.change_seq",
+            [tenantId, pointer.campaignId, pointer.state, pointer.campaignVersion, changeSeq],
+          );
+        }
+        committing = true;
+        await client.query("commit");
+        return ok({ changeSeq, committedAt });
+      } catch (error) {
+        // A commit whose connection dropped may have committed: its outcome is unknown, and only a
+        // reload can say (`design/20-contract.md`, *Error semantics*, `outcome_unknown`).
+        if (committing && connectionLost(error)) return err({ kind: "outcome_unknown" });
+        if (client) await client.query("rollback").catch(() => {});
+        return err({ kind: "refused", error: classifyStoreError(error, "other") });
+      } finally {
+        client?.release();
+      }
+    },
+
+    async limits(account: OwnerKey): Promise<Outcome<Limits, StoreError>> {
+      try {
+        return ok(await readLimits(pool, tenantId, defaults, account));
+      } catch (error) {
+        return err(classifyStoreError(error, "other"));
+      }
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------- openDurableStore
 
+/** `defaults` are the configured default limits (invariant 164). Omitted, every limit is zero, so a
+ *  guarded start refuses rather than meters nothing: only proofs that never start through the gate
+ *  leave it out. */
 export async function openDurableStore(
   configuration: DurableStoreConfiguration,
   engineVersion: SemanticVersion,
+  defaults: Limits = { packsLive: 0, sessionsPerMonth: 0 },
 ): Promise<Outcome<DurableStore, StoreError>> {
   const schema = configuration.connection.schema;
   const poolConfig: PoolConfig = {
@@ -926,8 +1174,10 @@ export async function openDurableStore(
   const tenantId = IMPLICIT_TENANT_ID;
   const { bounds, readWritePauseMs } = configuration;
 
-  function persistence(owner: OwnerKey): SessionPersistence {
+  function persistence(owner: OwnerKey, guard?: StartGuard): SessionPersistence {
     const versions = createReadVersionMap();
+    // Only create-session's first write is guarded (invariant 151), and only once.
+    let guardPending = guard !== undefined;
     return {
       sessions: {
         get: async (sessionId: string): Promise<StoredSessionRecord | undefined> => {
@@ -961,6 +1211,22 @@ export async function openDurableStore(
             revision: record.revision,
             initialization: initializationColumn(record.initialization),
           };
+          if (guard !== undefined && guardPending && versions.observed(record.sessionId) === undefined) {
+            guardPending = false;
+            const started = await guardedSessionInsert(
+              pool,
+              tenantId,
+              owner,
+              engineVersion,
+              bounds.sessionIdleTtlSeconds,
+              defaults,
+              guard,
+              input,
+            );
+            if (!started.ok) throw new Error("durable session start refused", { cause: started.error });
+            versions.record(record.sessionId, 1n as SessionRowVersion);
+            return;
+          }
           const outcome = await writeSessionRow(
             pool,
             tenantId,
@@ -1349,6 +1615,7 @@ export async function openDurableStore(
 
   return ok({
     storage,
+    catalogue: createDurableCatalogueStore(pool, tenantId, defaults),
     serialization,
     async check(): Promise<Outcome<void, StoreError>> {
       try {

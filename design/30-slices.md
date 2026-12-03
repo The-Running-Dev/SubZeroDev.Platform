@@ -53,8 +53,7 @@ builds against that shape.
 ---
 
 ## S1 — A member's pack plays, and the start counts against the player's quota
-**Status:** in progress
-Status: todo
+**Status:** shipped
 
 Delivers: a member uploads a pack that provides a campaign, and the next fresh start plays it with
 no rebuild or restart. Every fresh start, of any campaign, is one ledger row against the playing
@@ -125,7 +124,7 @@ Out of scope: refusing an upload on version, ownership or the pack limit (S4). P
 after commit (S2). Idempotency keys (S5). Attachments and dependencies (S6). Any owner route (S7).
 
 ## S2 — A failure after commit pauses instead of serving a stale pointer
-**Status:** queued
+**Status:** in progress
 Status: todo
 
 Delivers: when the runtime cannot activate what Postgres committed, new games on the affected

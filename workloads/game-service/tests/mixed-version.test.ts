@@ -369,7 +369,7 @@ describe("#353 mixed-version PostgreSQL sessions and saves", () => {
       expect((await raw.query("select version, revision, initialization from session where session_id = $1", [sessionId])).rows)
         .toEqual([{ version: 2n, revision: 1, initialization: "{}" }]);
       expect((await raw.query("select count(*)::int as count from profile_kind_data")).rows).toEqual([{ count: 2 }]);
-      expect((await raw.query("select count(*)::int as count from pgmigrations")).rows).toEqual([{ count: 5 }]);
+      expect((await raw.query("select count(*)::int as count from pgmigrations")).rows).toEqual([{ count: 6 }]);
       await previous.close();
       previous = undefined;
       next = await openCandidate(configurationFor(schema.schema));

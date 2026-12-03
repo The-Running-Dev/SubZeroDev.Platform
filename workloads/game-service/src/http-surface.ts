@@ -11,12 +11,12 @@ import type { ContractPackage, OperationRow, WireErrorCode } from "@subzerodev/s
 import { canonicalEncode } from "./canonical.js";
 import { correlationFrom } from "./correlation.js";
 import { schemaPresent, validateRequest, validateResponse, validatorsFor } from "./validate.js";
-import { internalFailure as internalFailureEnvelope, wireError } from "./wire-error.js";
+import { hostRefusal, internalFailure as internalFailureEnvelope, wireError } from "./wire-error.js";
 import { err, ok } from "./types.js";
 import type {
   CorrelationId,
   Dispatcher,
-  HttpStatus,
+  HostStatus,
   HttpSurface,
   JsonValue,
   OperationId,
@@ -37,12 +37,18 @@ function splitPath(path: string): { version: string; operation: string } | null 
   return { version: segments[0]!, operation: segments[1]! };
 }
 
-function respond(status: HttpStatus, body: string, correlation: CorrelationId): WireResponse {
+function respond(
+  status: HostStatus,
+  body: string,
+  correlation: CorrelationId,
+  extra: ReadonlyArray<readonly [string, string]> = [],
+): WireResponse {
   return {
     status,
     headers: new Map([
       ["content-type", JSON_CONTENT_TYPE],
       ["x-correlation-id", correlation as string],
+      ...extra,
     ]),
     body: new TextEncoder().encode(body),
   };
@@ -134,6 +140,15 @@ export function buildHttpSurface(
         }
 
         const outcome = await dispatcher.invoke(row.operation as OperationId, validated.value);
+
+        if (outcome.kind === "refused") {
+          // The start gate refused (G4 invariants 150, 154): the host's code and status, the
+          // two-member envelope, and `Retry-After` at the next UTC month where it applies.
+          const envelope = hostRefusal(outcome.refusal, correlation);
+          const extra: Array<readonly [string, string]> =
+            envelope.retryAfterSeconds === undefined ? [] : [["retry-after", String(envelope.retryAfterSeconds)]];
+          return respond(envelope.status, envelope.body, correlation, extra);
+        }
 
         if (outcome.kind === "error") {
           // The engine's code travels verbatim — no paraphrase, no normalization. A code with no

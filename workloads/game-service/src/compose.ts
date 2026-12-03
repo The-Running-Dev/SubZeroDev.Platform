@@ -16,6 +16,7 @@
 import {
   buildContentRegistry,
   buildWorldGraphMvpCampaign,
+  createContentArchive,
   createCountingIds,
   createEngine,
   createInMemoryProfileStore,
@@ -40,12 +41,18 @@ import type {
 import type { ContractPackage } from "@subzerodev/service-contract";
 import { renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { canonicalEncode } from "./canonical.js";
+import { bootActivation, startGate } from "./catalogue.js";
+import { createInMemoryCatalogueStore } from "./catalogue-store.js";
+import type { InMemoryCatalogueStore } from "./catalogue-store.js";
 import { migrateToHead } from "./migrations.js";
 import { corruptProfileResult, openDurableStore, profileWriteFailedResult } from "./store.js";
 import { DEFAULT_LIFECYCLE_BOUNDS, err, ok } from "./types.js";
 import type {
   AccountSaveEntry,
   AccountStore,
+  Activation,
+  BootFailure,
+  CatalogueStore,
   ComposedWorkload,
   CompositionError,
   DeterminismDump,
@@ -60,6 +67,7 @@ import type {
   ReplayDeterminismProfile,
   RequestPorts,
   SemanticVersion,
+  StartGuard,
   StorageProfile,
   StoreError,
   StoreProvider,
@@ -142,7 +150,7 @@ function idCollisionError(): Error {
  *  Owner-scoped on the durable store's terms: another owner's entry reads as absent, is never
  *  listed, is never deleted, and is never overwritten (invariant 115). No lifecycle probe here
  *  keeps a row past expiry, so every id classifies `absent`. */
-function inMemoryStorage(): {
+function inMemoryStorage(catalogue: InMemoryCatalogueStore): {
   storage: OwnerScopedStorage;
   sessions: Map<string, Owned<StoredSessionRecord>>;
   saves: Map<string, Owned<StoredSaveRecord>>;
@@ -151,7 +159,11 @@ function inMemoryStorage(): {
   const saves = new Map<string, Owned<StoredSaveRecord>>();
   const profileStores = new Map<string, ProfileStore>();
 
-  function persistence(owner: OwnerKey): SessionPersistence {
+  /** With a guard, the first write of a new session is the guarded start (invariant 150): the
+   *  ledger checks and records in the same synchronous step as the insert. Only the first write
+   *  is guarded (invariant 151); every later write of the same record is an ordinary put. */
+  function persistence(owner: OwnerKey, guard?: StartGuard): SessionPersistence {
+    let guardPending = guard !== undefined;
     const mine = <T>(entry: Owned<T> | undefined): T | undefined =>
       entry !== undefined && sameOwner(entry.owner, owner) ? entry.record : undefined;
     return {
@@ -160,7 +172,15 @@ function inMemoryStorage(): {
         put: async (record) => {
           const held = sessions.get(record.sessionId);
           if (held !== undefined && !sameOwner(held.owner, owner)) throw idCollisionError();
-          sessions.set(record.sessionId, { owner, record, rowCreatedAt: held?.rowCreatedAt ?? new Date().toISOString() });
+          const write = (): void => {
+            sessions.set(record.sessionId, { owner, record, rowCreatedAt: held?.rowCreatedAt ?? new Date().toISOString() });
+          };
+          if (guard !== undefined && guardPending && held === undefined) {
+            guardPending = false;
+            catalogue.ledger.start(guard, record.sessionId, catalogue.limitsNow(guard.owner).sessionsPerMonth, write);
+            return;
+          }
+          write();
         },
       },
       saves: {
@@ -230,12 +250,20 @@ function inMemoryStorage(): {
  *  in this workload already takes. Handed to `createSessionLayer` only while a durable store has
  *  never yet connected, so a request that lands in that window gets an honest failure rather than
  *  a silent, unannounced fall-back to an in-memory store nobody asked for. */
-function unavailablePersistence(): SessionPersistence {
+function unavailablePersistence(guard?: StartGuard): SessionPersistence {
   const fail = (): never => {
     throw new Error("durable store not yet connected");
   };
   return {
-    sessions: { get: async () => fail(), put: async () => fail() },
+    sessions: {
+      get: async () => fail(),
+      put: async () => {
+        // A fresh start that meets no store cannot read the limit: `quota_unavailable` (G4
+        // invariant 154), and no session exists.
+        if (guard !== undefined) guard.refusal = { kind: "quota_unavailable" };
+        return fail();
+      },
+    },
     saves: { get: async () => fail(), put: async () => fail(), listByProfile: async () => fail(), delete: async () => fail() },
   };
 }
@@ -292,6 +320,13 @@ function contentRegistry(): Outcome<ContentRegistry, CompositionError> {
  *  exceeds the real edge timeout used by `tests/support/hosted-edge.ts` — the one guard against this
  *  guess drifting out of sync with the edge's own configured value. */
 export const ASSUMED_FORWARD_TIMEOUT_SECONDS = 60;
+
+/** A boot that could not finish, as `compose` answers it. */
+function bootCompositionError(failure: BootFailure): CompositionError {
+  return failure.kind === "integrity_failure"
+    ? { code: "CatalogueIntegrity", campaignId: failure.campaignId, campaignVersion: failure.campaignVersion }
+    : { code: "CatalogueUnavailable" };
+}
 
 /** The interval between background reconnection attempts while a durable store has not yet
  *  connected. Not named by the contract — "retries with backoff" (`20-contract.md`, "Composition
@@ -444,9 +479,16 @@ export async function compose(
   // all three, each a counting or fixed source on the same terms as the engine's own fixture.
   const replay = configuration.determinism.kind === "replay" ? configuration.determinism : null;
 
+  // The live archive every epoch the process can play is held in (G4): created before the engine,
+  // which resolves every session's content through it, and filled by the catalogue's boot.
+  const kindRegistry = kinds();
+  const builtIn = registry.value;
+  const liveArchive = createContentArchive({ kinds: kindRegistry, initial: registry.value });
+
   const engine = createEngine({
-    kinds: kinds(),
+    kinds: kindRegistry,
     registry: registry.value,
+    archive: liveArchive,
     ...(replay ? { ids: createCountingIds() } : {}),
   });
 
@@ -457,33 +499,56 @@ export async function compose(
     ? { clock: createFixedClock(replay.fixedInstant), recordIds: createCountingRecordIds() }
     : null;
 
-  /** One request's ports: the unbound seam decorated with its owner, and the session layer over it. */
-  const requestPorts = (storage: OwnerScopedStorage, owner: OwnerKey): RequestPorts => {
+  /** One request's ports: the unbound seam decorated with its owner, the session layer over it
+   *  built from the catalogue's current snapshot and channel, and a fresh start through the start
+   *  gate. Without an activation (a durable store not yet booted) the built-in registry serves. */
+  const requestPorts = (
+    storage: OwnerScopedStorage,
+    owner: OwnerKey,
+    activation: Activation | undefined,
+    catalogueStore: CatalogueStore | undefined,
+  ): RequestPorts => {
     const seam = composeStorageSeam(UNBOUND_SEAM, ownershipDecorator(storage, owner));
-    const store: SessionStore = createSessionLayer({
-      engine,
-      registry: registry.value,
-      persistence: seam.persistence,
-      profiles: seam.profiles,
-      ...(replaySources ?? {}),
-    });
-    return { ...seam, store };
+    const layerRegistry = activation?.snapshot().registry ?? registry.value;
+    const layer = (persistence: typeof seam.persistence): SessionStore =>
+      createSessionLayer({
+        engine,
+        registry: layerRegistry,
+        ...(activation ? { content: activation.channel } : {}),
+        persistence,
+        profiles: seam.profiles,
+        ...(replaySources ?? {}),
+      });
+    const store = layer(seam.persistence);
+    if (activation === undefined || catalogueStore === undefined) {
+      // Not booted: the limit cannot be read, so a fresh start is refused `quota_unavailable`
+      // and no session is written (invariant 154).
+      return { ...seam, store, start: async () => ({ kind: "refused", refusal: { code: "quota_unavailable", status: 503 } }) };
+    }
+    const gate = startGate(activation, storage, catalogueStore);
+    return { ...seam, store, start: (config) => gate.createSession(owner, config, layer) };
   };
 
   if (configuration.storage.kind === "in-memory") {
-    const memory = inMemoryStorage();
+    const catalogueStore = createInMemoryCatalogueStore(configuration.catalogue.defaults);
+    const memory = inMemoryStorage(catalogueStore);
+    const booted = await bootActivation(catalogueStore, registry.value, kindRegistry, liveArchive);
+    if (!booted.ok) return err(bootCompositionError(booted.error));
+    const activation = booted.value;
 
     // S13.9: the in-memory configuration's no-op probe is composed behind the same seam as its
     // persistence and profiles, so invariant 74 is not a durable-only property. One long-lived layer
-    // per owner, as G1 had one for everybody (S4.2).
-    const layers = new Map<string, RequestPorts>();
+    // per owner, as G1 had one for everybody (S4.2) — rebuilt when the catalogue's generation
+    // moves, so a publish reaches the next request without a restart (G4 S1.2).
+    const layers = new Map<string, { readonly generation: number; readonly ports: RequestPorts }>();
     const stores: StoreProvider = {
       forRequest(owner: OwnerKey): RequestPorts {
         const key = ownerCacheKey(owner);
+        const generation = activation.snapshot().generation;
         const existing = layers.get(key);
-        if (existing !== undefined) return existing;
-        const created = requestPorts(memory.storage, owner);
-        layers.set(key, created);
+        if (existing !== undefined && existing.generation === generation) return existing.ports;
+        const created = requestPorts(memory.storage, owner, activation, catalogueStore);
+        layers.set(key, { generation, ports: created });
         return created;
       },
       // The session layer caches live sessions, so a deleted account's layer goes with its rows;
@@ -515,6 +580,7 @@ export async function compose(
       stores,
       lifecycle,
       serialization,
+      catalogue: { activation: () => activation, settings: configuration.catalogue },
       async readiness(): Promise<ProbeResult> {
         return { status: "healthy" };
       },
@@ -527,6 +593,10 @@ export async function compose(
   const storeConfig = configuration.storage.store;
 
   let durableStore: DurableStore | null = null;
+  // Set once the catalogue has booted over `durableStore`; never unset.
+  let activation: Activation | undefined;
+  // The first boot's integrity failure, which fails composition rather than readiness.
+  let bootIntegrity: BootFailure | null = null;
   let closed = false;
   let reconnectHandle: ReturnType<typeof setTimeout> | null = null;
   let sweepHandle: ReturnType<typeof setTimeout> | null = null;
@@ -583,7 +653,7 @@ export async function compose(
       migrationFailureStreak = 0;
     }
 
-    const opened = await openDurableStore(storeConfig, ENGINE_VERSION as SemanticVersion);
+    const opened = await openDurableStore(storeConfig, ENGINE_VERSION as SemanticVersion, configuration.catalogue.defaults);
     if (closed) {
       // `close()` ran while this attempt was in flight — a store that connected after the fact
       // must not be left dangling. Guarded the same way the sweep tick's own failure is: a rejection
@@ -598,6 +668,30 @@ export async function compose(
       return;
     }
     if (opened.ok) {
+      // Boot restores every stored epoch before the store is exposed, so readiness answers
+      // unhealthy until the campaigns are live again (G4 invariant 145, S1.4).
+      const booted = await bootActivation(opened.value.catalogue, builtIn, kindRegistry, liveArchive);
+      if (closed || !booted.ok) {
+        try {
+          await opened.value.close();
+        } catch (closeError) {
+          console.error("[game-service] closing a store whose catalogue did not boot failed", closeError);
+        }
+        if (closed || booted.ok) return;
+        if (booted.error.kind === "integrity_failure") {
+          // A held epoch whose digest does not match cannot be fixed by a retry: the first attempt
+          // fails composition; a later one leaves the service not ready, and says why.
+          bootIntegrity ??= booted.error;
+          notReadyDetail = `catalogue_integrity:${booted.error.campaignId}@${booted.error.campaignVersion}`;
+          console.error("[game-service] catalogue boot found an epoch whose digest does not match", booted.error);
+          return;
+        }
+        notReadyDetail = "catalogue_boot_failed";
+        console.error("[game-service] catalogue boot could not read the catalogue", booted.error);
+        scheduleReconnect(DURABLE_RECONNECT_INTERVAL_MS);
+        return;
+      }
+      activation = booted.value;
       durableStore = opened.value;
       notReadyDetail = null;
       return;
@@ -631,6 +725,11 @@ export async function compose(
   }
 
   await attemptConnect();
+  if (bootIntegrity !== null) {
+    closed = true;
+    if (reconnectHandle !== null) clearTimeout(reconnectHandle);
+    return err(bootCompositionError(bootIntegrity));
+  }
   scheduleSweep();
 
   // Routes to whichever store is connected when a request is composed, so a store unreachable at
@@ -649,14 +748,15 @@ export async function compose(
       ),
   };
   const routedStorage: OwnerScopedStorage = {
-    persistence: (owner) => (durableStore ? durableStore.storage.persistence(owner) : unavailablePersistence()),
+    persistence: (owner, guard) => (durableStore ? durableStore.storage.persistence(owner, guard) : unavailablePersistence(guard)),
     profiles: (owner) => (durableStore ? durableStore.storage.profiles(owner) : unavailableProfiles()),
     lifecycle,
     account: (owner) => (durableStore ? durableStore.storage.account(owner) : unavailableAccount()),
   };
 
   const stores: StoreProvider = {
-    forRequest: (owner: OwnerKey): RequestPorts => requestPorts(routedStorage, owner),
+    forRequest: (owner: OwnerKey): RequestPorts =>
+      requestPorts(routedStorage, owner, durableStore ? activation : undefined, durableStore?.catalogue),
     forAccount: (owner: OwnerKey): AccountStore => ownedAccount(routedStorage, owner),
   };
 
@@ -679,6 +779,7 @@ export async function compose(
     stores,
     lifecycle,
     serialization,
+    catalogue: { activation: () => (durableStore ? activation : undefined), settings: configuration.catalogue },
     async readiness(): Promise<ProbeResult> {
       // Evaluates the store on every call rather than replaying a memoized startup outcome — a
       // latch here would leave the workload reporting ready through the exact outage the readiness

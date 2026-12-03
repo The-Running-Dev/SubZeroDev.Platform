@@ -21,13 +21,14 @@ import { contract, dispatcherOver, recordingStore } from "./support/harness.js";
 import { CAMPAIGN_ID } from "./support/real-workload.js";
 import { freePort } from "./support/free-port.js";
 import { DEFAULT_LIFECYCLE_BOUNDS, DEFAULT_STORE_CONNECT_TIMEOUT_MS, DEFAULT_STORE_POOL_SIZE } from "../src/types.js";
-import { signedFetch, TEST_HANDOFF } from "./support/handoff.js";
+import { signedFetch, TEST_CATALOGUE, TEST_HANDOFF } from "./support/handoff.js";
 
 const DEFAULT_CONFIGURATION = {
   listen: { host: "127.0.0.1", port: 0 },
   determinism: { kind: "default" as const },
   otlpEndpoint: null,
   handoff: TEST_HANDOFF,
+  catalogue: TEST_CATALOGUE,
   storage: { kind: "in-memory" as const },
 };
 
@@ -354,6 +355,7 @@ describe("the readiness body carries ProbeResult.detail, and omits the member wh
       determinism: { kind: "default" },
       otlpEndpoint: null,
       handoff: TEST_HANDOFF,
+      catalogue: TEST_CATALOGUE,
       storage: {
         kind: "durable",
         store: {

@@ -16,7 +16,7 @@ import { err, ok } from "../src/types.js";
 import { bodyJson, post, surfaceOver, throwingStore } from "./support/harness.js";
 import { CAMPAIGN_ID, realStore } from "./support/real-workload.js";
 import { conflictError, controlledPersistence, sessionLayerOver } from "./support/persistence-stub.js";
-import { TEST_HANDOFF, TEST_OWNER } from "./support/handoff.js";
+import { TEST_CATALOGUE, TEST_HANDOFF, TEST_OWNER } from "./support/handoff.js";
 
 /** A probe that answers `state` for every id and records what it was asked about, so "Dispatch
  *  consulted the probe for *this* id" is asserted rather than inferred from the code alone. */
@@ -195,6 +195,7 @@ describe("S5.6 — one Dispatch for both storage profiles", () => {
       determinism: { kind: "default" },
       otlpEndpoint: null,
       handoff: TEST_HANDOFF,
+      catalogue: TEST_CATALOGUE,
       storage: { kind: "in-memory" },
     };
     const composed = await compose(configuration, loadPublishedContract());

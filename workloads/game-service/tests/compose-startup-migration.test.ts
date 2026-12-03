@@ -18,7 +18,7 @@ import { CAMPAIGN_ID } from "./support/real-workload.js";
 import { connectionFor, defaultBounds, RawSchemaClient, TEST_CONNECTION_STRING } from "./support/database.js";
 import { DEFAULT_STORE_CONNECT_TIMEOUT_MS } from "../src/types.js";
 import type { DurableStoreConfiguration, SchemaName, StorageProfile, WorkloadConfiguration } from "../src/types.js";
-import { TEST_HANDOFF, TEST_OWNER } from "./support/handoff.js";
+import { TEST_CATALOGUE, TEST_HANDOFF, TEST_OWNER } from "./support/handoff.js";
 
 function baseConfiguration(storage: StorageProfile): WorkloadConfiguration {
   return {
@@ -26,6 +26,7 @@ function baseConfiguration(storage: StorageProfile): WorkloadConfiguration {
     determinism: { kind: "default" },
     otlpEndpoint: null,
     handoff: TEST_HANDOFF,
+    catalogue: TEST_CATALOGUE,
     storage,
   };
 }
@@ -170,11 +171,16 @@ describe("S12.4 — two composed instances starting concurrently against one nev
           "select table_name from information_schema.tables where table_schema = current_schema() and table_type = 'BASE TABLE'",
         );
         expect(tables.rows.map((row) => row.table_name).sort()).toEqual(
-          ["pgmigrations", "profile", "profile_achievement", "profile_kind_data", "profile_terminal", "save", "session"].sort(),
+          [
+            "pgmigrations", "profile", "profile_achievement", "profile_kind_data", "profile_terminal", "save", "session",
+            // G4's catalogue, ledger and owner tables (migration 6).
+            "account_limit", "campaign_pointer", "catalogue_change", "content_epoch", "content_import", "pack",
+            "pack_report", "pack_version", "publishing_suspension", "session_start",
+          ].sort(),
         );
 
         const migrationRows = await raw.query("select * from pgmigrations");
-        expect(migrationRows.rows).toHaveLength(5);
+        expect(migrationRows.rows).toHaveLength(6);
       } finally {
         await raw.close();
       }

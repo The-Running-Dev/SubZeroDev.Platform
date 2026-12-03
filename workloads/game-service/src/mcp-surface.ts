@@ -88,6 +88,12 @@ export function buildMcpSurface(
 
         const outcome = await dispatcher.invoke(row.operation as OperationId, validated.value);
 
+        if (outcome.kind === "refused") {
+          // The start gate refused (G4 invariant 162): the transport answers it with the host's
+          // status and envelope, exactly as the HTTP surface does.
+          return { kind: "refused", refusal: outcome.refusal, correlation };
+        }
+
         if (outcome.kind === "error") {
           // The engine's code travels verbatim — no MCP-specific error vocabulary (S6.6) — and a
           // code the mapping does not name resolves to the same `internal_failure` the JSON wire

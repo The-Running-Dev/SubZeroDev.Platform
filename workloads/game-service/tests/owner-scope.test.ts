@@ -44,7 +44,7 @@ import type {
 import { configurationFor, createTestSchema, RawSchemaClient } from "./support/database.js";
 import type { TestSchema } from "./support/database.js";
 import { REPLAY_FIXTURE } from "./fixtures/replay-fixture.js";
-import { ASSERTION_HEADER, assertionFor, mintTestAssertion, TEST_HANDOFF, TEST_KEY } from "./support/handoff.js";
+import { ASSERTION_HEADER, assertionFor, mintTestAssertion, TEST_CATALOGUE, TEST_HANDOFF, TEST_KEY } from "./support/handoff.js";
 import { contract } from "./support/harness.js";
 import { loadReleaseRuntime, openCandidate } from "./support/mixed-version.js";
 import { CAMPAIGN_ID } from "./support/real-workload.js";
@@ -75,6 +75,7 @@ function configuration(storage: StorageProfile): WorkloadConfiguration {
     determinism: { kind: "default" },
     otlpEndpoint: null,
     handoff: TEST_HANDOFF,
+    catalogue: TEST_CATALOGUE,
     storage,
   };
 }

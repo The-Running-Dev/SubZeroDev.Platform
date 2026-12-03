@@ -13,7 +13,7 @@
 import type { ContractPackage, HttpStatus, WireErrorCode } from "@subzerodev/service-contract";
 import { canonicalEncode } from "./canonical.js";
 import { statusFor } from "./contract.js";
-import type { CorrelationId } from "./types.js";
+import type { CorrelationId, HostRefusal, HostStatus } from "./types.js";
 
 export const INTERNAL_FAILURE = "internal_failure" as WireErrorCode;
 
@@ -63,4 +63,25 @@ export function wireError(
     return internalFailure(contract, correlation);
   }
   return { status: mapped.value, code, body: encode(code, correlation), correlation };
+}
+
+/** A host refusal on the game surface (G4 invariant 162): the start gate's codes are the host's, not
+ *  the engine's, so they bypass the contract's mapping, as G3's `assertion_refused` does, and keep
+ *  the same two-member envelope. A `Retry-After`, where the refusal carries one, is a header. */
+export interface HostRefusalEnvelope {
+  readonly status: HostStatus;
+  readonly code: string;
+  readonly body: string;
+  readonly correlation: CorrelationId;
+  readonly retryAfterSeconds: number | undefined;
+}
+
+export function hostRefusal(refusal: HostRefusal, correlation: CorrelationId): HostRefusalEnvelope {
+  return {
+    status: refusal.status,
+    code: refusal.code,
+    body: encode(refusal.code as unknown as WireErrorCode, correlation),
+    correlation,
+    retryAfterSeconds: refusal.retryAfterSeconds,
+  };
 }

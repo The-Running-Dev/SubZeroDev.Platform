@@ -26,8 +26,18 @@ GAME_SERVICE_PORT=8080 \
 GAME_SERVICE_HANDOFF_KEYS_DIR="$HANDOFF_KEYS" \
 GAME_SERVICE_HANDOFF_ISSUER=game-edge.local \
 GAME_SERVICE_HANDOFF_AUDIENCE=game-service.local \
+GAME_SERVICE_DEFAULT_PACKS_LIVE=25 \
+GAME_SERVICE_DEFAULT_SESSIONS_PER_MONTH=300 \
+GAME_SERVICE_OWNER_ISSUER=https://operators.local \
+GAME_SERVICE_OWNER_SUBJECT=local-owner \
   npm start
 ```
+
+The four catalogue settings (G4) have no default: started without one, the workload exits before
+listening and names it. The two limits apply to every account with no stored override; the owner
+principal is the one account that may act on the whole catalogue. `GAME_SERVICE_UPLOAD_MAX_BYTES`
+(default `4194304`) caps a `POST /account/packs` body, which is refused with `413 pack_too_large`
+before it is parsed.
 
 Listens on `127.0.0.1:8080` by default (`GAME_SERVICE_HOST` overrides the host; an unset host
 is loopback). `Ctrl+C` (`SIGINT`/`SIGTERM`) triggers a graceful shutdown. Liveness is
@@ -152,6 +162,10 @@ GAME_SERVICE_PORT=8080 \
 GAME_SERVICE_HANDOFF_KEYS_DIR="$HANDOFF_KEYS" \
 GAME_SERVICE_HANDOFF_ISSUER=game-edge.local \
 GAME_SERVICE_HANDOFF_AUDIENCE=game-service.local \
+GAME_SERVICE_DEFAULT_PACKS_LIVE=25 \
+GAME_SERVICE_DEFAULT_SESSIONS_PER_MONTH=300 \
+GAME_SERVICE_OWNER_ISSUER=https://operators.local \
+GAME_SERVICE_OWNER_SUBJECT=local-owner \
 GAME_SERVICE_STORAGE=durable \
 GAME_SERVICE_DB_CONNECTION_STRING=postgresql://game_service:game_service@127.0.0.1:5432/game_service \
   npm start

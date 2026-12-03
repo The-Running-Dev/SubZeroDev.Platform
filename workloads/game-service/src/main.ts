@@ -5,7 +5,7 @@
  */
 import { handoffSettingsFromEnv } from "./handoff.js";
 import { startWorkload } from "./lifecycle.js";
-import { determinismProfileFromEnv, durableStorageProfileFromEnv, err, ok } from "./types.js";
+import { catalogueSettingsFromEnv, determinismProfileFromEnv, durableStorageProfileFromEnv, err, ok } from "./types.js";
 import type { Outcome, StartupError, StorageProfile, WorkloadConfiguration } from "./types.js";
 
 /** `GAME_SERVICE_STORAGE=durable` selects the durable profile; anything else — unset or any other
@@ -27,6 +27,10 @@ function configuration(): Outcome<WorkloadConfiguration, StartupError> {
   // never a service that answers without the verifier (invariant 110).
   const handoff = handoffSettingsFromEnv(process.env);
   if (!handoff.ok) return err({ code: "ConfigurationInvalid", setting: handoff.error.setting });
+  // The default limits and the catalogue owner have no safe default: a missing one is a refusal
+  // naming it, before anything listens (G4 invariant 164).
+  const catalogue = catalogueSettingsFromEnv(process.env);
+  if (!catalogue.ok) return err({ code: "ConfigurationInvalid", setting: catalogue.error.setting });
 
   const port = Number.parseInt(process.env["GAME_SERVICE_PORT"] ?? "8080", 10);
   const otlpEndpoint = process.env["GAME_SERVICE_OTLP_ENDPOINT"] ?? null;
@@ -38,6 +42,7 @@ function configuration(): Outcome<WorkloadConfiguration, StartupError> {
     otlpEndpoint,
     storage: storage.value,
     handoff: handoff.value,
+    catalogue: catalogue.value,
   });
 }
 

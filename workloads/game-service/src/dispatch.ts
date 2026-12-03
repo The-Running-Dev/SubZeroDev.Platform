@@ -32,6 +32,7 @@ import type {
   JsonValue,
   LifecycleProbe,
   OperationId,
+  StartOutcome,
   ValidatedArguments,
 } from "./types.js";
 
@@ -105,6 +106,7 @@ export function createDispatcher(
   contract: ContractPackage,
   store: SessionStore,
   lifecycle: LifecycleProbe,
+  start?: (config: JsonValue) => Promise<StartOutcome>,
 ): Dispatcher {
   return {
     async invoke(operation: OperationId, args: ValidatedArguments): Promise<DispatchOutcome> {
@@ -127,7 +129,17 @@ export function createDispatcher(
       const positional = names === null ? [args] : names.map((name) => (args as JsonObject)[name]);
 
       try {
-        const returned = await invocation.apply(store, positional);
+        // A fresh start goes through the start gate (G4 invariants 150–151): the quota check, the
+        // session's first write and the ledger row commit together, and a refusal is the host's,
+        // never an engine code. Every other row reaches the store unchanged.
+        let returned: unknown;
+        if (start !== undefined && row.storeMethod === "createSession") {
+          const started = await start(positional[0] as JsonValue);
+          if (started.kind === "refused") return { kind: "refused", refusal: started.refusal };
+          returned = started.value;
+        } else {
+          returned = await invocation.apply(store, positional);
+        }
         // `deleteSave` (`04-core.md` §7.4) is this contract's first `void`-returning store
         // method — every other row's `storeMethod` resolves a value. `undefined` is not a
         // `JsonValue` (`canonical.ts` rejects it at the top level, `UnsupportedValue`), while the
