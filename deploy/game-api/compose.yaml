@@ -30,6 +30,12 @@ services:
       Platform__Identity__Bearer__members__SigningKeys: ${GAME_API_TOKEN_JWKS:?Set GAME_API_TOKEN_JWKS}
       Platform__Identity__Bearer__members__Audiences__0: ${GAME_API_TOKEN_AUDIENCE:?Set GAME_API_TOKEN_AUDIENCE}
       Platform__Identity__Bearer__members__Algorithms__0: ES256
+      # The owner's realm (G4 S7): pinned the same way, for the same audience. The owner's issuer is the
+      # one game-service compares against, so the two cannot drift apart.
+      Platform__Identity__Bearer__operators__Issuer: ${GAME_API_OWNER_ISSUER:?Set GAME_API_OWNER_ISSUER}
+      Platform__Identity__Bearer__operators__SigningKeys: ${GAME_API_OPERATORS_TOKEN_JWKS:?Set GAME_API_OPERATORS_TOKEN_JWKS}
+      Platform__Identity__Bearer__operators__Audiences__0: ${GAME_API_TOKEN_AUDIENCE:?Set GAME_API_TOKEN_AUDIENCE}
+      Platform__Identity__Bearer__operators__Algorithms__0: ES256
       # game-api's tunnel connector, at its fixed address on game-api-ingress (compose.platform.yaml).
       # Cloudflare appends the visitor's address to X-Forwarded-For, so each player has an AbuseLimits
       # budget of their own. Any other peer is counted under the address it connects from.

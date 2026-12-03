@@ -52,7 +52,10 @@ import type {
   NewEpoch,
   NewPointer,
   Outcome,
+  OwnerCampaignEntry,
   OwnerKey,
+  OwnerListing,
+  OwnerPackEntry,
   OwnerScopedStorage,
   PackSubmission,
   PublishReceipt,
@@ -366,6 +369,63 @@ interface StoredVersion {
 
 function sameOwner(a: OwnerKey, b: OwnerKey): boolean {
   return a.issuer === b.issuer && a.subject === b.subject;
+}
+
+/** Invariant 157: the configured owner is one exact issuer and subject. Nothing else is compared —
+ *  no prefix, no case folding, no realm inferred from a subject. */
+export function isOwner(principal: OwnerKey, owner: OwnerKey): boolean {
+  return principal.issuer === owner.issuer && principal.subject === owner.subject;
+}
+
+function byString(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * The owner's listing (G4 S7). Every pack row, with its latest version by change sequence. Every
+ * campaign the built-in or a pointer names, with the snapshot's status — what is being served —
+ * and the resolution id of the epoch it is served from. A campaign the snapshot does not know yet
+ * (a change the activation has not swapped in) takes its status from its pointer row.
+ */
+function listForOwner(rows: CatalogueRows, builtIn: ContentRegistry, snapshot: Snapshot): OwnerListing {
+  const latest = new Map<string, CatalogueRows["versions"][number]>();
+  for (const version of rows.versions) {
+    const held = latest.get(version.packId);
+    if (held === undefined || version.changeSeq > held.changeSeq) latest.set(version.packId, version);
+  }
+  const packs: OwnerPackEntry[] = [];
+  for (const pack of rows.packs) {
+    const version = latest.get(pack.packId);
+    if (version === undefined) continue;
+    packs.push({
+      packId: pack.packId,
+      publisher: { issuer: pack.owner.issuer, subject: pack.owner.subject },
+      currentVersion: version.version,
+      publishSeq: version.changeSeq,
+      source: version.source,
+      takenDownAt: pack.takenDownAt === null ? null : pack.takenDownAt.toISOString(),
+    });
+  }
+  packs.sort((a, b) => byString(a.packId, b.packId));
+
+  const pointers = new Map(rows.pointers.map((pointer) => [pointer.campaignId, pointer]));
+  const epochs = new Map(rows.epochs.map((epoch) => [`${epoch.campaignId}\u0000${epoch.campaignVersion}`, epoch.resolutionId]));
+  const ids = new Set<string>([...builtIn.campaigns.keys(), ...pointers.keys()]);
+  const campaigns: OwnerCampaignEntry[] = [...ids].sort(byString).map((campaignId) => {
+    const pointer = pointers.get(campaignId);
+    const fromRow: CampaignStatus | undefined =
+      pointer === undefined
+        ? undefined
+        : pointer.state === "live" && pointer.campaignVersion !== null
+          ? { state: "live", campaignVersion: pointer.campaignVersion }
+          : { state: "withdrawn" };
+    const status = snapshot.status(campaignId) ?? fromRow ?? { state: "withdrawn" };
+    // A paused campaign is still pointed at a version; the listing names the epoch it would serve.
+    const version = status.state === "live" ? status.campaignVersion : status.state === "paused" ? (pointer?.campaignVersion ?? null) : null;
+    const resolutionId = version === null ? null : (epochs.get(`${campaignId}\u0000${version}`) ?? null);
+    return { campaignId, status, resolutionId };
+  });
+  return { packs, campaigns };
 }
 
 type IntegrityFailure = Extract<BootFailure, { readonly kind: "integrity_failure" }>;
@@ -858,6 +918,11 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     archive: context.archive,
     publish: (submission) => inLane(() => publishNow(submission)),
     reload: () => inLane(reloadNow),
+    async ownerListing(): Promise<Outcome<OwnerListing, StoreError>> {
+      const rows = await context.store.loadAll();
+      if (!rows.ok) return rows;
+      return ok(listForOwner(rows.value, context.builtIn, snapshot));
+    },
     close(): void {
       closed = true;
       if (reloadTimer !== undefined) clearTimeout(reloadTimer);
