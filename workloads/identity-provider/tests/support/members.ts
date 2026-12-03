@@ -140,6 +140,8 @@ export interface Plan {
   client?: ClientAuth;
   /** Answers Keycloak's "Delete <credential>?" page (kc_action=delete_credential:<id>). */
   deletion?: "accept" | "decline";
+  /** Answers Keycloak's consent page for a client that asks consent (the assistant clients). */
+  consent?: "accept" | "decline";
 }
 
 export interface Walk {
@@ -168,6 +170,12 @@ async function requiredAction(a: UserAgent, r: Answer, plan: Plan, w: Walk): Pro
     const action = r.body.match(/action="([^"]*login-actions\/required-action[^"]*execution=delete_credential[^"]*)"/)?.[1];
     if (!action) return undefined;
     return a.submit(action, plan.deletion === "accept" ? { accept: "" } : { "cancel-aia": "" });
+  }
+  if (id === "login-login-oauth-grant" && plan.consent) {
+    // Keycloak 26.8.1 writes this form's action as a path, not a URL.
+    const action = r.body.match(/action="([^"]*login-actions\/consent[^"]*)"/)?.[1];
+    if (!action) return undefined;
+    return a.submit(new URL(action.replaceAll("&amp;", "&"), a.keycloak).toString(), { ...hiddenFields(r), [plan.consent === "accept" ? "accept" : "cancel"]: "" });
   }
   if (id === "login-login-recovery-authn-code-config") {
     const hidden = hiddenFields(r);

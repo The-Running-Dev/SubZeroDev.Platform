@@ -45,12 +45,28 @@ export interface ProfileDefinition {
   required: string[];
 }
 
+/**
+ * A client scope the realm defines: a client that holds it gets its mappers when it asks for it (an
+ * optional scope) or always (a default one). The clients holding it are exactly those that list it.
+ */
+export interface ClientScopeDefinition {
+  name: string;
+  protocol: string;
+  attributes: Record<string, string>;
+  protocolMappers?: Mapper[];
+  [field: string]: unknown;
+}
+
 export interface RealmDefinition {
   realm: Record<string, unknown> & { realm: string };
   userProfile: ProfileDefinition;
   requiredActions: string[];
   events: EventsDefinition;
   browserFlow: { alias: string; description: string; nodes: FlowNode[] };
+  /** The realm's own client scopes. Neither is a realm default, so a new client never gets one by accident. */
+  clientScopes?: ClientScopeDefinition[];
+  /** Client scopes the realm must not have at all, built-in or not (operators: `offline_access`). */
+  absentClientScopes?: string[];
   clients: ClientDefinition[];
   /**
    * The game audience the edge accepts; only clients whose mappers name it may receive it. Only the
@@ -165,7 +181,8 @@ function profileProblems(have: Profile, want: ProfileDefinition): string[] {
   if (have.unmanagedAttributePolicy) problems.push(`user profile allows unmanaged attributes (${have.unmanagedAttributePolicy})`);
   return problems;
 }
-interface Client { id: string; clientId: string; authenticationFlowBindingOverrides?: Record<string, string>; protocolMappers?: Mapper[] }
+interface Client { id: string; clientId: string; authenticationFlowBindingOverrides?: Record<string, string>; protocolMappers?: Mapper[]; [field: string]: unknown }
+interface Scope { id: string; name: string; protocol?: string; attributes?: Record<string, string>; protocolMappers?: Mapper[] }
 export interface Jwk { kty: string; alg?: string; crv?: string; use?: string; kid: string }
 
 const enc = encodeURIComponent;
@@ -232,7 +249,12 @@ export async function check(kc: KeycloakAdmin, def: RealmDefinition): Promise<st
     if (audience && !gameClients.has(c.clientId)) problems.push(`client ${c.clientId} receives the game audience but is not a game client in the definition`);
     if (!audience && gameClients.has(c.clientId)) problems.push(`game client ${c.clientId} has no game-audience mapper`);
   }
-  for (const c of def.clients) if (!clients.some((x) => x.clientId === c.clientId)) problems.push(`client ${c.clientId} does not exist`);
+  for (const c of def.clients) {
+    const found = clients.find((x) => x.clientId === c.clientId);
+    if (!found) problems.push(`client ${c.clientId} does not exist`);
+    else problems.push(...clientProblems(found, c));
+  }
+  problems.push(...(await scopeProblems(kc, def, clients)));
 
   // Neither realm signs anyone in through another provider: an account is enrolled by invitation and
   // holds only a passkey and recovery codes, so a brokered provider (GitHub, say) is a second door.
@@ -297,6 +319,92 @@ function eventProblems(have: StoredEvents, want: EventsDefinition): string[] {
   for (const t of want.enabledEventTypes) if (types.length && !types.includes(t)) problems.push(`events: ${t} is not stored`);
   for (const t of types) if (!want.enabledEventTypes.includes(t)) problems.push(`events: ${t} is stored but not in the definition`);
   if (sorted(have.eventsListeners) !== sorted(want.eventsListeners)) problems.push(`events: listeners are [${sorted(have.eventsListeners)}], not [${sorted(want.eventsListeners)}]`);
+  return problems;
+}
+
+/** Fields `clientProblems` leaves to the checks that own them: mappers, scopes, the flow override, the service account. */
+const CLIENT_UNCOMPARED = new Set(["clientId", "protocolMappers", "defaultClientScopes", "optionalClientScopes", "serviceAccountRoles", "authenticationFlowBindingOverrides", "attributes"]);
+
+/**
+ * Every way a client's own settings differ from its definition: what kind of client it is, which
+ * grants it allows, whether it asks consent, where its codes may go, and each attribute the definition
+ * names (PKCE among them). An attribute the definition does not name is not compared.
+ */
+function clientProblems(have: Client, want: ClientDefinition): string[] {
+  const problems: string[] = [];
+  const show = (v: unknown) => JSON.stringify(Array.isArray(v) ? [...v].sort() : v ?? null);
+  for (const [k, v] of Object.entries(want)) {
+    if (CLIENT_UNCOMPARED.has(k)) continue;
+    if (show(have[k]) !== show(v)) problems.push(`client ${want.clientId} ${k} is ${show(have[k])}, not ${show(v)}`);
+  }
+  const attributes = (have["attributes"] ?? {}) as Record<string, string>;
+  for (const [k, v] of Object.entries((want["attributes"] ?? {}) as Record<string, string>)) {
+    if ((attributes[k] ?? "") !== v) problems.push(`client ${want.clientId} attribute ${k} is ${JSON.stringify(attributes[k] ?? "")}, not ${JSON.stringify(v)}`);
+  }
+  return problems;
+}
+
+/** Every way a set of mappers differs from the definition's: the same names, each of the same kind and configuration. */
+function mapperProblems(owner: string, have: Mapper[], want: Mapper[]): string[] {
+  const problems: string[] = [];
+  for (const m of have) if (!want.some((w) => w.name === m.name)) problems.push(`${owner} has mapper ${m.name}, which is not in the definition`);
+  for (const w of want) {
+    const m = have.find((x) => x.name === w.name);
+    if (!m) problems.push(`${owner} lacks mapper ${w.name}`);
+    else if (m.protocolMapper !== w.protocolMapper) problems.push(`${owner} mapper ${w.name} is ${m.protocolMapper}, not ${w.protocolMapper}`);
+    else for (const [k, v] of Object.entries(w.config)) if ((m.config[k] ?? "") !== v) problems.push(`${owner} mapper ${w.name} ${k} is ${JSON.stringify(m.config[k] ?? "")}, not ${JSON.stringify(v)}`);
+  }
+  return problems;
+}
+
+const scopesOf = (kc: KeycloakAdmin, realm: string) => kc.get<Scope[]>(`/realms/${enc(realm)}/client-scopes`);
+const audienceOf = (m: Mapper): string | undefined => (m.protocolMapper === "oidc-audience-mapper" ? m.config["included.custom.audience"] : undefined);
+
+/**
+ * Every way the realm's client scopes differ from the definition: a scope that must be absent exists;
+ * a defined scope is missing, differs in an attribute or a mapper, is a realm default, or is held by
+ * any client other than those that list it. An audience a defined scope adds reaches a token only
+ * through that scope: a client or another scope naming it in a mapper of its own is a problem.
+ */
+async function scopeProblems(kc: KeycloakAdmin, def: RealmDefinition, clients: Client[]): Promise<string[]> {
+  const realm = def.realm.realm;
+  const problems: string[] = [];
+  const scopes = await scopesOf(kc, realm);
+  for (const name of def.absentClientScopes ?? []) if (scopes.some((s) => s.name === name)) problems.push(`client scope ${name} exists`);
+  const defined = def.clientScopes ?? [];
+  if (defined.length === 0) return problems;
+  const realmDefaults = [
+    ...(await kc.get<Scope[]>(`/realms/${enc(realm)}/default-default-client-scopes`)),
+    ...(await kc.get<Scope[]>(`/realms/${enc(realm)}/default-optional-client-scopes`)),
+  ].map((s) => s.name);
+  const held = new Map<string, string[]>();
+  for (const c of clients) {
+    for (const kind of ["default", "optional"] as const) {
+      for (const s of await kc.get<Scope[]>(`/realms/${enc(realm)}/clients/${c.id}/${kind}-client-scopes`)) held.set(s.name, [...(held.get(s.name) ?? []), `${c.clientId} (${kind})`]);
+    }
+  }
+  for (const want of defined) {
+    const have = scopes.find((s) => s.name === want.name);
+    if (!have) {
+      problems.push(`client scope ${want.name} does not exist`);
+      continue;
+    }
+    if (have.protocol !== want.protocol) problems.push(`client scope ${want.name} protocol is ${have.protocol}, not ${want.protocol}`);
+    for (const [k, v] of Object.entries(want.attributes)) {
+      if ((have.attributes?.[k] ?? "") !== v) problems.push(`client scope ${want.name} attribute ${k} is ${JSON.stringify(have.attributes?.[k] ?? "")}, not ${JSON.stringify(v)}`);
+    }
+    problems.push(...mapperProblems(`client scope ${want.name}`, have.protocolMappers ?? [], want.protocolMappers ?? []));
+    if (realmDefaults.includes(want.name)) problems.push(`client scope ${want.name} is a realm default`);
+    const wanted = def.clients.flatMap((c) => [
+      ...((c.defaultClientScopes ?? []).includes(want.name) ? [`${c.clientId} (default)`] : []),
+      ...((c.optionalClientScopes ?? []).includes(want.name) ? [`${c.clientId} (optional)`] : []),
+    ]);
+    if (sorted(held.get(want.name)) !== sorted(wanted)) problems.push(`client scope ${want.name} is held by [${sorted(held.get(want.name))}], not [${sorted(wanted)}]`);
+    for (const audience of (want.protocolMappers ?? []).map(audienceOf).filter((a): a is string => a !== undefined)) {
+      for (const c of clients) if ((c.protocolMappers ?? []).some((m) => audienceOf(m) === audience)) problems.push(`client ${c.clientId} adds ${audience} without the client scope ${want.name}`);
+      for (const s of scopes) if (s.name !== want.name && (s.protocolMappers ?? []).some((m) => audienceOf(m) === audience)) problems.push(`client scope ${s.name} adds ${audience}, which only ${want.name} may add`);
+    }
+  }
   return problems;
 }
 
@@ -369,15 +477,7 @@ async function reconcileClient(kc: KeycloakAdmin, realm: string, want: ClientDef
   const { protocolMappers = [], defaultClientScopes = [], optionalClientScopes = [], ...fields } = rep;
   await kc.call("PUT", `${base}/${found.id}`, { ...fields, id: found.id });
   // A client PUT does not update mappers or client scopes; reconcile them by name.
-  const mappers = await kc.get<(Mapper & { id: string })[]>(`${base}/${found.id}/protocol-mappers/models`);
-  for (const m of protocolMappers) {
-    const have = mappers.find((x) => x.name === m.name);
-    if (have) await kc.call("PUT", `${base}/${found.id}/protocol-mappers/models/${have.id}`, { ...m, id: have.id });
-    else await kc.call("POST", `${base}/${found.id}/protocol-mappers/models`, m);
-  }
-  for (const m of mappers) {
-    if (!protocolMappers.some((x) => x.name === m.name)) await kc.call("DELETE", `${base}/${found.id}/protocol-mappers/models/${m.id}`);
-  }
+  await reconcileMappers(kc, `${base}/${found.id}/protocol-mappers/models`, protocolMappers);
   for (const [kind, names] of [["default-client-scopes", defaultClientScopes], ["optional-client-scopes", optionalClientScopes]] as const) {
     const have = await kc.get<{ id: string; name: string }[]>(`${base}/${found.id}/${kind}`);
     for (const name of names) {
@@ -389,6 +489,47 @@ async function reconcileClient(kc: KeycloakAdmin, realm: string, want: ClientDef
   }
   if (serviceAccountRoles) await grantServiceAccount(kc, realm, found, serviceAccountRoles);
   return `reconciled client ${want.clientId}`;
+}
+
+/** Makes the mappers at `path` (a client's or a client scope's) exactly the definition's, by name. */
+async function reconcileMappers(kc: KeycloakAdmin, path: string, want: Mapper[]): Promise<void> {
+  const mappers = await kc.get<(Mapper & { id: string })[]>(path);
+  for (const m of want) {
+    const have = mappers.find((x) => x.name === m.name);
+    if (have) await kc.call("PUT", `${path}/${have.id}`, { ...m, id: have.id });
+    else await kc.call("POST", path, m);
+  }
+  for (const m of mappers) if (!want.some((x) => x.name === m.name)) await kc.call("DELETE", `${path}/${m.id}`);
+}
+
+/**
+ * Removes every client scope the definition says must be absent, then creates or reconciles the
+ * definition's own scopes. Deleting a scope takes it off the realm's defaults and off every client
+ * with it (Keycloak 26.8.1 refuses an admin's attempt to take one off `realm-management` directly).
+ */
+async function configureScopes(kc: KeycloakAdmin, def: RealmDefinition): Promise<string[]> {
+  const realm = def.realm.realm;
+  const base = `/realms/${enc(realm)}/client-scopes`;
+  const done: string[] = [];
+  for (const name of def.absentClientScopes ?? []) {
+    const scope = (await scopesOf(kc, realm)).find((s) => s.name === name);
+    if (!scope) continue;
+    await kc.call("DELETE", `${base}/${scope.id}`);
+    done.push(`removed client scope ${name}`);
+  }
+  for (const want of def.clientScopes ?? []) {
+    const { protocolMappers = [], ...fields } = want;
+    const have = (await scopesOf(kc, realm)).find((s) => s.name === want.name);
+    if (!have) {
+      await kc.call("POST", base, want);
+      done.push(`created client scope ${want.name}`);
+      continue;
+    }
+    await kc.call("PUT", `${base}/${have.id}`, { ...fields, id: have.id });
+    await reconcileMappers(kc, `${base}/${have.id}/protocol-mappers/models`, protocolMappers);
+    done.push(`reconciled client scope ${want.name}`);
+  }
+  return done;
 }
 
 /** Grants a service account exactly the listed client roles and puts exactly those in its client's
@@ -466,6 +607,7 @@ export async function configure(kc: KeycloakAdmin, def: RealmDefinition): Promis
     done.push(`bound ${def.browserFlow.alias} as the browser flow`);
   }
   done.push(...(await configureEvents(kc, realm, def.events)));
+  done.push(...(await configureScopes(kc, def)));
   const scopes = await kc.get<{ id: string; name: string }[]>(`/realms/${enc(realm)}/client-scopes`);
   const scopeIds = new Map(scopes.map((s) => [s.name, s.id]));
   for (const c of def.clients) done.push(await reconcileClient(kc, realm, c, scopeIds));

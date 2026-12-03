@@ -17,7 +17,8 @@ What this workload owns:
   (ES256 only), a username-only user profile, the passkey and recovery-code required actions, the
   browser flow, the stored-event settings, the session lifetimes, the mail server, and the clients.
 - `realm/operators.json`: the operators realm as code (see *The operators realm*). It follows
-  `members.json` in everything but its one client, `dashboard`.
+  `members.json` in everything but its clients (`dashboard` and the assistants' `claude` and
+  `chatgpt`) and its one client scope, `dashboard:read`.
 - `src/cli.ts`: `configure` makes a Keycloak match the definitions, then checks them. `check`
   reports every difference that matters for sign-in safety. Both take every realm, or one with
   `--realm NAME`. `invite` and `reset` enrol a member and start one again (see *Enrolment and
@@ -448,7 +449,7 @@ else, the D9 access-token and SSO lifetimes, the same events and the same signin
 browser flow is `operators-browser`, of the same shape as `members-browser`. It brokers no identity
 provider: there is no GitHub sign-in, and `check` fails on any.
 
-Its one client is `dashboard`: confidential, standard flow only, PKCE S256, no offline session, and
+Its own client is `dashboard`: confidential, standard flow only, PKCE S256, no offline session, and
 no game audience. Keycloak generates its secret; the secret is never in the definition and is read
 through the admin API by whoever deploys the Dashboard, which signs in here since S37.
 
@@ -456,9 +457,49 @@ through the admin API by whoever deploys the Dashboard, which signs in here sinc
 npm run cli -- invite USERNAME --email ADDRESS --realm operators --state DIR
 ```
 
-`reset USERNAME --realm operators --state DIR` starts an operator again, as for a member. An
-operator holds no grant to remove: `dashboard` asks no consent and gets no offline session, so the
-reset ends the Dashboard session by logout and finds no consents.
+### Assistant clients and the MCP audience
+
+An assistant (Claude, ChatGPT) reaches the Dashboard's MCP endpoint as the operator, with a token from
+this realm (decided 2026-12-03, `design/90-decisions.md`). Each assistant has a pre-registered public
+client of its own; no client registers itself (the realm allows no dynamic registration).
+
+| Client | Redirect URIs |
+|---|---|
+| `claude` | `https://claude.ai/api/mcp/auth_callback`, `https://claude.com/api/mcp/auth_callback` |
+| `chatgpt` | `https://chatgpt.com/connector_platform_oauth_redirect` |
+
+Both are standard flow only with PKCE S256 required: no implicit flow, no password grant, no
+service account, no device or CIBA grant, and no secret. Each asks the operator's consent, which
+Keycloak stores as a grant, and each may ask for one optional scope, `dashboard:read`. The redirects
+are the vendors' own callbacks, so they are literal in the definition and the same in every environment.
+
+`dashboard:read` is the only way to the MCP audience. It is in the token's `scope` claim, and its
+audience mapper adds `IDP_DASHBOARD_MCP_AUDIENCE` (production `https://dashboard.subzerodev.com/mcp`,
+locally `http://localhost:4400/mcp`) to the access token only, never the ID token. The scope is no
+realm default, and only the assistant clients hold it. `check` fails if another client holds it, or
+if any other client or scope names that audience in a mapper of its own; `dashboard` asking for it
+gets `invalid_scope`.
+
+No operators client can hold an offline session: the built-in `offline_access` scope is deleted from
+the realm (`absentClientScopes`). Discovery does not list it, so an assistant that adds it when it is
+advertised does not, and a request for it gets `invalid_scope`. An assistant's refresh token belongs
+to the operator's SSO session (2-hour idle, 10-hour maximum) and is rotated on every use. Ending that
+session ends the connector: revoke it in the admin console (the user's sessions), sign the operator
+out, or `reset` them, and the next refresh is refused. The operator then signs in again with a
+passkey, because the operators browser flow keeps no cookie sign-in.
+
+Discovery needs no credentials: `/realms/operators/.well-known/openid-configuration` and
+`/.well-known/oauth-authorization-server` under the issuer are public through the deploy proxy, as is
+the key set. They advertise S256 and `authorization_response_iss_parameter_supported`.
+
+On every call the Dashboard checks that the access token's `iss` is exactly the operators issuer,
+its `aud` contains the MCP URL, its `scope` (or `scp`) contains `dashboard:read`, its `sub` is the
+owner, its `exp` is present and in the future, and its signature is RS256, PS256 or ES256 by a key
+from `jwks_uri` (this realm signs ES256).
+
+`reset USERNAME --realm operators --state DIR` starts an operator again, as for a member. It ends
+the operator's sessions by logout, so every Dashboard and assistant refresh token stops working, and
+it removes each assistant's consent; `dashboard` asks none and holds no offline session.
 
 ## Tests
 
@@ -703,6 +744,23 @@ link asking for that one action.
   refresh. Re-enrolled by the reset's link, the operator signs in to `dashboard` on the same issuer
   and subject, and the wrong secret and `offline_access` are still refused. Skipping the reset's
   logout or credential removal fails it.
+- the assistant clients: for `claude` and `chatgpt`, the owner's passkey and consent with
+  `openid dashboard:read` give an ES256 access token whose `kid` is in the operators key set, whose
+  `iss` is the operators issuer, `aud` contains the MCP audience, `scope` contains `dashboard:read`,
+  `sub` is the owner and `exp` is in the future; the ID token lacks the MCP audience, the refresh
+  token is a session (not offline) token, and the consent is a stored grant. Without the scope the
+  token has no MCP audience; a declined consent issues no code;
+- `dashboard` cannot get the MCP audience: asking for `dashboard:read` is `invalid_scope`, and its
+  own token lacks the audience;
+- neither assistant can ask for `offline_access` (`invalid_scope`), and a `plain` PKCE challenge is
+  refused;
+- discovery (`openid-configuration` and `oauth-authorization-server`) answers without credentials,
+  lists `dashboard:read` and S256, does not list `offline_access`, and advertises the `iss` response
+  parameter;
+- a refresh after the session is revoked fails, though the token was rotated and worked before;
+- the owner reset removes an assistant's consent, and its refresh token is refused;
+- `check` names an MCP audience mapper on `dashboard` and a password grant enabled on `claude`, and
+  `configure` puts both back.
 
 Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` set) it fails instead.
 
