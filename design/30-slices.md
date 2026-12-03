@@ -245,8 +245,7 @@ Acceptance:
 Out of scope: idempotency for uploads beyond the digest replay (S4.1).
 
 ## S6 — Attachments and dependencies resolve per campaign
-**Status:** in progress
-Status: todo
+**Status:** shipped
 
 Delivers: a member's pack can add a path into someone else's campaign, or build on another pack,
 and every player of that campaign gets it on their next start. Each campaign resolves on its own.
@@ -274,7 +273,7 @@ Acceptance:
 Out of scope: a taken-down dependency (S8).
 
 ## S7 — The owner is recognised, and sees the catalogue
-**Status:** queued
+**Status:** in progress
 Status: todo
 
 Delivers: the owner, signed in through the operators realm, reaches owner routes on game-service
