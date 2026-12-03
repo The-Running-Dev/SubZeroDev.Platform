@@ -1057,6 +1057,16 @@ export function createDurableCatalogueStore(pool: Pool, tenantId: TenantId, defa
             "values ($1, $2, $3, $4, now()) on conflict do nothing",
           [tenantId, change.packId, change.actor.issuer, change.actor.subject],
         );
+        // The activation refuses another account's pack id first (invariant 134); this keeps a
+        // version from ever landing under a pack the actor does not own, as the in-memory store does.
+        const owned = await client.query(
+          "select 1 from pack where tenant_id = $1 and pack_id = $2 and owner_issuer = $3 and owner_subject = $4",
+          [tenantId, change.packId, change.actor.issuer, change.actor.subject],
+        );
+        if (owned.rowCount === 0) {
+          await client.query("rollback");
+          return err({ kind: "refused", error: { code: "IdCollision" } });
+        }
         await client.query(
           "insert into pack_version (tenant_id, pack_id, version, change_seq, digest, body, source, published_at) " +
             "values ($1, $2, $3, $4, $5, $6::jsonb, $7, now())",
@@ -1102,6 +1112,19 @@ export function createDurableCatalogueStore(pool: Pool, tenantId: TenantId, defa
         return err({ kind: "refused", error: classifyStoreError(error, "other") });
       } finally {
         client?.release();
+      }
+    },
+
+    async liveCount(publisher: OwnerKey): Promise<Outcome<number, StoreError>> {
+      try {
+        const { rows } = await pool.query<{ n: number }>(
+          "select count(*)::int as n from pack " +
+            "where tenant_id = $1 and owner_issuer = $2 and owner_subject = $3 and taken_down_seq is null",
+          [tenantId, publisher.issuer, publisher.subject],
+        );
+        return ok(rows[0]?.n ?? 0);
+      } catch (error) {
+        return err(classifyStoreError(error, "other"));
       }
     },
 

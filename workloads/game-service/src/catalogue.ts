@@ -199,9 +199,11 @@ export interface ActivationOptions {
 interface LoadedState {
   /** The latest live version of each pack. */
   readonly live: Map<string, LivePackVersion>;
-  /** Every stored pack version's digest, keyed `[packId, version]`: what a retried upload is
-   *  compared with. */
-  readonly versions: Map<string, string>;
+  /** Every stored pack version's digest and publish sequence, keyed `[packId, version]`: what a
+   *  retried upload is compared with (invariant 133). */
+  readonly versions: Map<string, StoredVersion>;
+  /** Every pack id's first publisher, taken down or not (invariant 134). */
+  readonly owners: Map<string, OwnerKey>;
   readonly pointers: Map<string, Pointer>;
   readonly paused: Set<string>;
   /** Epoch keys with a `content_epoch` row, so a pointer never names one without it. */
@@ -209,6 +211,15 @@ interface LoadedState {
   /** Every epoch restored beyond the built-in, in order: what a scratch archive starts from. */
   readonly held: StoredEpoch[];
   generation: number;
+}
+
+interface StoredVersion {
+  readonly digest: string;
+  readonly publishSeq: number;
+}
+
+function sameOwner(a: OwnerKey, b: OwnerKey): boolean {
+  return a.issuer === b.issuer && a.subject === b.subject;
 }
 
 type IntegrityFailure = Extract<BootFailure, { readonly kind: "integrity_failure" }>;
@@ -221,7 +232,7 @@ type IntegrityFailure = Extract<BootFailure, { readonly kind: "integrity_failure
  */
 function loadState(rows: CatalogueRows, builtIn: ContentRegistry, archive: ContentArchive): Outcome<LoadedState, IntegrityFailure> {
   const live = new Map<string, LivePackVersion>();
-  const versions = new Map<string, string>();
+  const versions = new Map<string, StoredVersion>();
   const pointers = new Map<string, Pointer>();
   const paused = new Set<string>();
   const persisted = new Set<string>();
@@ -233,7 +244,7 @@ function loadState(rows: CatalogueRows, builtIn: ContentRegistry, archive: Conte
   const latest = new Map<string, (typeof rows.versions)[number]>();
   for (const version of rows.versions) {
     generation = Math.max(generation, version.changeSeq);
-    versions.set(epochKey(version.packId, version.version), version.digest);
+    versions.set(epochKey(version.packId, version.version), { digest: version.digest, publishSeq: version.changeSeq });
     const current = latest.get(version.packId);
     if (current === undefined || version.changeSeq > current.changeSeq) latest.set(version.packId, version);
   }
@@ -286,7 +297,8 @@ function loadState(rows: CatalogueRows, builtIn: ContentRegistry, archive: Conte
     }
   }
 
-  return ok({ live, versions, pointers, paused, persisted, held, generation });
+  const packOwners = new Map(rows.packs.map((row) => [row.packId, row.owner] as const));
+  return ok({ live, versions, owners: packOwners, pointers, paused, persisted, held, generation });
 }
 
 /**
@@ -486,23 +498,39 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     const { pack } = submission;
     const digest = canonicalDigest(submission.body);
 
-    // A retried upload whose version is already stored with the same body answers its receipt
-    // (S2.2; the full replay rule is S4.1's).
-    const storedDigest = state.versions.get(epochKey(pack.id, pack.version));
-    const stored = state.live.get(pack.id);
-    if (storedDigest === digest && stored !== undefined && stored.version === pack.version) {
+    // A pack id stays with the account that first published it (invariant 134), checked before
+    // the replay so another account never reads this one's receipt.
+    const owner = state.owners.get(pack.id);
+    if (owner !== undefined && !sameOwner(owner, submission.publisher)) return err({ code: "pack_id_taken" });
+
+    // A version names one digest forever (invariant 133): the same bytes answer the original
+    // receipt and write nothing; other bytes are refused.
+    const stored = state.versions.get(epochKey(pack.id, pack.version));
+    if (stored !== undefined) {
+      if (stored.digest !== digest) return err({ code: "version_exists" });
       const campaigns = [...campaignIds(pack)].sort();
       return ok({
         packId: pack.id,
         version: pack.version,
         publishSeq: stored.publishSeq,
-        live: campaigns.every((campaignId) => snapshot.status(campaignId)?.state === "live"),
+        live: !suspended && campaigns.every((campaignId) => snapshot.status(campaignId)?.state === "live"),
         replayed: true,
         campaigns,
       });
     }
 
     const previous = state.live.get(pack.id);
+
+    // A new version of a live pack does not raise the count; any other publish does (invariant
+    // 149). Both reads come from the store, so a count it cannot read refuses before anything is
+    // written.
+    if (previous === undefined) {
+      const limits = await context.store.limits(submission.publisher);
+      if (!limits.ok) return err({ code: "storage_failure" });
+      const live = await context.store.liveCount(submission.publisher);
+      if (!live.ok) return err({ code: "storage_failure" });
+      if (live.value >= limits.value.packsLive) return err({ code: "pack_limit_reached", limit: limits.value.packsLive });
+    }
     const touched = new Set<string>([...campaignIds(pack), ...(previous ? campaignIds(previous.pack) : [])]);
     const candidate: LivePackVersion = {
       packId: pack.id,
@@ -621,7 +649,8 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
       }
       const next: LoadedState = {
         live: new Map(state.live).set(pack.id, { ...candidate, publishSeq: changeSeq }),
-        versions: new Map(state.versions).set(epochKey(pack.id, pack.version), digest),
+        versions: new Map(state.versions).set(epochKey(pack.id, pack.version), { digest, publishSeq: changeSeq }),
+        owners: new Map(state.owners).set(pack.id, owner ?? submission.publisher),
         pointers: new Map(state.pointers),
         paused: new Set(state.paused),
         persisted: new Set(state.persisted),
