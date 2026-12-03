@@ -249,9 +249,9 @@ describe("S13.7 — neither surface's module graph reaches Store", () => {
 
 /** The fresh-clone migration entry point (`scripts/migrate.ts`) is the one caller of
  *  `migrateToHead` an operator's own shell reaches — the design's dependency graph ends "nothing
- *  depends on a harness" (`design/10-design.md`), and a script an operator runs that transitively
+ *  depends on a harness" (`design/g2/10-design.md`), and a script an operator runs that transitively
  *  imports test support or the proof harness (`src/harness.ts`) contradicts that even though
- *  nothing observes it at runtime (`design/90-decisions.md`, S12). Walks the same transitive
+ *  nothing observes it at runtime (`design/g2/90-decisions.md`, S12). Walks the same transitive
  *  closure of local imports the checks above do, this time reporting every visited file — the
  *  entry file itself excepted — that resolves under `tests/` or is `src/harness.ts`. */
 function pathsUnderHarnessOrTests(entryFile: string): string[] {

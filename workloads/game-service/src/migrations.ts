@@ -3,7 +3,7 @@
  * call that brings a schema to them (`20-contract.md`, "Migrations — workload").
  *
  * `node-pg-migrate` owns the advisory lock (`PG_MIGRATE_LOCK_ID`), which is why it was taken over a
- * hand-rolled runner (`design/10-design.md`, "The store — PostgreSQL over plain `pg`"): two
+ * hand-rolled runner (`design/g2/10-design.md`, "The store — PostgreSQL over plain `pg`"): two
  * instances starting together must not both apply the same migration, and the lock that makes that
  * safe is the tool's own rather than machinery this workload reimplements.
  */

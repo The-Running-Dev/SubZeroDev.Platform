@@ -22,7 +22,7 @@ file does not restate it.
 | Authorize anything, or hold any per-session state, connection affinity or cache | [G1 design](../../design/g1/10-design.md) ("The .NET edge"); invariant 41 in the [G1 contract](../../design/g1/20-contract.md) |
 | Know the workload's REST paths: it forwards every path without consulting the contract, so an unknown operation reaches the workload and is answered there | [G1 decisions](../../design/g1/90-decisions.md), 2026-08-08 "The edge forwards by prefix and does not consult the contract" |
 | Retry, or record an attempt: a retry of an action whose outcome is unknown is a second action | [G1 contract](../../design/g1/20-contract.md), `EdgeError` and invariant 43 |
-| Forward a caller's own `Authorization`, hop-by-hop headers or `X-Forwarded-*`, or answer a CORS preflight itself | [Credential policy](../../design/10-design.md) (*Control flow* §6); [#340](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/340) |
+| Forward a caller's own `Authorization`, hop-by-hop headers or `X-Forwarded-*`, or answer a CORS preflight itself | [Credential policy](../../design/g3/10-design.md) (*Control flow* §6); [#340](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/340) |
 | Proxy a WebSocket upgrade | [Streaming decision, 2026-10-08](../../design/state/decisions/2026-10-08-the-edge-streams-per-route-with-its-own-first-byte-budget-and-aborts-a-broken-stream.md) |
 
 ## Configuration
@@ -72,7 +72,7 @@ middleware answers `/health/live` and `/health/ready` before it, and the edge an
 
 The edge copies **none** of a caller's headers wholesale. Only the names below cross, and which of
 them do depends on `GameEdge:CredentialMode`. The same rules apply on the buffered path and on a
-streamed route. The source of truth is [`10-design.md`](../../design/10-design.md), *Control flow* §6.
+streamed route. The source of truth is [`10-design.md`](../../design/g3/10-design.md), *Control flow* §6.
 
 | Direction | Header | `Terminate` (game-service) | `PassThrough` (Adventures) |
 |---|---|---|---|

@@ -1,6 +1,6 @@
 /**
  * The engine's W99/`SaveRecordStore` and `PlayerProfile` `formatVersion: 2` additions
- * (`design/20-contract.md`, "Workload — the durable rows"; engine `04-core.md` §7.1, §7.4).
+ * (`design/g2/20-contract.md`, "Workload — the durable rows"; engine `04-core.md` §7.1, §7.4).
  *
  * Two additive changes, shipped together because both are the same dependency bump:
  *

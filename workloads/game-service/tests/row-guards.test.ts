@@ -1,5 +1,5 @@
 /**
- * S13 — the guards the durable slices declared and never enforced (`design/30-slices.md`, S13).
+ * S13 — the guards the durable slices declared and never enforced (`design/g2/30-slices.md`, S13).
  * Row-shape validation (`StoreError.RowUndeserializable`), the sweep's statement timeout, and the
  * dependency-direction / conformance / composition-seam pieces live in their own files
  * (`dependency-direction.test.ts`, `conformance.test.ts`, `storage-seam.test.ts`) — this file

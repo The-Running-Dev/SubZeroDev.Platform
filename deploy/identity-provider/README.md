@@ -1,6 +1,6 @@
 # identity-provider deployment (OpenTofu)
 
-Keycloak at `id.subzerodev.com` (decided 2026-11-27, `design/90-decisions.md`), as its own stack on the
+Keycloak at `id.subzerodev.com` (decided 2026-11-27, `design/g3/90-decisions.md`), as its own stack on the
 VPS, through `modules/app` of SubZeroDev.Infra. The issuers are `https://id.subzerodev.com/realms/members`
 and `https://id.subzerodev.com/realms/operators`, and the passkey relying-party ID is exactly
 `id.subzerodev.com`. This root manages:

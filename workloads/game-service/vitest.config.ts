@@ -4,7 +4,7 @@
  * Several proofs spawn genuine operating-system processes — the hosted replay target
  * (`tests/support/hosted-target.ts`), the .NET edge (`tests/support/hosted-edge.ts`), and, from
  * 2026-08-21, both instances of the two-instance contention proof (`src/harness.ts`, and
- * `design/90-decisions.md`, "The two-instance proof spawns real processes"). Each child pays a
+ * `design/g2/90-decisions.md`, "The two-instance proof spawns real processes"). Each child pays a
  * `tsx` startup before it binds and reports ready, and each of those waits is bounded.
  *
  * Under vitest's default file parallelism — one worker per core, eleven on a twelve-core machine —

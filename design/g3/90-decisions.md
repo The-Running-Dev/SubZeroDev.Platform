@@ -4,8 +4,8 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 session relitigates the same choice.
 
 Completed efforts keep their logs with their design sets:
-[`g2/90-decisions.md`](g2/90-decisions.md), [`g1/90-decisions.md`](g1/90-decisions.md),
-[`d5/90-decisions.md`](d5/90-decisions.md).
+[`g2/90-decisions.md`](../g2/90-decisions.md), [`g1/90-decisions.md`](../g1/90-decisions.md),
+[`d5/90-decisions.md`](../d5/90-decisions.md).
 
 **This log is effort-local.** `AGENTS.md`, *Decision logging*, decides what belongs here and what
 belongs in `docs/docs/adr/`.
@@ -146,7 +146,7 @@ throws**, which would pass on the disposal error; **keeping the in-process theor
 a defect in the edge.
 Reversibility: cheap.
 
-### 2026-11-03 — S3: A host that only authenticates declares `AuthenticatedTransport` ([ADR-010](../docs/docs/adr/ADR-010-authenticated-transport-profile.md))
+### 2026-11-03 — S3: A host that only authenticates declares `AuthenticatedTransport` ([ADR-010](../../docs/docs/adr/ADR-010-authenticated-transport-profile.md))
 
 ADR-010 records the profile, what it admits and refuses, and why `Local` and `Operated` keep their meanings.
 
@@ -154,7 +154,7 @@ ADR-010 records the profile, what it admits and refuses, and why `Local` and `Op
 
 Context: the edge's Terminate mode needs Platform Identity's bearer provider, which `Local` refuses
 (I-C3), and has no durable audit sink, which `Operated` requires (I-C2). Extends the profile of
-[`d5/90-decisions.md`](d5/90-decisions.md), 2026-08-24, and the 2026-09-03 entry that makes a consumer
+[`d5/90-decisions.md`](../d5/90-decisions.md), 2026-08-24, and the 2026-09-03 entry that makes a consumer
 declare the registrations its profile requires; it supersedes neither.
 Chosen: the profile admits modules by an internal mark rather than refusing them by a list, so a module
 added later is refused until it is examined. The module and durable-state check runs before any module
@@ -544,7 +544,7 @@ Reversibility: cheap
 
 ### 2026-11-01 — A foreign id is indistinguishable from an unknown one
 
-Context: [`d5/90-decisions.md`](d5/90-decisions.md) 2026-08-24 tells a caller who may not see a
+Context: [`d5/90-decisions.md`](../d5/90-decisions.md) 2026-08-24 tells a caller who may not see a
 resource that it does not exist. The Adventures POC answers foreign ids `403`.
 Chosen: identical responses on every operation, both surfaces and the lifecycle probe, including for
 a foreign expired session (invariant 115). It holds by construction: the owner predicate finds no
@@ -565,7 +565,7 @@ Rejected: **a separate ownership ledger** — claim and write become two stateme
 rows and orphan claims. **Binding `profileId` to a principal-derived key** — changes caller input and
 needs a refusal the engine lacks. **Owner in the blob** — breaks invariant 49 and byte identity.
 **A contract-aware edge checking ownership** — reverses
-[`d5/90-decisions.md`](d5/90-decisions.md) 2026-10-17, "the edge still reads no contract".
+[`d5/90-decisions.md`](../d5/90-decisions.md) 2026-10-17, "the edge still reads no contract".
 Reversibility: expensive — a schema migration and a key change on two tables.
 
 ### 2026-11-01 — The edge's credential handling is a mode per deployment: terminate or pass-through
@@ -1544,3 +1544,29 @@ Rejected: **removing the passkey and sending a new link automatically**, which a
 whose member may be mid-way through enrolling again, without the owner seeing it. **Treating a
 passkey alone as complete**, which leaves the member without recovery codes and without being told.
 Reversibility: cheap. The verdict is one rule in `src/reset.ts`.
+
+### 2026-12-03 — G3's set archives to `design/g3/`; each inbound citation is repointed to the set that holds it
+
+Context: G3 is complete (S1–S20 shipped), and the owner has started G4's brief. The 2026-08-21
+convention (`../g2/90-decisions.md`) archives a completed set on completion, and the 2026-11-01 entry
+(`../d5/90-decisions.md`) keeps the five root `unit/document/*` units as role slots. Repointing found
+that many explicit `design/<doc>.md` citations in `workloads/game-service/` had named G2 content since
+G2's own archive: the two-instance proof, the retention horizon, the startup migrations, S12.6/S12.7
+and "Provisioning the store" live in `../g2/`, not in this set. Two more named G1's and D5's logs. No
+`design/state/` decision record names a G3 document, so no `StatedIn` changes.
+Chosen: the five documents move to `design/g3/`, links re-based for the extra depth, and the root
+returns to stage 0. Five units `unit/document/g3-*` are anchored at the moved files; the root slots
+name G3's as their last occupant. Each explicit inbound citation is repointed to the set that
+actually holds what it cites — `design/g3/`, `design/g2/`, `design/g1/` or `design/d5/` — found by
+searching each archived set for the cited heading or date, rather than all to `design/g3/`. The
+roadmap's `lastArchivedLedger` becomes `design/g3/30-slices.md`. Left as written: bare-filename
+citations; the role-slot paths in `AGENTS.md`, `agent.md`, `build/`, `tools/`, `.claude/` and the
+design-state units; `design/redteam/`, which records its target as it was reviewed; and the frozen
+release snapshots under `workloads/game-service/tests/fixtures/`, which must stay byte-for-byte what
+shipped.
+Rejected: **repointing every citation to `design/g3/`**, the mechanical reading of the convention;
+it would turn each stale G2 citation into a wrong G3 one that looks current. **Leaving the stale
+citations at the root**, which would have pointed them at G4's documents once its brief and design
+land.
+Reversibility: cheap. Moving the files back and reversing the repointing restores the layout; the
+`g3-` units are additive.

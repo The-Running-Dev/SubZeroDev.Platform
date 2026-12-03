@@ -1,4 +1,4 @@
-/** G3: every owned row carries its owner (`design/20-contract.md`, "Persisted schemas").
+/** G3: every owned row carries its owner (`design/g3/20-contract.md`, "Persisted schemas").
  *
  * The owner columns default to the reserved empty owner, which no principal can hold
  * (invariant 117), so a session or save row a still-running G2 instance writes afterwards is owned

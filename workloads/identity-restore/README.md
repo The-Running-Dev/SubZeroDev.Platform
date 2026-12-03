@@ -3,7 +3,7 @@
 Restoring Keycloak's database rolls back everything members did after the backup: a passkey they removed
 works again, a used recovery code works again, a deleted account comes back, a disabled account is
 enabled, and every session and refresh token issued since is valid again. Under R1-a
-([decision log, 2026-11-21](../../design/90-decisions.md)) this workload keeps an off-host record of
+([decision log, 2026-11-21](../../design/g3/90-decisions.md)) this workload keeps an off-host record of
 Keycloak's security events and, after a restore, replays the removals onto the restored realm before
 members are let back in.
 

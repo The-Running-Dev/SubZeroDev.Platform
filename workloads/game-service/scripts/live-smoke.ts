@@ -1,5 +1,5 @@
 /**
- * The live check for S14.2–S14.4 (`design/30-slices.md`), run by the owner after a deploy of
+ * The live check for S14.2–S14.4 (`design/g3/30-slices.md`), run by the owner after a deploy of
  * game-api. Two synthetic members, each a software passkey kept by
  * `workloads/identity-provider/tests/support/smoke-member.ts`, sign in through game-cli; then:
  *

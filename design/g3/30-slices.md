@@ -157,7 +157,7 @@ Acceptance:
   suite, and on a skipped test; a negative control shows the guard rejects each path.
 
 Added to the slice, by the 2026-11-03 decision ([`90-decisions.md`](90-decisions.md),
-[ADR-010](../docs/docs/adr/ADR-010-authenticated-transport-profile.md)): the edge's terminate mode needs
+[ADR-010](../../docs/docs/adr/ADR-010-authenticated-transport-profile.md)): the edge's terminate mode needs
 a composition profile that neither `Local` nor `Operated` can state, so the slice also delivers
 `AuthenticatedTransport` (invariants 130 to 132), proved in
 `tests/SubZeroDev.Platform.Tests/AuthenticatedTransportProfileTests.cs` and
@@ -577,7 +577,7 @@ as unknown, and `resume` finishes. The logout is sent again on `resume` by desig
 idempotent and the revoke step re-runs it. S15.4 is the existing "admin token while Keycloak
 bootstraps" tests, unchanged. S15.5: removing the request deadline failed all six S15.1 tests, and
 treating every method as a read failed 29, S15.3 and the reset lost-answer tests among them. The
-decision is the 2026-12-03 entry in `design/90-decisions.md`.
+decision is the 2026-12-03 entry in `design/g3/90-decisions.md`.
 
 Out of scope: retrying a change (Keycloak's admin API has no idempotency key). Deadlines on the
 backup and restore commands, which run on Docker rather than the admin API.
@@ -642,7 +642,7 @@ each naming the operation. S16.6: `resend` sends a second email to the same id, 
 re-enrolment completes; `status` lists both kinds. S16.7 strips `kind` from a reset record, and
 `status`, `resume` and `resend` read it as a reset. S16.8: writing the record after the create, with
 the account it named, failed the five lost- and hung-create tests across both realms and the CLI. The
-decision is the 2026-12-03 entry in `design/90-decisions.md`.
+decision is the 2026-12-03 entry in `design/g3/90-decisions.md`.
 
 Out of scope: more than one writer, and whether `resend` may run while an earlier link may still
 be valid. Both are open with the owner. The link lifetime is S19's (24 hours).
@@ -690,7 +690,7 @@ address, and its token names the same account. S17.4 runs both faults on `reset`
 member: the credentials are gone, the record keeps the member's id, and the same checks hold. S17.5:
 the suite points the realm's mail setting at the relay, puts it back with `configure` and checks that
 `check` is clean; no file under `deploy/` changed. Mapping a 5xx from the email to `rejected` failed
-all four fault tests. The decision is the 2026-12-03 entry in `design/90-decisions.md`.
+all four fault tests. The decision is the 2026-12-03 entry in `design/g3/90-decisions.md`.
 
 Out of scope: production mail (Resend), and delivery after acceptance, which no SMTP reply can
 prove. Settling an `unknown` from Resend's own record of sent mail, and a mail queue on the VPS in

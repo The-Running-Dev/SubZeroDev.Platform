@@ -92,7 +92,7 @@ export interface WorkloadConfiguration {
 
 // ---------------------------------------------------------------------------- the handoff (G3)
 
-/** `design/20-contract.md`, "game-service (TypeScript)". A principal id is issuer plus subject. */
+/** `design/g3/20-contract.md`, "game-service (TypeScript)". A principal id is issuer plus subject. */
 export interface OwnerKey {
   readonly issuer: string;
   readonly subject: string;
@@ -293,14 +293,14 @@ export interface LifecycleProbe {
   save(saveId: string): Promise<Outcome<LifecycleState, StoreError>>;
 }
 
-/** `design/20-contract.md`, "game-service (TypeScript)". Process-lived (G2 invariant 69); a row of
+/** `design/g3/20-contract.md`, "game-service (TypeScript)". Process-lived (G2 invariant 69); a row of
  *  another owner answers `absent`, exactly as an unknown id does (invariant 115). */
 export interface OwnedLifecycleProbe {
   session(owner: OwnerKey, sessionId: string): Promise<Outcome<LifecycleState, StoreError>>;
   save(owner: OwnerKey, saveId: string): Promise<Outcome<LifecycleState, StoreError>>;
 }
 
-/** `design/20-contract.md`, "Account surface". One entry per live save, and nothing else of it: no
+/** `design/g3/20-contract.md`, "Account surface". One entry per live save, and nothing else of it: no
  *  blob, no scene and no engine field (invariant 118, *no hosted endpoint returns engine state*). */
 export interface AccountSaveEntry {
   readonly saveId: string;
@@ -313,7 +313,7 @@ export interface AccountSaveEntry {
   readonly expiresAt: string;
 }
 
-/** `design/20-contract.md`, "game-service (TypeScript)". Bound to one owner. Not a port the engine
+/** `design/g3/20-contract.md`, "game-service (TypeScript)". Bound to one owner. Not a port the engine
  *  sees: it reaches the account surface alone (invariant 118). */
 export interface AccountStore {
   /** Every live save the owner holds, across every profile. */
@@ -322,7 +322,7 @@ export interface AccountStore {
   deleteAll(): Promise<Outcome<void, StoreError>>;
 }
 
-/** `design/20-contract.md`, "game-service (TypeScript)". Every member takes the owner, and nothing
+/** `design/g3/20-contract.md`, "game-service (TypeScript)". Every member takes the owner, and nothing
  *  that reaches a record or a blob carries it (invariant 113). */
 export interface OwnerScopedStorage {
   persistence(owner: OwnerKey): SessionPersistence;
@@ -388,7 +388,7 @@ export interface LifecycleBounds {
  *  a run is never bound by its own TTLs without also being the values `main.ts`'s durable profile
  *  ships. Comfortably clear of `ASSUMED_FORWARD_TIMEOUT_SECONDS` for the `retentionHorizonSeconds`
  *  check `compose()` performs (`compose.ts`). The retention horizon deliberately does not equal
- *  the save TTL (`design/90-decisions.md`, "The retention horizon default no longer equals the
+ *  the save TTL (`design/g2/90-decisions.md`, "The retention horizon default no longer equals the
  *  save TTL") — retention is how long a swept-past row's id
  *  stops being distinguishable from one that never existed, not how long a save is kept. */
 export const DEFAULT_LIFECYCLE_BOUNDS: LifecycleBounds = {
@@ -403,7 +403,7 @@ export const DEFAULT_LIFECYCLE_BOUNDS: LifecycleBounds = {
  *  builds uses — the proof harness's own run-scoped schemas (`harness.ts`'s `createRunSchema`),
  *  the fresh-clone migration entry point (`scripts/migrate.ts`), and the durable process entry
  *  point (`main.ts`) alike. One number moved here, once, rather than duplicated at each of those
- *  three module boundaries — `design/90-decisions.md`, "`DEFAULT_STORE_POOL_SIZE`/
+ *  three module boundaries — `design/g2/90-decisions.md`, "`DEFAULT_STORE_POOL_SIZE`/
  *  `DEFAULT_STORE_CONNECT_TIMEOUT_MS` move from `harness.ts` to `types.ts`": `scripts/migrate.ts`
  *  reaching into the proof harness for these was the dependency direction that contradicted
  *  "nothing depends on a harness". */
@@ -456,7 +456,7 @@ export function determinismProfileFromEnv(
  *  when it is set to anything that is not a non-negative integer, so a typo cannot arm a
  *  diagnostic. It is readable here rather than only from a programmatic caller because S7's two
  *  instances are now real child processes and the pause is the only thing that tells them apart
- *  (`design/90-decisions.md`, 2026-08-21, "The two-instance proof spawns real processes"); this is
+ *  (`design/g2/90-decisions.md`, 2026-08-21, "The two-instance proof spawns real processes"); this is
  *  the same shape `GAME_SERVICE_DETERMINISM` already takes, and invariant 87 — the seam is inert at
  *  `0`, and `0` is what every configuration but a perturbed harness's carries — is unchanged by it. */
 export function durableStorageProfileFromEnv(
@@ -548,7 +548,7 @@ export interface ProbeResult {
   // Present only while `status` is `"unhealthy"` on the durable branch's readiness probe, naming
   // the condition. Two moments reach it: before the store has ever connected, a lock held past its
   // bound, a failed migration, or a store unreachable or at the wrong isolation level
-  // (`design/30-slices.md`, S12.6/S12.7); after it has connected and since degraded, whatever
+  // (`design/g2/30-slices.md`, S12.6/S12.7); after it has connected and since degraded, whatever
   // `check()` classified — the pool out of connections, or a statement that failed. A *running*
   // migration is not among them: the listener binds only after the first startup attempt settles,
   // and that attempt runs the migration, so no probe is served while one is in flight
@@ -761,7 +761,7 @@ export interface RunSchema {
  * the profile write and only the profile write (S9.4's committed-session-survives assertion
  * depends on that).
  *
- * G3 amends it (`design/20-contract.md`, "Port conformance under two owners", invariant 122): the
+ * G3 amends it (`design/g3/20-contract.md`, "Port conformance under two owners", invariant 122): the
  * target is owner-scoped storage, so the suite can run every assertion under each of two owners, and
  * both seed methods name the owner whose row they seed.
  */

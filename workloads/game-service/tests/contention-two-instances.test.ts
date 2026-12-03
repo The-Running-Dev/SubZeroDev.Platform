@@ -165,7 +165,7 @@ describe("S7.7 — shutdown() on both instances exits cleanly", () => {
  *
  * **The stub is at the process boundary, not at composition**, because that is now where the
  * harness's own seam is: `spawnOne` spawns `harness-entrypoint.ts` as a genuine operating-system
- * process (`design/90-decisions.md`, 2026-08-21, "The two-instance proof spawns real processes"),
+ * process (`design/g2/90-decisions.md`, 2026-08-21, "The two-instance proof spawns real processes"),
  * so a `startWorkload` stub would no longer sit anywhere in its path.
  *
  * Which instance hangs is selected by `readWritePauseMs`, because that pair is the only thing

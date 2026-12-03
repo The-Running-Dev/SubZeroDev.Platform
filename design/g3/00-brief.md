@@ -5,8 +5,8 @@
 >
 > **Provenance of this draft:** typed by `/agentkit:interview` on 2026-11-01. Six scope answers
 > I gave that day are recorded as stated. The rest of that draft comes from documents I wrote:
-> the G3 entry in [`implementation-plan.md`](../docs/docs/implementation-plan.md) §5,
-> [`engine-hosting-contract.md`](../docs/docs/engine-hosting-contract.md) §5, §6.2 and §6.3, and
+> the G3 entry in [`implementation-plan.md`](../../docs/docs/implementation-plan.md) §5,
+> [`engine-hosting-contract.md`](../../docs/docs/engine-hosting-contract.md) §5, §6.2 and §6.3, and
 > [#340](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/340). Readings the
 > interview proceeded on are under *Assumptions and open questions*, labelled.
 >
@@ -124,9 +124,9 @@ first, live at `adventures.subzerodev.com` (#340). Ben is the operator.
 
 **Regression evidence:**
 
-- G2's [existing proofs](g2/00-brief.md#definition-of-done) still pass, and
+- G2's [existing proofs](../g2/00-brief.md#definition-of-done) still pass, and
   `build/Test-WorkloadIsolation.ps1` still passes.
-- The edge's existing [failure, timeout, streaming-abort and no-retry guarantees](../workloads/game-edge/README.md#errors)
+- The edge's existing [failure, timeout, streaming-abort and no-retry guarantees](../../workloads/game-edge/README.md#errors)
   remain proven through the credential and header changes.
 - Automated evidence runs in CI from a fresh clone. It is separate from the live deployment
   smoke check and does not stand in for it.
@@ -141,13 +141,13 @@ slice; the remaining G3 acceptance criteria still apply to the completed effort.
 ## Environment
 
 - **The edge** is .NET, `workloads/game-edge/`, with buffered forwarding and opt-in
-  [streaming per configured route](../workloads/game-edge/README.md#streaming-routes).
+  [streaming per configured route](../../workloads/game-edge/README.md#streaming-routes).
   **game-service** is the Node
   workload in `workloads/game-service/`, holding G2's durable stores and the storage seam G2
   declared for this decorator.
 - **Platform's Identity** comes from D5. Its principal kinds are `Anonymous`, `Account`,
   `Delegated` and `System`, and a principal id is issuer plus subject. It includes an optional
-  **`SubZeroDev.Platform.SignIn`** module ([`d5/90-decisions.md`](d5/90-decisions.md), 2026-10-08).
+  **`SubZeroDev.Platform.SignIn`** module ([`d5/90-decisions.md`](../d5/90-decisions.md), 2026-10-08).
   The module is stateless: its session is an encrypted cookie, with no refresh token and no client
   secret. That ruling partly reverses 2026-09-25, "Platform validates credentials and never
   conducts a sign-in".
@@ -159,7 +159,7 @@ slice; the remaining G3 acceptance criteria still apply to the completed effort.
   [deployment artifact](https://github.com/The-Running-Dev/SubZeroDev.Adventures/blob/main/docker-compose.yml)
   joins an external proxy network; an existing reverse proxy owns TLS and public routing.
   This describes the baseline, not a decision about G3's deployment topology.
-- **Deployment constraints** remain those in [AGENTS.md](../AGENTS.md#hard-rules), including
+- **Deployment constraints** remain those in [AGENTS.md](../../AGENTS.md#hard-rules), including
   *depend on the protocol, not the vendor*. Public reachability does not itself decide the
   applicability of G2's fully-offline steady-state requirement.
 - **Reachable from the public internet.** This lifts G1's and G2's trusted-local limit. *(Ruled

@@ -144,7 +144,7 @@ npx tsx scripts/live-smoke.ts --member-a FILE_A --member-b FILE_B --docker-host 
 container on game-service's network, started from game-service's own image. The check prints a JSON
 report with no token in it and exits non-zero on any failure. Each run leaves one game under member A.
 The two members are the owner's and count for nothing else: whether they change when R1's recorder is
-due is not settled (`design/90-decisions.md`, 2026-12-01).
+due is not settled (`design/g3/90-decisions.md`, 2026-12-01).
 
 State is in R2 at `apps/subzerodev-platform-game-api.tfstate`.
 

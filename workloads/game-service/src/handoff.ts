@@ -1,5 +1,5 @@
 /**
- * The handoff verifier (`design/10-design.md`, "The handoff assertion"; `design/20-contract.md`,
+ * The handoff verifier (`design/g3/10-design.md`, "The handoff assertion"; `design/g3/20-contract.md`,
  * "game-service (TypeScript)"). Every non-probe request presents a compact JWS the edge signed; this
  * module decides whether it verifies and, when it does, which owner it names.
  *

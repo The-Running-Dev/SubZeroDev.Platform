@@ -1,6 +1,6 @@
 /**
  * Store — the pool, the SQL, the compare-and-swap, expiry evaluation, the tenant constant, and
- * blob-to-column mapping (`design/10-design.md`, "Module boundaries — the Node workload").
+ * blob-to-column mapping (`design/g2/10-design.md`, "Module boundaries — the Node workload").
  *
  * Store imports the engine's *type* declarations and never its runtime (invariant 58, S3.14): every
  * import from `@the-running-dev/game-engine` below is `import type`. The conflict brand's spelling
@@ -438,7 +438,7 @@ export function sweepStatements(
   };
 }
 
-/** The account surface's listing (`design/20-contract.md`, "Account surface"): every live save the
+/** The account surface's listing (`design/g3/20-contract.md`, "Account surface"): every live save the
  *  owner holds, across every profile. It selects the six projected columns and no others, so a blob
  *  is never read, let alone returned. Newest first, ties broken by id in byte order, so the answer
  *  does not depend on the database image's locale. */

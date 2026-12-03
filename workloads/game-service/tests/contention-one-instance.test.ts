@@ -185,7 +185,7 @@ describe("S6.3 — perturbation: with the version predicate removed, both concur
       // The guarded update's own text, with only its version predicates stripped — everything else
       // about the statement, including the tenant and expiry predicates, is untouched. This is the
       // one substitution the design names as the gate's own red-run: "the update's `where` clause
-      // not asserting the version" (`design/10-design.md`, *Control flow* 3). Both version
+      // not asserting the version" (`design/g2/10-design.md`, *Control flow* 3). Both version
       // predicates go — the store's own `version` and the engine's `revision` — since either
       // alone would still reject the second of two writers carrying the same observed version.
       const unguardedPool: Queryable = {

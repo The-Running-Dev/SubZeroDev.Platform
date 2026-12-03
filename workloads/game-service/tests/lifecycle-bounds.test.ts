@@ -1,7 +1,7 @@
 /**
  * S12.9/S12.10 — `DEFAULT_LIFECYCLE_BOUNDS` is asserted to hold the production values, by name,
  * naming each one, and the retention horizon is asserted to no longer equal the save TTL
- * (`design/90-decisions.md`, "The retention horizon default no longer equals the save TTL": it was
+ * (`design/g2/90-decisions.md`, "The retention horizon default no longer equals the save TTL": it was
  * 365 days, the same as `saveTtlSeconds`, where the contract's production default is 30).
  */
 import { describe, expect, it } from "vitest";
@@ -34,7 +34,7 @@ describe("S12.9 — the three default lifecycle bounds are the production values
  * The other two members of `LifecycleBounds`. They bound the sweep's own work rather than a row's
  * life, and they arrived with S13.4/S13.5 pinned by nothing at all — so an edit to either passed
  * every gate, which is how they came to be the two values no document named
- * (`design/90-decisions.md`, "The sweep's two bounds are the sweep's, not a row's").
+ * (`design/g2/90-decisions.md`, "The sweep's two bounds are the sweep's, not a row's").
  */
 describe("the two sweep bounds are the production values, and are pinned by name", () => {
   it("names sweepIntervalSeconds as one hour", () => {
