@@ -987,11 +987,13 @@ export type CommitFailure =
   | { readonly kind: "refused"; readonly error: StoreError }
   | { readonly kind: "outcome_unknown" };
 
-/** S1's members. Later slices add `liveCount`, `setOverride`, `suspended`, `setSuspended`,
+/** S1's and S4's members. Later slices add `setOverride`, `suspended`, `setSuspended`,
  *  `addReport`, `listReports`, `findStart`, `importRecord` and `writeImportRecord`. */
 export interface CatalogueStore {
   loadAll(): Promise<Outcome<CatalogueRows, StoreError>>;
   commit(change: CatalogueChange): Promise<Outcome<CommittedChange, CommitFailure>>;
+  /** The publisher's packs that are not taken down (invariant 149): what its live-pack limit counts. */
+  liveCount(publisher: OwnerKey): Promise<Outcome<number, StoreError>>;
   /** The defaults with the account's override applied, member by member. */
   limits(account: OwnerKey): Promise<Outcome<Limits, StoreError>>;
 }

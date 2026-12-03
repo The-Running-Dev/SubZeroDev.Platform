@@ -158,6 +158,13 @@ export function createInMemoryCatalogueStore(defaults: Limits): InMemoryCatalogu
       return ok({ changeSeq, committedAt });
     },
 
+    async liveCount(publisher: OwnerKey): Promise<Outcome<number, StoreError>> {
+      const key = ownerKey(publisher);
+      let live = 0;
+      for (const row of packs.values()) if (row.takenDownSeq === null && ownerKey(row.owner) === key) live += 1;
+      return ok(live);
+    },
+
     async limits(account: OwnerKey): Promise<Outcome<Limits, StoreError>> {
       return ok(limitsNow(account));
     },

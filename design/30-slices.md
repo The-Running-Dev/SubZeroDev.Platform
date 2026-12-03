@@ -184,8 +184,7 @@ Acceptance:
 Out of scope: any cross-instance coordination.
 
 ## S4 — Pack versions, pack ownership and the live-pack limit
-**Status:** in progress
-Status: todo
+**Status:** shipped
 
 Delivers: a version once published means one thing forever, a pack id stays with the account that
 first published it, the latest override wins by publish order, and an account cannot hold more live
@@ -219,7 +218,7 @@ Acceptance:
 Out of scope: take-down (S8). Imports counting against the owner (S11).
 
 ## S5 — A retried start counts once
-**Status:** queued
+**Status:** in progress
 Status: todo
 
 Delivers: an HTTP client that retries a fresh start with the same `Idempotency-Key` gets the
