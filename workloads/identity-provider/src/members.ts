@@ -4,23 +4,22 @@
  * admin API; neither is reachable from the sign-in flow, which still refuses a username with no
  * credential.
  *
- * `invite` creates the account with the address the link goes to, and has Keycloak email that
+ * An invitation creates the account with the address the link goes to, and has Keycloak email that
  * address an action link. The link registers a passkey and then recovery codes; the account holds no
  * credential until the member follows it. The create and the email are separate admin requests and
- * cannot be undone together, so `invite` never deletes what it made: when the email fails or its
- * answer is lost, the account and its id stay, and the answer says how far the invitation got (see
- * `Invitation`). An accepted email is only accepted for sending; nothing here learns whether it
- * reached the inbox. The owner reset (`reset.ts`) is the way back when the recovery codes are gone
- * too: a journalled operation that removes every credential, ends every session and offline token,
- * and sends the same link to the same account, so the member keeps their subject (the `sub` the edge
- * and game-service know).
+ * cannot be undone together, so the invitation is a journalled operation (`invite` in `reset.ts`,
+ * S16): its record is written before the create, the account's id once Keycloak names it, and it never
+ * deletes what it made. This file holds the requests both operations share. An accepted email is only
+ * accepted for sending; nothing here learns whether it reached the inbox. The owner reset (`reset.ts`)
+ * is the way back when the recovery codes are gone too: a journalled operation that removes every
+ * credential, ends every session and offline token, and sends the same link to the same account, so
+ * the member keeps their subject (the `sub` the edge and game-service know).
  *
  * The address is admin-only (see the realm's user profile): no member can see or change it and no
  * token carries it. The link lasts Keycloak's default for admin-sent action links; that lifetime is
  * not decided.
  */
 import { AdminError, KeycloakAdmin, UncertainRequestError } from "./admin.ts";
-import type { RealmDefinition } from "./realm.ts";
 
 /** What the link asks for, in the order the member meets it. */
 export const ENROLMENT_ACTIONS = ["webauthn-register-passwordless", "CONFIGURE_RECOVERY_AUTHN_CODES"] as const;
@@ -29,7 +28,7 @@ const enc = encodeURIComponent;
 const USERNAME = /^[a-z0-9][a-z0-9._-]{1,62}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-interface User { id: string; username: string; email?: string }
+interface User { id: string; username: string; email?: string; enabled?: boolean }
 
 /** The member with exactly this username, or undefined. */
 export async function findMember(kc: KeycloakAdmin, realm: string, username: string): Promise<User | undefined> {
@@ -58,24 +57,6 @@ export function mailOutcome(e: unknown, path: string): { submission: "rejected" 
   return { submission, cause: message(e) };
 }
 
-/**
- * How far an invitation got.
- *
- * - `phase: "mail"`: the account exists with this `id`, and the enrolment email was
- *   - `acknowledged`: Keycloak accepted it for sending (not proof it was delivered);
- *   - `rejected`: refused before it was sent (Keycloak answered 4xx), so no link is out;
- *   - `unknown`: Keycloak failed or the answer was lost after the request went out, so a link may
- *     be out and name this account;
- *   - `not-attempted`: the request was never sent (the admin token could not be had).
- * - `phase: "create"`: the create request went out and its answer was lost, was not 2xx-or-4xx, or
- *   did not name the new account. An account may exist under the username; it has no id here, and
- *   nothing was mailed to it, deleted or taken over.
- */
-export type Invitation =
-  | { phase: "mail"; id: string; submission: "acknowledged" }
-  | { phase: "mail"; id: string; submission: "rejected" | "unknown" | "not-attempted"; cause: string }
-  | { phase: "create"; submission: "not-attempted"; cause: string };
-
 /** The id a create's Location names, when it names a user of this realm; otherwise undefined. */
 function createdUser(kc: KeycloakAdmin, realm: string, location: string | null): string | undefined {
   if (!location) return undefined;
@@ -93,30 +74,23 @@ function createdUser(kc: KeycloakAdmin, realm: string, location: string | null):
 }
 
 /**
- * Creates the member and emails the enrolment link. Throws when nothing was created: a bad username
- * or address, an existing username, a create Keycloak refused (4xx), or no admin token. Otherwise
- * answers how far it got, and never deletes the account it made.
+ * The username and address an invitation may use, the address as Keycloak keeps it (lower case), or a
+ * thrown reason. Checked before anything is written or sent.
  */
-export async function invite(kc: KeycloakAdmin, def: RealmDefinition, username: string, email: string): Promise<Invitation> {
-  const realm = def.realm.realm;
+export function invitee(username: string, email: string): { username: string; email: string } {
   if (!USERNAME.test(username)) throw new Error(`username ${JSON.stringify(username)} must be 2-63 lowercase letters, digits, '.', '_' or '-'`);
   if (!EMAIL.test(email)) throw new Error(`${JSON.stringify(email)} is not an email address`);
-  if (await findMember(kc, realm, username)) throw new Error(`${username} already exists in realm ${realm}; \`reset\` sends a new link to an existing account`);
-  const usersPath = `/realms/${enc(realm)}/users`;
-  let location: string | null;
-  try {
-    location = (await kc.call("POST", usersPath, { username, email, enabled: true })).location;
-  } catch (e) {
-    const sent = e instanceof UncertainRequestError || (e instanceof AdminError && e.path === usersPath && e.status >= 500);
-    if (!sent) throw e;
-    return { phase: "create", submission: "not-attempted", cause: message(e) };
-  }
-  const id = createdUser(kc, realm, location);
-  if (!id) return { phase: "create", submission: "not-attempted", cause: `Keycloak created ${username} without a Location naming a user of ${realm} (${JSON.stringify(location)})` };
-  try {
-    await sendLink(kc, realm, id);
-    return { phase: "mail", id, submission: "acknowledged" };
-  } catch (e) {
-    return { phase: "mail", id, ...mailOutcome(e, linkPath(realm, id)) };
-  }
+  return { username, email: email.toLowerCase() };
+}
+
+export const usersPath = (realm: string): string => `/realms/${enc(realm)}/users`;
+
+/**
+ * Sends the create request for an enabled account with no credential. Answers the new account's id,
+ * or undefined when Keycloak answered success without a Location naming a user of this realm. Throws
+ * what the request threw: an `AdminError` for an answer that was not 2xx, an `UncertainRequestError`
+ * when the answer was lost.
+ */
+export async function createMember(kc: KeycloakAdmin, realm: string, username: string, email: string): Promise<string | undefined> {
+  return createdUser(kc, realm, (await kc.call("POST", usersPath(realm), { username, email, enabled: true })).location);
 }

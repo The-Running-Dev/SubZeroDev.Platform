@@ -58,30 +58,40 @@ Enrolment is by invitation only (decided 2026-11-27). The owner creates the acco
 emails it a link:
 
 ```powershell
-npm run cli -- invite USERNAME --email ADDRESS
+npm run cli -- invite USERNAME --email ADDRESS --state DIR
 ```
 
 The address is admin-only: no member can see or change it, and no token carries it. The link opens
 on "Perform the following action(s)", registers a passkey, then shows the recovery codes, and ends on
 "Your account has been updated." The account holds no credential until the member follows the link,
 and the link works once. It lasts Keycloak's default for links an administrator sends (12 hours); that
-lifetime is not decided. `invite` refuses a username that exists.
+lifetime is not decided. `invite` refuses a username that exists, and a username with an unfinished
+invitation or reset, naming that operation. It keeps the address in lower case, as Keycloak does.
 
 Creating the account and sending the email are two admin requests, and neither can be taken back
 once Keycloak has carried it out. So `invite` never deletes the account it made (decided
-2026-11-29). It reports how far it got:
+2026-11-29), and it is a journalled operation like `reset` (decided 2026-12-03, S16; see below). Its
+record is written before the create, with salted fingerprints of the username and address and no
+account yet; the account's id is written once Keycloak names it. It reports how far it got:
 
 - **Accepted** (exit 0): Keycloak took the email for sending. That is not proof it reached the
   inbox.
 - **Refused or not sent** (exit 1): Keycloak answered 4xx to the email, or the request never went
-  out. No link is out and the account holds no credential. Once the cause is fixed,
-  `reset USERNAME --state DIR` sends the link to the same account.
+  out. No link is out and the account holds no credential. Once the cause is fixed, `resend ID`
+  sends the link to the same account.
 - **Unknown** (exit 1): Keycloak answered 5xx, or the answer was lost after the request went out. A
-  link may be on its way and names this account. Find out before acting: `reset` would remove
-  anything the member has registered through it.
+  link may be on its way and names this account. Find out before acting: `resend` asks for a second
+  link alongside it.
 - **Creation unknown** (exit 1): the create's answer was lost, was 5xx, or had no Location naming a
-  user of the realm. An account may exist under the username. Nothing was mailed to it, deleted or
-  taken over. Look the username up before inviting again.
+  user of the realm. The operation stays at `create`. An account may exist under the username;
+  nothing was mailed to it, deleted or taken over. `resume ID --username USERNAME --email ADDRESS`
+  continues it: the two are checked against the record's fingerprints, since the record holds
+  neither. When no account has the username, the create is sent again. When one has it with the
+  same address, `resume` names its id and adopts nothing; the owner checks it and runs
+  `resume ID --account UUID`, which is checked against the fingerprints too. An account with the
+  username and another address stops the operation, and nothing is done to that account.
+- **Create refused** (exit 1): Keycloak answered 4xx to the create. Nothing was made and the
+  operation is stopped.
 
 When a member has lost their passkeys and their recovery codes, the owner resets them:
 
@@ -121,7 +131,8 @@ npm run cli -- resend ID --state DIR
 - `status` shows the record and what the account looks like now, and changes neither. With no id it
   lists the journal.
 - `resume` continues an unfinished operation from its record. It never sends a second email: when
-  the record shows an attempt whose outcome was lost, it reports it as unknown.
+  the record shows an attempt whose outcome was lost, it reports it as unknown. `--username` and
+  `--email`, or `--account`, are taken only for an invitation still at `create`.
 - `resend` is for an operation waiting on enrolment. It removes nothing; it looks at the account and,
   while nothing has been enrolled, asks for one more email. A second link is valid alongside the first.
 
@@ -130,9 +141,12 @@ account is gone, its address has changed, it was disabled after the reset enable
 never undone), or only one of a passkey and recovery codes was registered. It completes when both are
 registered again. An operation acts only on the Keycloak instance, realm and account its record names;
 `--realm` on `resume` or `resend` is refused when the record names another. A new `reset` refuses
-while an earlier one on the account is unfinished, and refuses an account that is already disabled. A
-lock file per account keeps two commands sharing one state directory from running at once; it does not
-serialize another state directory, another machine, or the Admin Console.
+while an earlier reset or invitation on the account is unfinished, and refuses an account that is
+already disabled. A lock file per account keeps two commands sharing one state directory from running
+at once; an invitation also holds one for its username until it starts, and one for itself, so it and
+a reset of the account it made never run at once. The locks do not serialize another state
+directory, another machine, or the Admin Console. A record written before invitations were
+journalled has no kind and is read as a reset.
 
 These commands exit 0 when nothing waits on the owner (the email was accepted, or the member enrolled)
 and 1 when something does.
@@ -393,7 +407,7 @@ no game audience. Keycloak generates its secret; the secret is never in the defi
 through the admin API by whoever deploys the Dashboard, which signs in here since S37.
 
 ```powershell
-npm run cli -- invite USERNAME --email ADDRESS --realm operators
+npm run cli -- invite USERNAME --email ADDRESS --realm operators --state DIR
 ```
 
 `reset USERNAME --realm operators --state DIR` starts an operator again, as for a member.
@@ -432,10 +446,28 @@ realms it proves:
 - when the email is refused, or its answer is lost after Keycloak accepted it, the account and its
   id stay, `invite` answers `rejected` or `unknown`, and nothing is deleted;
 - an accepted email is answered `acknowledged`, and a 5xx from the email is `unknown`;
-- when the create's answer is lost, is 5xx, has no Location, or names another realm, `invite`
-  answers creation unknown with no id, and mails, deletes and takes over nothing;
-- a create Keycloak refuses throws and leaves nothing behind;
+- when the create's answer is lost, is 5xx, has no Location, or names another realm, the operation
+  stays at `create` with no account, and mails, deletes and takes over nothing;
+- a create Keycloak refuses stops the operation and leaves nothing behind;
 - a username whose invitation is still waiting on its email is refused by a second `invite`.
+
+`tests/invite-coordinator.test.ts` runs the journalled `invite` against the same stand-in. In both
+realms it proves:
+
+- the record is written before the create and holds no username, address, token or link; a failing
+  first write sends nothing;
+- a crash after every journal write, and a failed journal write after every step, are finished by
+  `resume` in a fresh process with one account, one create and the same id;
+- a lost, hung or 5xx create answer leaves the operation at `create`; `resume` with the username and
+  address names the account and adopts nothing, creates again only when no account has the username,
+  and stops on one with another address; `--account` is refused for a missing account, another
+  user's, or one with another address, and accepted for the invitation's own;
+- `--username`, `--email` and `--account` are refused for a reset and for an invitation past `create`;
+- an `invite` or a `reset` is refused while an invitation or reset of that username is pending, naming
+  it; `resend` sends one more email to the same id, and `status` lists invitations beside resets;
+- a record without a kind is read as a reset;
+- the commands, each in a new process: an interrupted `invite` prints its id and the `resume` it
+  needs, and `resume` finishes it from the journal.
 
 `tests/admin.test.ts` runs the admin client against a scripted stand-in. It proves:
 
@@ -605,8 +637,8 @@ Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` se
   allowed is still open.
 - **The reset's open policies** (`design/90-decisions.md`, 2026-11-30): whether `resend` should be
   allowed while an earlier link may still be valid, more than one writer per account, an invitation
-  link that stays valid after a reset re-enables the account, and journalling `invite` are not
-  decided.
+  link that stays valid after a reset re-enables the account are not decided. Journalling `invite`
+  was decided on 2026-12-03 (S16).
 - **Event retention.** The 30-day expiries are test values. How long events and backups are kept is
   not decided.
 - **Restoring the realm.** `restore` puts a dump back for the owner only; it replays nothing, and

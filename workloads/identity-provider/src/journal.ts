@@ -1,19 +1,23 @@
 /**
- * The durable record of an owner operation on one account (decided 2026-11-30). An owner reset is
- * several admin requests that each commit on their own, so the coordinator in `reset.ts` writes what
- * it is about to do here before it does it, and a later command — in another process, after a crash —
- * continues from the record instead of from memory.
+ * The durable record of an owner operation on one account (decided 2026-11-30): an owner reset, or an
+ * invitation (S16). Each is several admin requests that each commit on their own, so the coordinator
+ * in `reset.ts` writes what it is about to do here before it does it, and a later command — in another
+ * process, after a crash — continues from the record instead of from memory.
  *
  * The journal lives in a state directory the owner names (`--state DIR` or `IDP_STATE_DIR`), outside
  * the repository, one JSON file per operation. A record is replaced atomically (written beside, flushed,
  * renamed over, directory flushed where the platform allows), files are 0600 and directories 0700
  * (Windows ignores the modes). A record holds the account's UUID, salted fingerprints of its username
  * and address, the phase, and what was observed and removed; never a token, passkey, code, password or
- * action link.
+ * action link. An invitation's record is written before its create request, so until Keycloak names
+ * the new account its UUID is empty. A record written before invitations were journalled has no
+ * `kind` and is read as a reset.
  *
- * One command at a time per account: a lock file per instance + realm + account, taken with an
- * exclusive create. A lock left by a process on this host that is no longer running is broken; any
- * other held lock refuses the command. This serializes commands that share one state directory, on one
+ * One command at a time per account: a lock file per instance + realm + key, taken with an exclusive
+ * create. A reset's key is the account's UUID. A new invitation holds its username's key while it
+ * checks for pending operations and runs, and every command on an invitation holds the operation's
+ * own key as well, since the account may not be known yet. A lock left by a process on this host that
+ * is no longer running is broken; any other held lock refuses the command. This serializes commands that share one state directory, on one
  * machine. It does not serialize a second state directory, another laptop, or the Admin Console.
  */
 import { createHash, randomBytes } from "node:crypto";
@@ -23,12 +27,17 @@ import { join, resolve } from "node:path";
 
 import { insideRepository } from "./backup.ts";
 
-/** Where a reset stands. The order is the order it moves through. */
-export const PHASES = ["disable", "revoke", "enable", "mail", "completed", "stopped"] as const;
+/**
+ * Where an operation stands. The order is the order it moves through: a reset starts at `disable`,
+ * an invitation at `create` and goes straight to `mail` once the account exists.
+ */
+export const PHASES = ["create", "disable", "revoke", "enable", "mail", "completed", "stopped"] as const;
 export type Phase = (typeof PHASES)[number];
 
 /** Phases an operation is still working through; one of these blocks a new operation on the account. */
-export const PENDING: readonly Phase[] = ["disable", "revoke", "enable", "mail"];
+export const PENDING: readonly Phase[] = ["create", "disable", "revoke", "enable", "mail"];
+
+export type OperationKind = "reset" | "invite";
 
 /**
  * One enrolment email the operation asked Keycloak to send. `sending` is written before the request
@@ -40,25 +49,28 @@ export interface MailAttempt {
   cause?: string;
 }
 
-export interface ResetRecord {
+export interface OperationRecord {
   version: 1;
   id: string;
-  kind: "reset";
-  /** Keycloak's base URL, the realm and the account's UUID: the operation acts on nothing else. */
+  kind: OperationKind;
+  /**
+   * Keycloak's base URL, the realm and the account's UUID: the operation acts on nothing else. An
+   * invitation's `user` is empty until Keycloak has named the account it created.
+   */
   instance: string;
   realm: string;
   user: string;
   /** Salted with the operation id, so the file does not hold the username or address. */
   usernameFingerprint: string;
   emailFingerprint: string;
-  /** Whether the account was enabled before this operation disabled it. */
+  /** Whether the account was enabled before this operation disabled it (an invitation: true). */
   originallyEnabled: boolean;
   phase: Phase;
   started: string;
   updated: string;
   /** When the revocation postconditions were read back. */
   secured?: string;
-  /** Every credential (id and type) and client grant this operation found on the account. */
+  /** Every credential (id and type) and client grant this operation found on the account (an invitation: none). */
   found: { credentials: { id: string; type: string }[]; consents: string[] };
   mail: MailAttempt[];
   /** Why the operation stopped (phase `stopped`), and what the owner has to look at. */
@@ -67,11 +79,20 @@ export interface ResetRecord {
   notes: string[];
 }
 
+/** The name records had before invitations were journalled; a record of either kind. */
+export type ResetRecord = OperationRecord;
+
 /** The journal could not be read or trusted; nothing was done to any account. */
 export class JournalError extends Error {}
 
 /** Another command holds the account's lock. */
 export class LockedError extends Error {}
+
+/** Lock keys that cannot collide with an account UUID. */
+export const lockKey = {
+  username: (username: string): string => `username\0${username}`,
+  operation: (id: string): string => `operation\0${id}`,
+};
 
 export const fingerprint = (operation: string, value: string): string => createHash("sha256").update(`${operation}\0${value}`).digest("hex");
 
@@ -79,14 +100,18 @@ const now = (): string => new Date().toISOString();
 
 const ID = /^r-[0-9a-f]{24}$/;
 
-function isRecord(v: unknown): v is ResetRecord {
+function isRecord(v: unknown): v is OperationRecord {
   if (!v || typeof v !== "object") return false;
   const r = v as Record<string, unknown>;
-  const strings = ["id", "instance", "realm", "user", "usernameFingerprint", "emailFingerprint", "started", "updated"];
+  const strings = ["id", "instance", "realm", "usernameFingerprint", "emailFingerprint", "started", "updated"];
+  // Only an invitation whose account Keycloak never named (still at create, or stopped there) may have
+  // no account; a reset always has one.
+  const user = typeof r["user"] === "string" && ((r["user"] as string).length > 0 || (r["kind"] === "invite" && (r["phase"] === "create" || r["phase"] === "stopped")));
   return (
     r["version"] === 1 &&
-    r["kind"] === "reset" &&
+    (r["kind"] === "reset" || r["kind"] === "invite") &&
     strings.every((k) => typeof r[k] === "string" && (r[k] as string).length > 0) &&
+    user &&
     typeof r["originallyEnabled"] === "boolean" &&
     PHASES.includes(r["phase"] as Phase) &&
     typeof r["found"] === "object" &&
@@ -185,7 +210,9 @@ export class Journal {
     } catch (e) {
       throw new JournalError(`the record of operation ${id} (${path}) cannot be read: ${e instanceof Error ? e.message : String(e)}; nothing was done, and the file is left as it is`);
     }
-    if (!isRecord(parsed) || parsed.id !== id) throw new JournalError(`the record of operation ${id} (${path}) is not a reset record this version understands; nothing was done, and the file is left as it is`);
+    // A record written before invitations were journalled has no kind; it is a reset.
+    if (parsed && typeof parsed === "object" && !("kind" in parsed)) parsed = { ...parsed, kind: "reset" };
+    if (!isRecord(parsed) || parsed.id !== id) throw new JournalError(`the record of operation ${id} (${path}) is not an operation record this version understands; nothing was done, and the file is left as it is`);
     return parsed;
   }
 
@@ -209,10 +236,26 @@ export class Journal {
    * looked at it.
    */
   pending(instance: string, realm: string, user: string): ResetRecord[] {
-    return this.list().filter((r) => r.instance === instance && r.realm === realm && r.user === user && PENDING.includes(r.phase));
+    return this.pendingFor(instance, realm, { user });
   }
 
-  /** Runs `work` holding the account's lock. */
+  /**
+   * Every record still pending on the account with this UUID or this username (matched through the
+   * record's fingerprint, so an invitation whose account is not yet known is found by its username).
+   * Throws, as `pending` does, when any record cannot be read.
+   */
+  pendingFor(instance: string, realm: string, account: { user?: string; username?: string }): OperationRecord[] {
+    return this.list().filter(
+      (r) =>
+        r.instance === instance &&
+        r.realm === realm &&
+        PENDING.includes(r.phase) &&
+        ((account.user !== undefined && r.user !== "" && r.user === account.user) ||
+          (account.username !== undefined && fingerprint(r.id, account.username) === r.usernameFingerprint)),
+    );
+  }
+
+  /** Runs `work` holding the lock on this key (an account's UUID, or a key `lockKey` makes). */
   async withLock<T>(instance: string, realm: string, user: string, work: () => Promise<T>): Promise<T> {
     const key = createHash("sha256").update(`${instance}\0${realm}\0${user}`).digest("hex");
     const path = join(this.locks, `${key}.lock`);

@@ -1367,3 +1367,33 @@ Rejected: **slicing it now**, which builds and maintains a second issuer for no 
 it only in the notes**, which loses the start condition once the notes are removed.
 Not settled here: which consumer, if any, will be first.
 Reversibility: cheap. Nothing is built, and this entry is the whole of it.
+
+### 2026-12-03 — `invite` is journalled, and an account it may have made is adopted only on the owner's word
+
+Context: S16. `invite` creates an account and asks Keycloak to email it, two admin requests that each
+commit on their own. Before this, an interrupted invitation left the owner to work out from the Admin
+Console whether the account existed and whether a link went out. A create whose answer is lost may
+still have made the account, and Keycloak's admin API has no idempotency key to ask it.
+Chosen: `invite` is an operation in the reset's journal, of kind `invite`, written before the create
+with salted fingerprints of the username and address, no account, and phase `create`; the account's
+id is written once Keycloak names it in the create's Location, and the operation moves to `mail`.
+From there it is the reset's `mail` phase: `resume` never sends a second email, `resend` asks for one
+more, and the operation completes once both credentials are registered. Addresses are kept in lower
+case, as Keycloak keeps them. **At `create`**, `resume` needs `--username` and `--email` again, since
+the record holds neither; both are checked against the fingerprints. It looks the username up: none
+found sends the create again; one found with the same address is reported by id and not adopted, and
+the owner continues with `resume ID --account UUID`, checked against both fingerprints; one found
+with another address stops the operation and nothing is done to it. A create Keycloak refuses (4xx)
+stops the operation; a 5xx, a lost or hung answer, or a success without a Location naming a user of
+the realm leaves it at `create`. **Locks**: a new invitation holds its username's lock until it
+starts, then its own operation's; later commands on it hold the operation's lock and, once the
+account is known, the account's, which is the lock a reset takes. A pending invitation or reset of
+the username refuses a new one of either, naming it. A record with no kind, written before this, is
+read as a reset.
+Rejected: **adopting the account found under the username** on a lost create, which would mail a link
+to an account the owner never confirmed was the invitation's. **Deleting it**, which would take away a
+subject a consumer may already hold. **Keeping the username or address in the record** to resume
+without asking, which would put both in the clear in the owner's state directory.
+Not settled here: more than one writer per account, whether `resend` may run while an earlier link
+may still be valid, and the link lifetime (S19).
+Reversibility: cheap. Records carry their kind; a later version can read these.

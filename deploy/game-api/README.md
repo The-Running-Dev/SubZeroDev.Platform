@@ -127,7 +127,7 @@ Once, in an admin session ([`deploy/identity-provider`](../identity-provider/REA
 invite two members to addresses the owner reads. In `workloads/identity-provider`:
 
 ```powershell
-npm run cli -- invite USERNAME --email ADDRESS
+npm run cli -- invite USERNAME --email ADDRESS --state DIR
 ```
 
 ```powershell
