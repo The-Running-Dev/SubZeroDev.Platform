@@ -698,7 +698,7 @@ prove. Settling an `unknown` from Resend's own record of sent mail, and a mail q
 front of Resend (both in the decision).
 
 ## S18 — What a link does after another link, after use, and after a reset is pinned
-**Status:** queued
+**Status:** in progress
 
 Delivers: the owner knows from a test, not from memory, what an enrolment link does in three cases:
 after another link was sent, after it was used, and after the account was reset. A Keycloak upgrade
