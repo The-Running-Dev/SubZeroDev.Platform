@@ -49,12 +49,16 @@ export interface InMemoryLedger {
    * and throws, and nothing is written. A throw from `insert` appends nothing.
    */
   start(guard: StartGuard, sessionId: string, limit: number, insert: () => void): void;
+  /** The entry a fresh start under `idempotencyKey` appended for `owner`, if any (invariant 152). */
+  find(owner: OwnerKey, idempotencyKey: string): LedgerEntry | undefined;
   count(owner: OwnerKey): number;
   entries(owner: OwnerKey): readonly LedgerEntry[];
 }
 
 export function createInMemoryLedger(clock: () => Date = () => new Date()): InMemoryLedger {
   const byOwner = new Map<string, LedgerEntry[]>();
+  const byKey = new Map<string, LedgerEntry>();
+  const keyOf = (owner: OwnerKey, idempotencyKey: string): string => JSON.stringify([owner.issuer, owner.subject, idempotencyKey]);
   const listFor = (owner: OwnerKey): LedgerEntry[] => {
     const key = ownerKey(owner);
     let list = byOwner.get(key);
@@ -69,14 +73,23 @@ export function createInMemoryLedger(clock: () => Date = () => new Date()): InMe
       const now = clock();
       const { month, resetsAt } = utcMonth(now);
       const list = listFor(guard.owner);
+      // A key already taken replays its start, as the durable store's re-read under the lock does.
+      const held = guard.idempotencyKey === undefined ? undefined : byKey.get(keyOf(guard.owner, guard.idempotencyKey));
+      if (held !== undefined) {
+        guard.refusal = { kind: "duplicate", sessionId: held.sessionId, campaignId: held.campaignId };
+        throw new Error("in-memory session start refused", { cause: { code: "StatementFailed", statement: "idempotency_key_taken" } });
+      }
       const used = list.filter((entry) => entry.month === month).length;
       if (used >= limit) {
         guard.refusal = { kind: "limit_reached", limit, resetsAt };
         throw new Error("in-memory session start refused", { cause: { code: "StatementFailed", statement: "session_limit_reached" } });
       }
       insert();
-      list.push({ sessionId, campaignId: guard.campaignId, month, startedAt: now });
+      const entry: LedgerEntry = { sessionId, campaignId: guard.campaignId, month, startedAt: now };
+      list.push(entry);
+      if (guard.idempotencyKey !== undefined) byKey.set(keyOf(guard.owner, guard.idempotencyKey), entry);
     },
+    find: (owner, idempotencyKey) => byKey.get(keyOf(owner, idempotencyKey)),
     count: (owner) => byOwner.get(ownerKey(owner))?.length ?? 0,
     entries: (owner) => [...(byOwner.get(ownerKey(owner)) ?? [])],
   };
@@ -105,8 +118,10 @@ export function createInMemoryCatalogueStore(defaults: Limits): InMemoryCatalogu
     };
   };
 
+  const ledger = createInMemoryLedger();
+
   return {
-    ledger: createInMemoryLedger(),
+    ledger,
     limitsNow,
     setOverrideNow(owner, override) {
       overrides.set(ownerKey(owner), override);
@@ -167,6 +182,10 @@ export function createInMemoryCatalogueStore(defaults: Limits): InMemoryCatalogu
 
     async limits(account: OwnerKey): Promise<Outcome<Limits, StoreError>> {
       return ok(limitsNow(account));
+    },
+
+    async findStart(owner: OwnerKey, idempotencyKey: string): Promise<Outcome<LedgerEntry | undefined, StoreError>> {
+      return ok(ledger.find(owner, idempotencyKey));
     },
   };
 }

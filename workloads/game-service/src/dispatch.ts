@@ -106,10 +106,10 @@ export function createDispatcher(
   contract: ContractPackage,
   store: SessionStore,
   lifecycle: LifecycleProbe,
-  start?: (config: JsonValue) => Promise<StartOutcome>,
+  start?: (config: JsonValue, idempotencyKey?: string) => Promise<StartOutcome>,
 ): Dispatcher {
   return {
-    async invoke(operation: OperationId, args: ValidatedArguments): Promise<DispatchOutcome> {
+    async invoke(operation: OperationId, args: ValidatedArguments, idempotencyKey?: string): Promise<DispatchOutcome> {
       const row = findRow(contract, operation);
       if (!row) {
         // Unreachable through either surface — both resolve the row before dispatching — and a
@@ -134,7 +134,7 @@ export function createDispatcher(
         // never an engine code. Every other row reaches the store unchanged.
         let returned: unknown;
         if (start !== undefined && row.storeMethod === "createSession") {
-          const started = await start(positional[0] as JsonValue);
+          const started = await start(positional[0] as JsonValue, idempotencyKey);
           if (started.kind === "refused") return { kind: "refused", refusal: started.refusal };
           returned = started.value;
         } else {
