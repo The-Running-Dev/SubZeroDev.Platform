@@ -712,31 +712,56 @@ function errorsOf(errors: readonly ValidationError[] | undefined): readonly Vali
 
 // ------------------------------------------------------------------------------------ the start gate
 
+/** 1 to 200 printable ASCII characters (`20-contract.md`, "Game surface"). */
+const IDEMPOTENCY_KEY = /^[ -~]{1,200}$/;
+
 /**
  * The start gate (invariants 150–154). The guard rides into the adapter's first write, where the
  * quota check and the ledger row commit with the session row; a refusal is read back off the guard,
  * never off the thrown message. Anything else thrown is the engine's to classify.
+ *
+ * A key already in the owner's ledger (invariant 152) answers that session's id and current scene
+ * through `resumeSession`, which reads and writes nothing; under another campaign it is refused.
+ * The gate looks the key up before the engine is called, and the adapter re-reads it under the
+ * owner's lock, so a retry racing its original replays rather than counting twice.
  */
 export function startGate(activation: Activation, storage: OwnerScopedStorage, store: CatalogueStore): CreateSessionGate {
-  void store;
   return {
     async createSession(
       owner: OwnerKey,
       config: JsonValue,
       open: (persistence: SessionPersistence) => SessionStore,
+      idempotencyKey?: string,
     ): Promise<StartOutcome> {
+      if (idempotencyKey !== undefined && !IDEMPOTENCY_KEY.test(idempotencyKey)) {
+        return { kind: "refused", refusal: { code: "idempotency_key_malformed", status: 400 } };
+      }
       const requested = typeof config === "object" && config !== null && !Array.isArray(config) ? (config as { readonly campaignId?: unknown }).campaignId : undefined;
       const campaignId = typeof requested === "string" ? requested : "";
       // A paused campaign is refused before the engine is called (invariant 143).
       if (activation.snapshot().status(campaignId)?.state === "paused") {
         return { kind: "refused", refusal: { code: "content_paused", status: 503 } };
       }
-      const guard: StartGuard = { owner, campaignId, idempotencyKey: undefined, refusal: undefined };
+      const replay = async (sessionId: string, heldCampaign: string): Promise<StartOutcome> => {
+        if (heldCampaign !== campaignId) {
+          return { kind: "refused", refusal: { code: "idempotency_key_reused", status: 409 } };
+        }
+        const scene: unknown = await open(storage.persistence(owner)).resumeSession(sessionId);
+        return { kind: "started", value: { sessionId, scene } };
+      };
+      if (idempotencyKey !== undefined) {
+        const held = await store.findStart(owner, idempotencyKey);
+        // The ledger cannot be read, so whether this is a retry cannot be known: nothing is written.
+        if (!held.ok) return { kind: "refused", refusal: { code: "quota_unavailable", status: 503 } };
+        if (held.value !== undefined) return replay(held.value.sessionId, held.value.campaignId);
+      }
+      const guard: StartGuard = { owner, campaignId, idempotencyKey, refusal: undefined };
       try {
         const value: unknown = await open(storage.persistence(owner, guard)).createSession(config as never);
         return { kind: "started", value };
       } catch (thrown) {
         const refusal = guard.refusal;
+        if (refusal?.kind === "duplicate") return replay(refusal.sessionId, refusal.campaignId);
         if (refusal?.kind === "limit_reached") {
           const seconds = Math.ceil((refusal.resetsAt.getTime() - Date.now()) / 1000);
           return { kind: "refused", refusal: { code: "session_limit_reached", status: 403, retryAfterSeconds: Math.max(1, seconds) } };

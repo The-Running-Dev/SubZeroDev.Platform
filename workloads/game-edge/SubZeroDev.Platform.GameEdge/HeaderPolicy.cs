@@ -32,6 +32,10 @@ internal static class HeaderPolicy
         "Access-Control-Request-Headers",
     ];
 
+    // A start's retry key (G4 invariant 152): it names a request, not a caller, so it carries no
+    // credential and crosses in both modes. Without it a retried start through the edge counts twice.
+    private static readonly string[] BothModesRequestHeaders = ["Idempotency-Key"];
+
     // The edge sets all three itself, so a caller's copy of any of them is never read as one.
     private static readonly string[] ForwardingHeaders = [XForwardedFor, XForwardedProto, XForwardedHost];
 
@@ -39,7 +43,7 @@ internal static class HeaderPolicy
 
     /// <summary>The headers of the outbound request other than the handoff, <c>traceparent</c> and the body's
     /// <c>Content-Type</c>: the caller's own <c>Cookie</c> and <c>Origin</c> in pass-through mode, and
-    /// the <c>X-Forwarded-*</c> set the edge writes in both.</summary>
+    /// the caller's <c>Idempotency-Key</c> and the <c>X-Forwarded-*</c> set the edge writes in both.</summary>
     /// <param name="request">The inbound request. Read only.</param>
     /// <param name="remote">The address the connection came from, or <see langword="null"/> when the
     /// transport has none.</param>
@@ -59,6 +63,14 @@ internal static class HeaderPolicy
                 {
                     headers.Add(new ForwardedHeader(name, values.ToArray()!));
                 }
+            }
+        }
+
+        foreach (var name in BothModesRequestHeaders)
+        {
+            if (request.Headers.TryGetValue(name, out var values) && values.Count > 0)
+            {
+                headers.Add(new ForwardedHeader(name, values.ToArray()!));
             }
         }
 

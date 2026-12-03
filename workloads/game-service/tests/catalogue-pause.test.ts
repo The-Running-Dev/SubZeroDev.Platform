@@ -120,6 +120,7 @@ async function rig(): Promise<Rig> {
     },
     limits: (account) => inner.limits(account),
     liveCount: (publisher) => inner.liveCount(publisher),
+    findStart: (owner, idempotencyKey) => inner.findStart(owner, idempotencyKey),
     async commit(change: CatalogueChange): Promise<Outcome<CommittedChange, CommitFailure>> {
       const fault = faults.commit;
       if (fault === "unknown_before_commit") return err({ kind: "outcome_unknown" });

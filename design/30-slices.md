@@ -218,8 +218,7 @@ Acceptance:
 Out of scope: take-down (S8). Imports counting against the owner (S11).
 
 ## S5 — A retried start counts once
-**Status:** in progress
-Status: todo
+**Status:** shipped
 
 Delivers: an HTTP client that retries a fresh start with the same `Idempotency-Key` gets the
 original session back, and the player's month counts it once.
@@ -246,7 +245,7 @@ Acceptance:
 Out of scope: idempotency for uploads beyond the digest replay (S4.1).
 
 ## S6 — Attachments and dependencies resolve per campaign
-**Status:** queued
+**Status:** in progress
 Status: todo
 
 Delivers: a member's pack can add a path into someone else's campaign, or build on another pack,

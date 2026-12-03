@@ -529,7 +529,7 @@ export async function compose(
       return { ...seam, store, start: async () => ({ kind: "refused", refusal: { code: "quota_unavailable", status: 503 } }) };
     }
     const gate = startGate(activation, storage, catalogueStore);
-    return { ...seam, store, start: (config) => gate.createSession(owner, config, layer) };
+    return { ...seam, store, start: (config, idempotencyKey) => gate.createSession(owner, config, layer, idempotencyKey) };
   };
 
   if (configuration.storage.kind === "in-memory") {

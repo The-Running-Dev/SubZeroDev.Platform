@@ -155,7 +155,9 @@ export type DispatchOutcome =
   | { readonly kind: "refused"; readonly refusal: HostRefusal };
 
 export interface Dispatcher {
-  invoke(operation: OperationId, args: ValidatedArguments): Promise<DispatchOutcome>;
+  /** `idempotencyKey` reaches only `create-session`'s start gate, and only the HTTP surface passes
+   *  one (G4 invariant 152). */
+  invoke(operation: OperationId, args: ValidatedArguments, idempotencyKey?: string): Promise<DispatchOutcome>;
 }
 
 // ---------------------------------------------------------------------------- serialization handle
@@ -349,7 +351,7 @@ export interface RequestPorts {
   readonly store: SessionStore;
   /** G4: `create-session` through the start gate, bound to this request's owner. Dispatch calls it
    *  instead of `store.createSession` and never holds the owner itself (invariant 111). */
-  readonly start?: (config: JsonValue) => Promise<StartOutcome>;
+  readonly start?: (config: JsonValue, idempotencyKey?: string) => Promise<StartOutcome>;
 }
 
 // ---------------------------------------------------------------------------- store: the per-request read-version seam
@@ -845,7 +847,12 @@ export type HostStatus = HttpStatus | 201 | 403 | 410 | 413 | 422;
 /** A refusal the host answers on the game surface in the two-member `{code, correlation}` envelope,
  *  as `assertion_refused` is (invariant 162). */
 export interface HostRefusal {
-  readonly code: "session_limit_reached" | "quota_unavailable" | "content_paused";
+  readonly code:
+    | "session_limit_reached"
+    | "quota_unavailable"
+    | "content_paused"
+    | "idempotency_key_malformed"
+    | "idempotency_key_reused";
   readonly status: HostStatus;
   /** Whole seconds; written as `Retry-After`. */
   readonly retryAfterSeconds?: number;
@@ -859,10 +866,13 @@ export type StartOutcome =
 
 /** `startGate`'s product. `open` composes a session layer over the persistence the gate hands it. */
 export interface CreateSessionGate {
+  /** `idempotencyKey` is the HTTP request's `Idempotency-Key` header as it arrived, unvalidated;
+   *  MCP never passes one (invariant 152, "Game surface"). */
   createSession(
     owner: OwnerKey,
     config: JsonValue,
     open: (persistence: SessionPersistence) => SessionStore,
+    idempotencyKey?: string,
   ): Promise<StartOutcome>;
 }
 
@@ -987,8 +997,8 @@ export type CommitFailure =
   | { readonly kind: "refused"; readonly error: StoreError }
   | { readonly kind: "outcome_unknown" };
 
-/** S1's and S4's members. Later slices add `setOverride`, `suspended`, `setSuspended`,
- *  `addReport`, `listReports`, `findStart`, `importRecord` and `writeImportRecord`. */
+/** S1's, S4's and S5's members. Later slices add `setOverride`, `suspended`, `setSuspended`,
+ *  `addReport`, `listReports`, `importRecord` and `writeImportRecord`. */
 export interface CatalogueStore {
   loadAll(): Promise<Outcome<CatalogueRows, StoreError>>;
   commit(change: CatalogueChange): Promise<Outcome<CommittedChange, CommitFailure>>;
@@ -996,6 +1006,8 @@ export interface CatalogueStore {
   liveCount(publisher: OwnerKey): Promise<Outcome<number, StoreError>>;
   /** The defaults with the account's override applied, member by member. */
   limits(account: OwnerKey): Promise<Outcome<Limits, StoreError>>;
+  /** The owner's ledger entry under `idempotencyKey`, if a fresh start has taken it (invariant 152). */
+  findStart(owner: OwnerKey, idempotencyKey: string): Promise<Outcome<LedgerEntry | undefined, StoreError>>;
 }
 
 /** One live pack version as the resolver reads it. */
