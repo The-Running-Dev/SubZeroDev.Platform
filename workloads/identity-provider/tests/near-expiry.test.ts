@@ -14,7 +14,8 @@
  * - Opened as far as passkey registration before expiry, submitted after: the passkey is stored, the
  *   recovery codes step that follows is refused (400), and the account is left with a passkey and no
  *   codes. The operation reads that as a partial enrolment and stops for the owner; `resend` sends
- *   nothing. Whether the passkey alone signs in is recorded per realm below.
+ *   nothing. Whether the passkey alone signs in is recorded per realm below. The owner kept that stop
+ *   (decided 2026-12-03): they decide per account, and a new `reset` removes the passkey.
  */
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -146,6 +147,15 @@ describe.each(realms)("a link used across its expiry in the %s realm", (name, e)
       const s = await signIn(r.username, key);
       expect(s.tokens, `${kind}: ${describeWalk(s)}`).toBeDefined();
       expect(decode(s.tokens!.access_token).payload["sub"], kind).toBe(r.record.user);
+
+      // The owner's call (decided 2026-12-03): a stopped operation does not block a new reset, which
+      // removes the passkey and sends one new link.
+      const followUp = await reset(env.kc, journal, env.def, r.username);
+      expect(followUp.phase, kind).toBe("mail");
+      expect(followUp.mail.at(-1)?.submission, kind).toBe("acknowledged");
+      expect(await types(r.record.user), kind).toEqual([]);
+      const refusedKey = await signIn(r.username, key);
+      expect(refusedKey.tokens, `${kind}: ${describeWalk(refusedKey)}`).toBeUndefined();
     }
   });
 });

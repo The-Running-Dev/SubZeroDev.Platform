@@ -1471,3 +1471,76 @@ only the realm's lifetime**, which a request naming its own `lifespan` overrides
 into each realm file as well**, which gives it two owners that can disagree.
 Reversibility: cheap. One constant, then `configure` against each realm; links already sent keep the
 lifetime they were sent with.
+
+### 2026-12-03 — An earlier enrolment link keeps working for its 24 hours; a new email invalidates nothing (#427)
+
+Context: S18 and S20 recorded what Keycloak 26.8.1 does with links already out. Two unspent links to
+one account (an `invite`, then a `resend`) both enrol, in either order. An invitation link left
+unspent enrols after a `reset` of the account, and a passkey registration already open when a reset
+runs completes after it. The 2026-11-30 reset decision left open whether `resend` may send while an
+earlier link may still be valid, and S18 and S20 left open how a link or registration from before a
+reset should behave.
+Chosen: accept Keycloak's behaviour, bounded by the link lifetime (the owner, 2026-12-03). Every link
+the CLI sends, a reset's included, goes to the one address on the account, so an earlier link is in
+the same mailbox as the new one. Invalidating it would protect against no one the new link does not
+already reach. An earlier link, and a registration opened from one, keep working until the link's
+24 hours run out (S19); after that Keycloak refuses them (#431). A new email by itself invalidates
+nothing, and the runbook says so beside `resend` and `reset`. Nothing in `src/` changes.
+Rejected: **only the newest link works**, by revoking earlier action tokens on every send. Nothing
+in the CLI or the realm definition revokes an outstanding action token, so it means building and
+proving a revocation mechanism (a custom provider, or changing what the token is bound to), for a
+mailbox the new link reaches anyway.
+**A reset ends the account's earlier links**, the same mechanism with the same answer.
+Reversibility: cheap to tighten later. A provider that revokes earlier tokens can be added without
+touching the journal, and S18 and S20's tests would then be inverted to prove it.
+
+### 2026-12-03 — The owner operations have one writer: the owner, from one machine and one state directory (#430)
+
+Context: the 2026-11-30 reset decision journals each operation in a state directory and takes a lock
+file per account. The locks keep two commands sharing one state directory apart; they do not
+serialize another state directory, another machine, or the Admin Console. #430 asked who may run the
+commands and make overlapping administrative changes.
+Chosen: one writer (the owner, 2026-12-03). Only the owner runs `invite`, `reset`, `resume` and
+`resend`, from one machine with one state directory (`--state DIR` or `IDP_STATE_DIR`). The owner
+makes no Admin Console change to an account while an operation on it is unfinished; `status` lists
+the unfinished ones. That fits the platform as it is: one VPS, one owner. A lost state directory
+loses the records, not the accounts: the owner starts a new one and reads each affected account in
+the Admin Console. One that has enrolled needs nothing. One that is enabled with no credentials, or
+with only one of a passkey and codes, gets a new `reset` from the new directory, which sends one
+link. One left disabled by an interrupted reset is refused by `reset` (it cannot tell that from a
+suspension), so the owner enables it in the Admin Console once sure it is not a suspension, then
+runs `reset`, which disables it again and redoes the revocation. The runbook names the steps.
+Rejected: **several writers with shared coordination** (a lock held in Keycloak, or a shared journal),
+which needs a lease, fencing across restarts and lost acknowledgements, and a proof that competing
+commands cannot overlap, for a platform with one operator.
+Reversibility: moderate. A second operator would need the coordination rejected here before they ran
+a command; until then the limit costs nothing.
+
+### 2026-12-03 — A member may delete their last credential; the owner reset is the way back (#432)
+
+Context: Keycloak 26.8.1 lets a signed-in member delete any of their credentials, their only one
+included (`kc_action=delete_credential:<id>`), after a confirmation page. A member who deletes their
+last passkey with no recovery codes left cannot sign in. `tests/account.test.ts` recorded this
+without accepting it.
+Chosen: keep Keycloak's behaviour (the owner, 2026-12-03). Recovery codes are a usable credential, so
+a member who deletes their passkey while codes remain still signs in with a code; that is not a
+lockout. A member who deletes every credential asks the owner, who runs `reset`: the account and its
+subject stay, the member re-enrols through the new link, and signs in as the same `sub` with the same
+audience and scope (`tests/account.test.ts`, #432).
+Rejected: **refusing the deletion of the last usable credential**, which needs a custom required
+action or provider in place of Keycloak's, and leaves a member who wants to stop using a lost
+passkey unable to remove it.
+Reversibility: cheap. A provider that refuses the last deletion can be added later; the test would be
+inverted.
+
+### 2026-12-03 — A partial enrolment stops the operation for the owner, who decides per account
+
+Context: #431 found that a passkey registration open as its link expires is stored, the recovery
+codes that follow are refused, and the passkey signs in on its own. The operation reads that as a
+partial enrolment: it stops, and `resend` sends nothing.
+Chosen: keep the stop (the owner, 2026-12-03). The owner looks at the account and decides: leave the
+passkey, or run `reset` to remove it and send a new link. Nothing removes it automatically.
+Rejected: **removing the passkey and sending a new link automatically**, which acts on an account
+whose member may be mid-way through enrolling again, without the owner seeing it. **Treating a
+passkey alone as complete**, which leaves the member without recovery codes and without being told.
+Reversibility: cheap. The verdict is one rule in `src/reset.ts`.

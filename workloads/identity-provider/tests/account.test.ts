@@ -7,11 +7,16 @@
  * Runs against the Keycloak in docker-compose.yml after `npm run cli -- configure`. Synthetic
  * members only; test secrets only.
  */
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { Journal } from "../src/journal.ts";
 import { check } from "../src/realm.ts";
+import { reset, resume } from "../src/reset.ts";
 import { Authenticator } from "./support/authenticator.ts";
-import { credentials, describeWalk, enrol, environment, removeMembers, walk } from "./support/members.ts";
+import { addressOf, credentials, decode, describeWalk, enrol, environment, followLink, removeMembers, takeLink, walk } from "./support/members.ts";
 import type { Environment, Member } from "./support/members.ts";
 
 const e = environment();
@@ -163,15 +168,45 @@ describe.skipIf(!e)("member account actions (slice 3)", () => {
     expect((await refresh(env, rotated)).status).toBe(400);
   });
 
-  // Keycloak's behaviour, pinned so that a change is noticed. Recorded, not accepted: whether a
-  // member may remove their last way in belongs to the open recovery decisions (D3/D5).
-  it("RECORDED: Keycloak lets a member delete their only credential, which leaves no way to sign in", async () => {
+  // Decided 2026-12-03 (#432): a member may delete any credential, their last included. Keycloak's
+  // behaviour is kept; the owner reset is the way back, and it keeps the member's subject and access.
+  it("#432: a member deletes their only credential, cannot sign in, and the owner reset brings them back as the same subject", async () => {
     const solo = await enrol(env, `${PREFIX}-solo`, { passkey: true });
     const [only] = await credentials(env, solo.id);
     const w = await walk(env, "game-cli", solo.username, { passkey: solo.passkey, extra: { kc_action: `delete_credential:${only!.id}` }, deletion: "accept" });
     expect(w.tokens, describeWalk(w)).toBeDefined();
+    const before = decode(w.tokens!.access_token).payload;
     expect(await credentials(env, solo.id)).toEqual([]);
     const after = await walk(env, "game-cli", solo.username, { passkey: solo.passkey });
     expect(after.tokens, describeWalk(after)).toBeUndefined();
+
+    const journal = new Journal(mkdtempSync(join(tmpdir(), "idp-432-")));
+    const done = await reset(env.kc, journal, env.def, solo.username);
+    expect(done.user).toBe(solo.id);
+    expect(done.phase).toBe("mail");
+    expect(done.mail.at(-1)?.submission).toBe("acknowledged");
+    const passkey = new Authenticator(env.base);
+    const enrolled = await followLink(env, await takeLink(addressOf(solo.username)), passkey);
+    expect(enrolled.enrolled, describeWalk(enrolled)).toBe(true);
+    expect((await resume(env.kc, journal, done.id)).phase).toBe("completed");
+
+    const back = await walk(env, "game-cli", solo.username, { passkey });
+    expect(back.tokens, describeWalk(back)).toBeDefined();
+    const now = decode(back.tokens!.access_token).payload;
+    expect(now["sub"]).toBe(solo.id);
+    expect(now["sub"]).toBe(before["sub"]);
+    expect(now["aud"]).toEqual(before["aud"]);
+    expect(now["scope"]).toBe(before["scope"]);
+  });
+
+  it("#432: deleting the passkey while recovery codes remain is not a lockout: a code still signs in", async () => {
+    const both = await enrol(env, `${PREFIX}-both`);
+    const passkey = (await passkeys(env, both))[0]!;
+    const w = await walk(env, "game-cli", both.username, { passkey: both.passkey, extra: { kc_action: `delete_credential:${passkey.id}` }, deletion: "accept" });
+    expect(w.tokens, describeWalk(w)).toBeDefined();
+    expect((await credentials(env, both.id)).map((c) => c.type)).toEqual(["recovery-authn-codes"]);
+    const code = await walk(env, "game-cli", both.username, { choose: /recovery/i, code: (n) => both.codes[n - 1]! });
+    expect(code.tokens, describeWalk(code)).toBeDefined();
+    expect(decode(code.tokens!.access_token).payload["sub"]).toBe(both.id);
   });
 });

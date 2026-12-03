@@ -145,6 +145,11 @@ npm run cli -- resend ID --state DIR
 - `resend` is for an operation waiting on enrolment. It removes nothing; it looks at the account and,
   while nothing has been enrolled, asks for one more email. A second link is valid alongside the first.
 
+A new email invalidates nothing (decided 2026-12-03, #427). After a `resend` or a `reset`, an earlier
+link to the account, and a registration already opened from one, keep working until the link's 24
+hours run out; then Keycloak refuses them. Every link goes to the one address on the account, so an
+earlier link is in the same mailbox as the new one.
+
 Before any email the account is looked at. The operation stops, and does nothing more, when the
 account is gone, its address has changed, it was disabled after the reset enabled it (a suspension is
 never undone), or only one of a passkey and recovery codes was registered. It completes when both are
@@ -156,6 +161,20 @@ at once; an invitation also holds one for its username until it starts, and one 
 a reset of the account it made never run at once. The locks do not serialize another state
 directory, another machine, or the Admin Console. A record written before invitations were
 journalled has no kind and is read as a reset.
+
+**One writer** (decided 2026-12-03, #430). Only the owner runs these commands, from one machine with
+one state directory. While `status` lists an operation on an account as unfinished, make no Admin
+Console change to that account. A second operator, or a second state directory, is not supported.
+
+**A lost state directory** loses the records, not the accounts. Start a new one, then look at each
+account an operation was running on in the Admin Console:
+
+- enrolled (a passkey and recovery codes): nothing to do;
+- enabled, with no credentials or only one of a passkey and codes: `reset` it from the new
+  directory, which sends one link;
+- disabled by an interrupted reset: `reset` refuses a disabled account, since it cannot tell this
+  from a suspension. Once sure it is not a suspension, enable it in the Admin Console and `reset` it;
+  the reset disables it again and redoes the revocation.
 
 These commands exit 0 when nothing waits on the owner (the email was accepted, or the member enrolled)
 and 1 when something does.
@@ -175,7 +194,8 @@ credential.
 What a link does once another is out, once it is used, and after a reset was observed on
 `quay.io/keycloak/keycloak:26.8.1@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332`,
 the image `docker-compose.yml` pins (S18, `tests/links.test.ts`). An upgrade that changes any of it
-fails that suite. These are Keycloak's behaviours, recorded; none of them is decided:
+fails that suite. These are Keycloak's behaviours, and the owner accepted them on 2026-12-03 (#427),
+bounded by the link's 24 hours:
 
 - **Two links out** (an `invite`, then a `resend`): either link enrols, in either order. Using one
   does not spend the other. The other, followed after the account has enrolled, asks again for a
@@ -185,8 +205,8 @@ fails that suite. These are Keycloak's behaviours, recorded; none of them is dec
   with login now.", and nothing is registered.
 - **A link from before a reset** is accepted once the reset has re-enabled the account. An invitation
   link left unspent while the member enrolled through another still enrols after a `reset` of that
-  account, and whoever follows it signs in as the account. The reset does not stop it. This is a
-  finding reported to the owner (2026-12-03), not a decision; see "Open, and not settled here".
+  account, and whoever follows it signs in as the account. The reset does not stop it; the link
+  stops working when its 24 hours run out (#427).
 
 What a `reset` does to something a member already has under way was observed on the same image (S20,
 `tests/races.test.ts`):
@@ -196,9 +216,8 @@ What a `reset` does to something a member already has under way was observed on 
   it goes on to the recovery codes, ends on "Your account has been updated.", and its passkey signs
   in as the account. The reset cannot tell this from enrolment through its own link: `status` reads
   the enrolment as complete. A passkey the member held before the reset stays refused. The reset's
-  guarantee does not cover a registration opened before it. This is a finding reported to the owner
-  (2026-12-03), like the link from before a reset above, not a decision; see "Open, and not settled
-  here".
+  guarantee does not cover a registration opened before it; the link it was opened from stops
+  working when its 24 hours run out (#427).
 - **Offline refreshes racing the revocation.** Refreshes from `game-cli` offline sessions succeed
   while the reset runs until the account is disabled (14 to 20 accepted per run, over four
   sessions); every refresh after that is refused, including a burst sent as the record reaches
@@ -223,8 +242,9 @@ What a link does across its own expiry was observed on the same image (#431,
   inside the lifetime and submits it afterwards keeps the passkey: Keycloak stores it, then refuses
   the recovery codes step that follows (400). The account is left with a passkey and no recovery
   codes. The operation reads that as a partial enrolment and stops for the owner, and `resend` sends
-  nothing. The passkey alone signs in, in both realms. This is a finding reported to the owner
-  (2026-12-03), not a decision; see "Open, and not settled here".
+  nothing. The passkey alone signs in, in both realms. The stop is decided (2026-12-03): the owner
+  looks at the account and either leaves the passkey or runs `reset` to remove it and send a new
+  link. Nothing removes it automatically.
 
 Keycloak sends the mail through the realm's mail server. In compose and CI that is the mail catcher.
 In production it is Resend over SMTP, from a verified `subzerodev.com` domain; the Resend API key is
@@ -242,7 +262,7 @@ member signs in. There is no SSO step in the flow, so every action needs a full 
 |---|---|
 | `webauthn-register-passwordless` | adds a passkey |
 | `CONFIGURE_RECOVERY_AUTHN_CODES` | replaces the recovery-code set; the old codes stop working |
-| `delete_credential:<credential id>` | asks the member to confirm, then deletes that credential |
+| `delete_credential:<credential id>` | asks the member to confirm, then deletes that credential, the last one included (#432) |
 
 These three are the only required actions the realm enables. Keycloak enables others by default,
 and a signed-in member can start any enabled one: `UPDATE_PASSWORD` gives a passkey member a
@@ -685,6 +705,9 @@ the connection, carry it out and never answer, or answer 404 while leaving the t
 - a removed passkey is refused, and the remaining one still signs in;
 - a member cannot delete another member's credential by naming its id;
 - regenerated recovery codes replace the old set;
+- a member who deletes their passkey while recovery codes remain still signs in with a code;
+- a member who deletes their only credential cannot sign in, and after the owner's `reset` and
+  re-enrolment signs in as the same subject with the same audience and scope (#432);
 - logout and revocation end the session, and a reused refresh token is refused and ends the
   session.
 
@@ -822,27 +845,14 @@ Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` se
   2026-12-01, when the owner decrypted its first copy. That met the first part.
 - **D6** is decided (`design/90-decisions.md`, 2026-11-30): a member a restore's replay leaves with
   no passkey and no recovery codes is recovered with `reset`, which the restore report names.
-- **Deleting the last credential.** Keycloak lets a member delete their only credential. The member
-  then has no way to sign in. `tests/account.test.ts` pins this as Keycloak's behaviour. It is
-  recorded, not accepted. The owner reset (`reset`) is the way back; whether the deletion should be
-  allowed is still open.
-- **The reset's open policies** (`design/90-decisions.md`, 2026-11-30): whether `resend` should be
-  allowed while an earlier link may still be valid, more than one writer per account, an invitation
-  link that stays valid after a reset re-enables the account are not decided. Journalling `invite`
+- **Deleting the last credential** is allowed (decided 2026-12-03, #432). Recovery codes count as a
+  usable credential, so deleting the passkey while codes remain is not a lockout. A member who
+  deletes every credential asks the owner, who runs `reset`; the member keeps their subject.
+- **The reset's policies** are decided (`design/90-decisions.md`, 2026-12-03). An earlier link, a
+  link from before a reset, and a registration already open keep working until the link's 24 hours
+  run out (#427). The owner is the one writer, from one machine and one state directory (#430). A
+  partial enrolment stops the operation for the owner to decide per account. Journalling `invite`
   was decided on 2026-12-03 (S16).
-- **A link sent before a reset still enrols after it** (finding, S18, 2026-12-03). Observed on
-  Keycloak 26.8.1: an unspent link survives the reset and registers whoever follows it, and an
-  unspent second link adds a passkey to an account that has already enrolled. The owner has not
-  decided whether either should be stopped, or how; nothing here changes it.
-- **A registration open before a reset completes after it** (finding, S20, 2026-12-03). Observed on
-  Keycloak 26.8.1: a member paused on the passkey registration page while the reset ran registers a
-  passkey afterwards, and it signs in; the reset reads the enrolment as complete. The reset's
-  guarantee does not cover a registration already open. Whether it should, and how, is the same
-  open question as the link above; nothing here changes the reset.
-- **A registration open as its link expires leaves a passkey and no codes** (finding, #431,
-  2026-12-03). Observed on Keycloak 26.8.1, in both realms: the passkey is stored, the recovery codes
-  are refused, and the passkey signs in. The operation stops on the partial enrolment for the owner
-  to look at. Whether such a passkey should stand is not decided; nothing here removes it.
 - **Event retention.** The 30-day expiries are test values. How long events and backups are kept is
   not decided.
 - **Restoring the realm.** `restore` puts a dump back for the owner only; it replays nothing, and
