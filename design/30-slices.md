@@ -31,12 +31,12 @@ The one added with S15–S19 on 2026-12-03, how long an enrolment link stays val
 same day: 24 hours (`90-decisions.md`, 2026-12-03). [S19](#s19--enrolment-links-expire-after-the-owners-chosen-lifetime)
 carries it.
 
-Two more stay open and no slice here needs them: whether `resend` may send a new link while an
-earlier one may still be valid, and more than one writer per account (2026-11-30, "Not settled
-here"). S18 records what Keycloak does with several links; it does not decide what should happen.
-It found that a link sent before a reset still enrols after it (S18, "Status"), which the owner has
-not decided either way. S20 found the same of a passkey registration already open when a reset runs
-(S20, "Status"); it is the same open question.
+Both that stayed open were decided by the owner on 2026-12-03 (`90-decisions.md`): an earlier link,
+a link from before a reset (S18) and a registration already open when a reset runs (S20) keep
+working until the link's 24 hours run out, and a new email invalidates nothing (#427); the owner is
+the one writer, from one machine and one state directory (#430). A member may delete their last
+credential, and `reset` brings them back as the same subject (#432). No slice changes behaviour for
+any of them.
 
 ---
 
@@ -700,8 +700,8 @@ front of Resend (both in the decision).
 **Status:** shipped. Finding for the owner (2026-12-03, S18.3): on Keycloak 26.8.1 an invitation
 link sent before a `reset` still enrols once the reset has re-enabled the account, and whoever
 follows it signs in as the account. An unspent second link likewise adds a passkey to an account
-that has already enrolled (S18.1). Both are recorded and reported, not changed; they bear on the
-2026-11-30 open item above and on S20's promise that nothing from before a reset still works.
+that has already enrolled (S18.1). Both are recorded and accepted by the owner (2026-12-03, #427):
+they hold until the link's 24 hours run out.
 
 Delivers: the owner knows from a test, not from memory, what an enrolment link does in three cases:
 after another link was sent, after it was used, and after the account was reset. A Keycloak upgrade
@@ -738,8 +738,8 @@ Keycloak, and the stand-in refuses a link request without it.
 Follow-up (#431, 2026-12-03): `tests/near-expiry.test.ts` pins a link used across its expiry, for
 an invitation and a reset in both realms. Continued after expiry, it is refused. A passkey
 registration open as it expires stores the passkey and is refused at the recovery codes, leaving a
-partial enrolment that stops the operation and whose passkey signs in. Recorded as a finding for the
-owner, not a decision.
+partial enrolment that stops the operation and whose passkey signs in. The owner kept the stop
+(2026-12-03): they decide per account whether the passkey stands or `reset` removes it.
 
 Delivers: an enrolment link that nobody used stops working after a known time, whoever sent it and
 from whichever realm.
@@ -774,8 +774,8 @@ registration opened before a `reset` and submitted after it is accepted, its pas
 account, and `status` reads the enrolment as complete, since the reset cannot tell it from enrolment
 through its own link. The owner chose to record it rather than change the reset (2026-12-03): the
 reset's guarantee does not cover a registration already open, as S18.3's link from before a reset is
-not covered either. It bears on the 2026-11-30 open item ("Not settled here"); `src/reset.ts` is
-unchanged, so S20.4's second half does not apply. S20.2 holds: refreshes succeed until the disable
+not covered either. The owner accepted it, bounded by the link's 24 hours (2026-12-03, #427);
+`src/reset.ts` is unchanged, so S20.4's second half does not apply. S20.2 holds: refreshes succeed until the disable
 lands, and once the reset is complete every token is refused. Removing the grant is what ends the
 offline sessions: with it skipped, S20.2 fails; with the logout skipped it still passes. The test
 gives each racer its own offline session, because the realm's refresh-token rotation ends a session
