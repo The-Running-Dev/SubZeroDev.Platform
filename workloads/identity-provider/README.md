@@ -168,6 +168,22 @@ unknown in its record and stops there for `resume`.
 Neither command is reachable from sign-in. The browser flow still refuses a username with no
 credential.
 
+What a link does once another is out, once it is used, and after a reset was observed on
+`quay.io/keycloak/keycloak:26.8.1@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332`,
+the image `docker-compose.yml` pins (S18, `tests/links.test.ts`). An upgrade that changes any of it
+fails that suite. These are Keycloak's behaviours, recorded; none of them is decided:
+
+- **Two links out** (an `invite`, then a `resend`): either link enrols, in either order. Using one
+  does not spend the other. The other, followed after the account has enrolled, asks again for a
+  passkey and codes, registers a second passkey beside the first and replaces the recovery codes. Both
+  passkeys sign in as the account.
+- **A used link** is refused when it is followed again: a 400 page, "Action expired. Please continue
+  with login now.", and nothing is registered.
+- **A link from before a reset** is accepted once the reset has re-enabled the account. An invitation
+  link left unspent while the member enrolled through another still enrols after a `reset` of that
+  account, and whoever follows it signs in as the account. The reset does not stop it. This is a
+  finding reported to the owner (2026-12-03), not a decision; see "Open, and not settled here".
+
 Keycloak sends the mail through the realm's mail server. In compose and CI that is the mail catcher.
 In production it is Resend over SMTP, from a verified `subzerodev.com` domain; the Resend API key is
 `IDP_SMTP_PASSWORD` and is never in the definition. `configure` refuses when the definition asks for
@@ -474,6 +490,13 @@ and puts the setting back with `configure` when it ends. It proves, for `invite`
 
 Without the relay the suite skips locally. Under CI it fails instead.
 
+`tests/links.test.ts` pins what an enrolment link does (S18), as "Enrolment and reset" records it:
+
+- two messages to one address are both read, oldest first, as two links to the same account;
+- with two links out, either enrols, and the other still enrols afterwards, adding a second passkey;
+- a used link is refused with "Action expired" and registers nothing;
+- an unspent invitation link from before a `reset` enrols after it, and its passkey signs in.
+
 `tests/invite-coordinator.test.ts` runs the journalled `invite` against the invite-outcomes
 stand-in. In both realms it proves:
 
@@ -615,7 +638,9 @@ keeps rising. The recovery codes Keycloak shows during enrolment are not kept: a
 loses its store needs an owner reset.
 
 The suites enrol their synthetic members the way the owner does: `invite`, then the link, which they
-read from the mail catcher's API (`IDP_MAIL_API`, default `http://localhost:8025`). No member ever
+read from the mail catcher's API (`IDP_MAIL_API`, default `http://localhost:8025`). `takeLink` reads
+the oldest unread message to the address and deletes only that one, so two links are read in the
+order they were sent. No member ever
 holds a password. A member with only one credential, which `invite` never makes, gets the same kind of
 link asking for that one action.
 
@@ -662,6 +687,10 @@ Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` se
   allowed while an earlier link may still be valid, more than one writer per account, an invitation
   link that stays valid after a reset re-enables the account are not decided. Journalling `invite`
   was decided on 2026-12-03 (S16).
+- **A link sent before a reset still enrols after it** (finding, S18, 2026-12-03). Observed on
+  Keycloak 26.8.1: an unspent link survives the reset and registers whoever follows it, and an
+  unspent second link adds a passkey to an account that has already enrolled. The owner has not
+  decided whether either should be stopped, or how; nothing here changes it.
 - **Event retention.** The 30-day expiries are test values. How long events and backups are kept is
   not decided.
 - **Restoring the realm.** `restore` puts a dump back for the owner only; it replays nothing, and
