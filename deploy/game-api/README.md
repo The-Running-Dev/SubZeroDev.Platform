@@ -63,6 +63,9 @@ Two kinds, neither ever in the repository:
   which `npm run cli -- jwks` in `workloads/identity-provider` prints during an admin session. Rotating a
   realm key means adding it here and applying before the realm signs with it
   ([`workloads/identity-provider`, "Rotating the members signing key"](../../workloads/identity-provider/README.md#rotating-the-members-signing-key)).
+  `GAME_API_OPERATORS_TOKEN_JWKS` is the operators realm's, from
+  `https://id.subzerodev.com/realms/operators/protocol/openid-connect/certs`: the edge accepts the owner's
+  token under `GAME_API_OWNER_ISSUER`, for the same `GAME_API_TOKEN_AUDIENCE`.
 
 ## The var-file
 
@@ -85,7 +88,8 @@ Two kinds, neither ever in the repository:
     "GAME_API_DEFAULT_PACKS_LIVE": "25",
     "GAME_API_DEFAULT_SESSIONS_PER_MONTH": "300",
     "GAME_API_OWNER_ISSUER": "https://id.subzerodev.com/realms/operators",
-    "GAME_API_OWNER_SUBJECT": "<the owner's subject in the operators realm>"
+    "GAME_API_OWNER_SUBJECT": "<the owner's subject in the operators realm>",
+    "GAME_API_OPERATORS_TOKEN_JWKS": "<the operators realm's JWKS JSON, as one string>"
   },
   "secrets": {
     "GAME_API_SIGNING_KEY_PEM_B64": "<written by New-SigningKey.ps1>"

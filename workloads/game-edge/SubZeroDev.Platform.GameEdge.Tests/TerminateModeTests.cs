@@ -103,6 +103,48 @@ public sealed class TerminateModeTests : IDisposable
         Assert.Equal(30, payload.GetProperty("exp").GetInt64() - payload.GetProperty("iat").GetInt64());
     }
 
+    /// <summary>G4 S7.1 — with the operators provider configured beside the members one, an
+    /// operators-realm token for the game-service audience reaches the workload as the edge's assertion
+    /// naming that token's issuer and subject. The keys are pinned, so the edge fetches nothing.</summary>
+    [Fact]
+    public async Task S7_1_an_operators_token_reaches_the_workload_with_its_issuer_and_subject()
+    {
+        await using var workload = await FakeWorkload.StartAsync();
+        await using var edge = Terminate(workload.BaseAddress);
+        using var client = edge.CreateClient();
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/account/owner/packs");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TestIssuer.OperatorsToken("owner-1"));
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var forwarded = Assert.Single(workload.Requests);
+        Assert.False(forwarded.Headers.ContainsKey("Authorization"));
+        var (_, payload) = Verify(Assert.Single(forwarded.Headers["SubZeroDev-Principal-Assertion"]));
+        Assert.Equal(TestIssuer.OperatorsIssuer, payload.GetProperty("pis").GetString());
+        Assert.Equal("owner-1", payload.GetProperty("psub").GetString());
+        Assert.Equal("/account/owner/packs", payload.GetProperty("htu").GetString());
+    }
+
+    /// <summary>G4 S7.1 — an operators-realm token for another audience is refused at the edge, and
+    /// the workload receives nothing.</summary>
+    [Fact]
+    public async Task S7_1_an_operators_token_for_another_audience_is_refused_before_anything_is_forwarded()
+    {
+        await using var workload = await FakeWorkload.StartAsync();
+        await using var edge = Terminate(workload.BaseAddress);
+        using var client = edge.CreateClient();
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/account/owner/packs");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", TestIssuer.OperatorsToken("owner-1", audience: "dashboard.test"));
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("CredentialRejected", body.RootElement.GetProperty("code").GetString());
+        Assert.Empty(workload.Requests);
+    }
+
     /// <summary>S3.7 — no log line, span attribute or metric label carries the bearer token or the
     /// assertion, across an accepted and a refused request.</summary>
     [Fact]
@@ -253,6 +295,7 @@ public sealed class TerminateModeTests : IDisposable
     [Theory]
     [InlineData("remote")]
     [InlineData("game")]
+    [InlineData("operators")]
     public async Task Terminate_mode_refuses_a_discovery_address_at_startup(string provider)
     {
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -318,20 +361,20 @@ public sealed class TerminateModeTests : IDisposable
     [Fact]
     public async Task S5_6_a_provider_failure_mid_validation_is_401_ProviderFailed_for_that_request_only()
     {
-        var failing = new FailingBearerProvider();
+        var failing = new FailureSwitch();
         await using var workload = await FakeWorkload.StartAsync();
         await using var edge = Terminate(workload.BaseAddress, configure: services =>
         {
-            // Wrap the real pinned-key provider rather than replace it: the credential is parsed and
+            // Wrap each real pinned-key provider rather than replace it: the credential is parsed and
             // claimed by the real one, and the wrapper fails in its place only once one is presented.
+            // Every configured provider is wrapped (two since G4 S7), all on the one switch.
             var real = services.Where(descriptor => descriptor.ServiceType == typeof(Abstractions.IAuthenticationProvider)).ToList();
             foreach (var descriptor in real)
             {
                 services.Remove(descriptor);
-                failing.Inner = (Abstractions.IAuthenticationProvider)descriptor.ImplementationInstance!;
+                services.AddSingleton<Abstractions.IAuthenticationProvider>(new FailingBearerProvider(
+                    (Abstractions.IAuthenticationProvider)descriptor.ImplementationInstance!, failing));
             }
-
-            services.AddSingleton<Abstractions.IAuthenticationProvider>(failing);
         });
         using var client = edge.CreateClient();
 
@@ -444,21 +487,26 @@ public sealed class TerminateModeTests : IDisposable
         return text.ToString();
     }
 
-    /// <summary>The edge's real bearer provider with a switch: while armed it answers
+    /// <summary>The one switch every wrapped provider reads.</summary>
+    private sealed class FailureSwitch
+    {
+        public volatile bool Armed;
+    }
+
+    /// <summary>One of the edge's real bearer providers with a switch: while armed it answers
     /// <c>ProviderFailed</c> to any request that presents an <c>Authorization</c>, as a fault inside
     /// the validation library would, and otherwise it is the real provider.</summary>
-    private sealed class FailingBearerProvider : Abstractions.IAuthenticationProvider
+    private sealed class FailingBearerProvider(Abstractions.IAuthenticationProvider inner, FailureSwitch failure)
+        : Abstractions.IAuthenticationProvider
     {
-        public Abstractions.IAuthenticationProvider Inner { get; set; } = null!;
-
-        public volatile bool Armed;
+        private Abstractions.IAuthenticationProvider Inner { get; } = inner;
 
         public string Name => Inner.Name;
 
         public Task<Abstractions.Result<Abstractions.Principal, Abstractions.AuthenticationError>> AuthenticateAsync(
             Abstractions.IAuthenticationRequest request,
             CancellationToken cancellationToken) =>
-            Armed && request.Headers.ContainsKey("Authorization")
+            failure.Armed && request.Headers.ContainsKey("Authorization")
                 ? Task.FromResult(Abstractions.Result<Abstractions.Principal, Abstractions.AuthenticationError>.Failure(
                     Abstractions.AuthenticationError.ProviderFailed(Name)))
                 : Inner.AuthenticateAsync(request, cancellationToken);

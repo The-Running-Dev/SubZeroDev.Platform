@@ -1037,6 +1037,31 @@ export interface CatalogueSnapshot {
   readonly registry: import("@the-running-dev/game-engine").ContentRegistry;
 }
 
+/** One pack as the owner's listing shows it (`20-contract.md`, "Owner routes"): its first
+ *  publisher, its latest version, and when it was taken down, if it was. */
+export interface OwnerPackEntry {
+  readonly packId: string;
+  readonly publisher: OwnerKey;
+  readonly currentVersion: string;
+  readonly publishSeq: number;
+  readonly source: "upload" | "import";
+  /** ISO 8601. */
+  readonly takenDownAt: string | null;
+}
+
+/** One campaign as the owner's listing shows it. `resolutionId` is `null` for the built-in at its
+ *  initial version and for a withdrawn campaign: neither is served from a stored epoch. */
+export interface OwnerCampaignEntry {
+  readonly campaignId: string;
+  readonly status: CampaignStatus;
+  readonly resolutionId: string | null;
+}
+
+export interface OwnerListing {
+  readonly packs: readonly OwnerPackEntry[];
+  readonly campaigns: readonly OwnerCampaignEntry[];
+}
+
 export interface PackSubmission {
   readonly publisher: OwnerKey;
   readonly pack: ContentPack;
@@ -1071,6 +1096,9 @@ export interface Activation {
   /** Restores every stored epoch the archive lacks and rebuilds from the pointer rows, in the lane.
    *  A success clears every pause (invariant 142). */
   reload(): Promise<Outcome<void, StoreError>>;
+  /** G4 S7: every pack and every campaign, for `GET /account/owner/packs`. Packs are read from the
+   *  store; each campaign's status is the snapshot's, so the listing shows what is served. */
+  ownerListing(): Promise<Outcome<OwnerListing, StoreError>>;
   /** Stops a scheduled reload; composition's `close()` calls it. */
   close(): void;
   /** The single-instance lock was lost: every campaign is paused, and no change is taken, until

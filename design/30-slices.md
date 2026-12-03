@@ -273,8 +273,7 @@ Acceptance:
 Out of scope: a taken-down dependency (S8).
 
 ## S7 — The owner is recognised, and sees the catalogue
-**Status:** in progress
-Status: todo
+**Status:** shipped
 
 Delivers: the owner, signed in through the operators realm, reaches owner routes on game-service
 through the edge and sees every pack and every campaign's state. To anyone else, the routes do not
@@ -303,7 +302,7 @@ Acceptance:
 Out of scope: any owner action (S8–S10).
 
 ## S8 — The owner takes down any pack
-**Status:** queued
+**Status:** in progress
 Status: todo
 
 Delivers: the owner removes a live pack, whoever published it. New games fall back to the next
