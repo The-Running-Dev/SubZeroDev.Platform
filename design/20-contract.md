@@ -197,6 +197,12 @@ export interface Activation {
   publish(submission: PackSubmission): Promise<Outcome<PublishReceipt, CatalogueRefusal>>;
   takeDown(packId: string, actor: OwnerKey): Promise<Outcome<TakeDownReceipt, CatalogueRefusal>>;
   reload(): Promise<Outcome<void, StoreError>>;
+  close(): void;                                 // stops a reload a fault scheduled; composition's close() calls it
+}
+
+export interface ReloadBackoff {                 // invariant 142: first wait, doubled per failure up to maxMs
+  readonly initialMs: number;                    // default 1000
+  readonly maxMs: number;                        // default 30000
 }
 
 export type BootFailure =
@@ -206,6 +212,7 @@ export type BootFailure =
 export function bootActivation(
   store: CatalogueStore, builtIn: ContentRegistry, kinds: KindRegistry,
   archive?: ContentArchive,                      // the engine's archive; omitted, boot makes its own
+  options?: { readonly reloadBackoff?: ReloadBackoff },
 ): Promise<Outcome<Activation, BootFailure>>;
 ```
 

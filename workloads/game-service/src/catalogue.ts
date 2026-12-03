@@ -42,6 +42,7 @@ import type {
   CampaignResolution,
   CampaignStatus,
   CatalogueRefusal,
+  CatalogueRows,
   CatalogueSnapshot,
   CatalogueStore,
   CreateSessionGate,
@@ -56,6 +57,7 @@ import type {
   PublishReceipt,
   StartGuard,
   StartOutcome,
+  StoreError,
 } from "./types.js";
 
 // ------------------------------------------------------------------------------------ the pack wire form
@@ -179,36 +181,59 @@ function packFor(pack: ContentPack, campaignId: string): ContentPack {
   return { ...pack, campaigns: pack.campaigns.filter((built) => built.campaign.id === campaignId) };
 }
 
-/**
- * Boot (invariant 145): every stored epoch restored in change order into `archive`, then the
- * pointers. `archive` is the one the engine was composed over; omitted, boot makes its own. A boot
- * that fails partway may run again over the same archive: an epoch already held at the same digest
- * is skipped.
- */
-export async function bootActivation(
-  store: CatalogueStore,
-  builtIn: ContentRegistry,
-  kinds: KindRegistry,
-  archive: ContentArchive = createContentArchive({ kinds, initial: builtIn }),
-): Promise<Outcome<Activation, BootFailure>> {
-  const loaded = await store.loadAll();
-  if (!loaded.ok) return err({ kind: "storage_failure" });
-  const rows = loaded.value;
+/** How long the lane waits before it retries a reload a fault scheduled (invariant 142): the first
+ *  wait, doubled after each failure up to the ceiling, and back to the first after a success. */
+export interface ReloadBackoff {
+  readonly initialMs: number;
+  readonly maxMs: number;
+}
 
+export const DEFAULT_RELOAD_BACKOFF: ReloadBackoff = { initialMs: 1000, maxMs: 30_000 };
+
+export interface ActivationOptions {
+  readonly reloadBackoff?: ReloadBackoff;
+}
+
+/** What the activation holds between changes, rebuilt whole from the stored rows by boot and by
+ *  every reload. */
+interface LoadedState {
   /** The latest live version of each pack. */
+  readonly live: Map<string, LivePackVersion>;
+  /** Every stored pack version's digest, keyed `[packId, version]`: what a retried upload is
+   *  compared with. */
+  readonly versions: Map<string, string>;
+  readonly pointers: Map<string, Pointer>;
+  readonly paused: Set<string>;
+  /** Epoch keys with a `content_epoch` row, so a pointer never names one without it. */
+  readonly persisted: Set<string>;
+  /** Every epoch restored beyond the built-in, in order: what a scratch archive starts from. */
+  readonly held: StoredEpoch[];
+  generation: number;
+}
+
+type IntegrityFailure = Extract<BootFailure, { readonly kind: "integrity_failure" }>;
+
+/**
+ * Rebuilds the activation's state from the stored rows: every stored epoch restored in change order
+ * into `archive`, then the pointers (invariant 145). An epoch already held at the same digest is
+ * skipped, so it runs again over the same archive — a boot retry, or a reload. An epoch the engine
+ * reports `unsupported` is never offered; a campaign whose pointer names one is `paused` (S2.7).
+ */
+function loadState(rows: CatalogueRows, builtIn: ContentRegistry, archive: ContentArchive): Outcome<LoadedState, IntegrityFailure> {
   const live = new Map<string, LivePackVersion>();
+  const versions = new Map<string, string>();
   const pointers = new Map<string, Pointer>();
   const paused = new Set<string>();
-  /** Epoch keys with a `content_epoch` row, so a pointer never names one without it. */
   const persisted = new Set<string>();
-  /** Every epoch restored beyond the built-in, in order: what a scratch archive starts from. */
   const held: StoredEpoch[] = [];
+  const unsupported = new Set<string>();
   let generation = 0;
 
   const owners = new Map(rows.packs.map((row) => [row.packId, row] as const));
   const latest = new Map<string, (typeof rows.versions)[number]>();
   for (const version of rows.versions) {
     generation = Math.max(generation, version.changeSeq);
+    versions.set(epochKey(version.packId, version.version), version.digest);
     const current = latest.get(version.packId);
     if (current === undefined || version.changeSeq > current.changeSeq) latest.set(version.packId, version);
   }
@@ -242,8 +267,8 @@ export async function bootActivation(
     }
     persisted.add(key);
     if (restored.outcome === "unsupported") {
-      console.error("[game-service] a stored epoch is not supported by this engine; its campaign is paused", restored.ref);
-      paused.add(epoch.campaignId);
+      console.error("[game-service] a stored epoch is not supported by this engine; it is never offered", restored.ref);
+      unsupported.add(key);
       continue;
     }
     held.push(asStored(epoch.stored));
@@ -252,39 +277,66 @@ export async function bootActivation(
   for (const pointer of rows.pointers) {
     generation = Math.max(generation, pointer.changeSeq);
     pointers.set(pointer.campaignId, { state: pointer.state, campaignVersion: pointer.campaignVersion, changeSeq: pointer.changeSeq });
+    if (pointer.state === "live" && pointer.campaignVersion !== null && unsupported.has(epochKey(pointer.campaignId, pointer.campaignVersion))) {
+      console.error("[game-service] a campaign's pointer names an unsupported epoch; the campaign is paused", {
+        campaignId: pointer.campaignId,
+        campaignVersion: pointer.campaignVersion,
+      });
+      paused.add(pointer.campaignId);
+    }
   }
 
-  return ok(createActivation({ store, builtIn, kinds, archive, live, pointers, paused, persisted, held, generation }));
+  return ok({ live, versions, pointers, paused, persisted, held, generation });
+}
+
+/**
+ * Boot (invariant 145): the stored rows loaded and restored into `archive`, the one the engine was
+ * composed over; omitted, boot makes its own. A boot that fails partway may run again over the same
+ * archive.
+ */
+export async function bootActivation(
+  store: CatalogueStore,
+  builtIn: ContentRegistry,
+  kinds: KindRegistry,
+  archive: ContentArchive = createContentArchive({ kinds, initial: builtIn }),
+  options: ActivationOptions = {},
+): Promise<Outcome<Activation, BootFailure>> {
+  const loaded = await store.loadAll();
+  if (!loaded.ok) return err({ kind: "storage_failure" });
+  const state = loadState(loaded.value, builtIn, archive);
+  if (!state.ok) return state;
+  return ok(createActivation({ store, builtIn, kinds, archive }, state.value, options.reloadBackoff ?? DEFAULT_RELOAD_BACKOFF));
 }
 
 function builtInHolds(builtIn: ContentRegistry, campaignId: string, campaignVersion: string): boolean {
   return builtIn.campaigns.get(campaignId)?.version === campaignVersion;
 }
 
-interface ActivationState {
+interface ActivationContext {
   readonly store: CatalogueStore;
   readonly builtIn: ContentRegistry;
   readonly kinds: KindRegistry;
   readonly archive: ContentArchive;
-  readonly live: Map<string, LivePackVersion>;
-  readonly pointers: Map<string, Pointer>;
-  readonly paused: Set<string>;
-  readonly persisted: Set<string>;
-  readonly held: StoredEpoch[];
-  generation: number;
 }
 
-function buildSnapshot(state: ActivationState): CatalogueSnapshot {
-  const campaigns = new Map<string, Campaign>(state.builtIn.campaigns);
-  const strings = new Map<LocKey, string>(state.builtIn.strings);
-  const provenance = new Map(state.builtIn.provenance ?? []);
+/** A snapshot and the pointers captured with it: the channel answers from the same swap the
+ *  registry and the statuses came from, never from state a later change has moved on. */
+interface Snapshot extends CatalogueSnapshot {
+  pointed(campaignId: string): string | undefined;
+}
+
+function buildSnapshot(context: ActivationContext, state: LoadedState): Snapshot {
+  const { builtIn, archive } = context;
+  const campaigns = new Map<string, Campaign>(builtIn.campaigns);
+  const strings = new Map<LocKey, string>(builtIn.strings);
+  const provenance = new Map(builtIn.provenance ?? []);
   const ordered = [...state.pointers.entries()].sort((a, b) => a[1].changeSeq - b[1].changeSeq);
   for (const [campaignId, pointer] of ordered) {
     if (pointer.state === "withdrawn" || pointer.campaignVersion === null || state.paused.has(campaignId)) {
       campaigns.delete(campaignId);
       continue;
     }
-    const registry = state.archive.resolve(campaignId, pointer.campaignVersion);
+    const registry = archive.resolve(campaignId, pointer.campaignVersion);
     const campaign = registry?.campaigns.get(campaignId);
     if (registry === undefined || campaign === undefined) {
       campaigns.delete(campaignId);
@@ -295,10 +347,10 @@ function buildSnapshot(state: ActivationState): CatalogueSnapshot {
     const authored = registry.provenance?.get(campaignId);
     if (authored !== undefined) provenance.set(campaignId, authored);
   }
+  for (const campaignId of state.paused) campaigns.delete(campaignId);
   const registry: ContentRegistry = { campaigns, strings, provenance };
   const pointers = new Map(state.pointers);
   const paused = new Set(state.paused);
-  const builtIn = state.builtIn;
   return {
     generation: state.generation,
     registry,
@@ -313,24 +365,123 @@ function buildSnapshot(state: ActivationState): CatalogueSnapshot {
       const campaign = builtIn.campaigns.get(campaignId);
       return campaign === undefined ? undefined : { state: "live", campaignVersion: campaign.version };
     },
-  };
-}
-
-function createActivation(state: ActivationState): Activation {
-  let snapshot = buildSnapshot(state);
-  // The one lane (invariant 140): each publish starts after the previous one settles.
-  let lane: Promise<unknown> = Promise.resolve();
-
-  const channel: ContentChannel = {
-    current(scope) {
-      if (state.paused.has(scope.campaignId)) return undefined;
-      const pointer = state.pointers.get(scope.campaignId);
+    pointed(campaignId: string): string | undefined {
+      if (paused.has(campaignId)) return undefined;
+      const pointer = pointers.get(campaignId);
       return pointer?.state === "live" && pointer.campaignVersion !== null ? pointer.campaignVersion : undefined;
     },
   };
+}
+
+/** `previous` with every campaign in `touched` paused. It reads nothing from the archive, so the
+ *  swap a fault needs cannot itself fail (invariant 142). */
+function pausedOver(previous: Snapshot, touched: ReadonlySet<string>, generation: number): Snapshot {
+  const pausing = new Set(touched);
+  const campaigns = new Map(previous.registry.campaigns);
+  for (const campaignId of pausing) campaigns.delete(campaignId);
+  const registry: ContentRegistry = { ...previous.registry, campaigns };
+  return {
+    generation,
+    registry,
+    status: (campaignId) => (pausing.has(campaignId) ? { state: "paused" } : previous.status(campaignId)),
+    pointed: (campaignId) => (pausing.has(campaignId) ? undefined : previous.pointed(campaignId)),
+  };
+}
+
+function createActivation(context: ActivationContext, initial: LoadedState, backoff: ReloadBackoff): Activation {
+  let state = initial;
+  let snapshot = buildSnapshot(context, state);
+  // The one lane (invariant 140): each publish and each reload starts after the previous one settles.
+  let lane: Promise<unknown> = Promise.resolve();
+  // Set when a change committed (or may have) but was not activated; cleared by a reload that
+  // succeeds. While it is set, the lane reloads before it takes another change.
+  let reloadOwed = false;
+  let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+  let reloadDelay = backoff.initialMs;
+  let closed = false;
+
+  function inLane<T>(work: () => Promise<T>): Promise<T> {
+    const run = lane.then(work);
+    lane = run.catch(() => undefined);
+    return run;
+  }
+
+  const channel: ContentChannel = {
+    current: (scope) => snapshot.pointed(scope.campaignId),
+  };
+
+  function scheduleReload(): void {
+    if (closed || reloadTimer !== undefined) return;
+    const delay = reloadDelay;
+    reloadDelay = Math.min(reloadDelay * 2, backoff.maxMs);
+    reloadTimer = setTimeout(() => {
+      reloadTimer = undefined;
+      if (reloadOwed && !closed) void inLane(reloadNow);
+    }, delay);
+    reloadTimer.unref?.();
+  }
+
+  function reloadFailed(error: StoreError, detail: unknown): Outcome<void, StoreError> {
+    console.error("[game-service] the catalogue reload failed; paused campaigns stay paused", detail);
+    if (reloadOwed) scheduleReload();
+    return err(error);
+  }
+
+  /** Restores every stored epoch the archive lacks and rebuilds the state from the pointer rows.
+   *  A success clears every pause a fault set (invariant 142, S2.4). */
+  async function reloadNow(): Promise<Outcome<void, StoreError>> {
+    try {
+      const rows = await context.store.loadAll();
+      if (!rows.ok) return reloadFailed(rows.error, rows.error);
+      const next = loadState(rows.value, context.builtIn, context.archive);
+      if (!next.ok) return reloadFailed({ code: "RowUndeserializable", column: "content_epoch.stored" }, next.error);
+      const built = buildSnapshot(context, next.value);
+      state = next.value;
+      snapshot = built;
+      reloadOwed = false;
+      reloadDelay = backoff.initialMs;
+      if (reloadTimer !== undefined) clearTimeout(reloadTimer);
+      reloadTimer = undefined;
+      return ok(undefined);
+    } catch (thrown) {
+      return reloadFailed({ code: "StatementFailed", statement: "reload" }, thrown);
+    }
+  }
+
+  /** A change committed, or may have, and was not activated: every campaign it touched is paused
+   *  in the snapshot before the lane answers, and a reload is owed (invariant 142). */
+  function pauseAfterFault(touched: ReadonlySet<string>, generation: number, detail: unknown): void {
+    console.error("[game-service] a change was not activated after commit; the campaigns it touched are paused until a reload succeeds", detail);
+    for (const campaignId of touched) state.paused.add(campaignId);
+    snapshot = pausedOver(snapshot, touched, Math.max(generation, snapshot.generation));
+    reloadOwed = true;
+    scheduleReload();
+  }
 
   async function publishNow(submission: PackSubmission): Promise<Outcome<PublishReceipt, CatalogueRefusal>> {
+    if (reloadOwed) {
+      const reloaded = await reloadNow();
+      if (!reloaded.ok) return err({ code: "storage_failure" });
+    }
     const { pack } = submission;
+    const digest = canonicalDigest(submission.body);
+
+    // A retried upload whose version is already stored with the same body answers its receipt
+    // (S2.2; the full replay rule is S4.1's).
+    const storedDigest = state.versions.get(epochKey(pack.id, pack.version));
+    const stored = state.live.get(pack.id);
+    if (storedDigest === digest && stored !== undefined && stored.version === pack.version) {
+      const campaigns = [...campaignIds(pack)].sort();
+      return ok({
+        packId: pack.id,
+        version: pack.version,
+        publishSeq: stored.publishSeq,
+        live: campaigns.every((campaignId) => snapshot.status(campaignId)?.state === "live"),
+        replayed: true,
+        campaigns,
+      });
+    }
+
     const previous = state.live.get(pack.id);
     const touched = new Set<string>([...campaignIds(pack), ...(previous ? campaignIds(previous.pack) : [])]);
     const candidate: LivePackVersion = {
@@ -341,13 +492,13 @@ function createActivation(state: ActivationState): Activation {
       owner: submission.publisher,
     };
     const liveAfter = [...[...state.live.values()].filter((entry) => entry.packId !== pack.id), candidate];
-    const resolved = resolveCatalogue(liveAfter, state.builtIn, touched);
+    const resolved = resolveCatalogue(liveAfter, context.builtIn, touched);
 
     // Validated in a scratch archive holding everything the live one does (invariant 135): a held
     // key republished with other content is refused here, before anything is written (invariant 133).
-    const scratch = createContentArchive({ kinds: state.kinds, initial: state.builtIn });
-    for (const stored of state.held) {
-      if (scratch.stored(stored.form.campaign.id, stored.form.campaign.version) === undefined) scratch.restore(stored);
+    const scratch = createContentArchive({ kinds: context.kinds, initial: context.builtIn });
+    for (const held of state.held) {
+      if (scratch.stored(held.form.campaign.id, held.form.campaign.version) === undefined) scratch.restore(held);
     }
 
     const epochs: NewEpoch[] = [];
@@ -365,18 +516,18 @@ function createActivation(state: ActivationState): Activation {
         continue;
       }
       if (resolution.provider === "built-in") {
-        const version = state.builtIn.campaigns.get(campaignId)?.version;
-        const stored = version === undefined ? undefined : state.archive.stored(campaignId, version);
-        if (version === undefined || stored === undefined) {
+        const version = context.builtIn.campaigns.get(campaignId)?.version;
+        const builtInEpoch = version === undefined ? undefined : context.archive.stored(campaignId, version);
+        if (version === undefined || builtInEpoch === undefined) {
           pointers.push({ campaignId, state: "withdrawn", campaignVersion: null });
           continue;
         }
         addEpoch({
           campaignId,
           campaignVersion: version,
-          digest: stored.digest,
-          stored: toJson(stored),
-          resolutionId: state.builtIn.resolution ?? computeResolutionId([]),
+          digest: builtInEpoch.digest,
+          stored: toJson(builtInEpoch),
+          resolutionId: context.builtIn.resolution ?? computeResolutionId([]),
           packs: [],
         });
         pointers.push({ campaignId, state: "live", campaignVersion: version });
@@ -389,83 +540,105 @@ function createActivation(state: ActivationState): Activation {
         continue;
       }
       const single = packFor(source.pack, campaignId);
-      const built = buildValidatedPackRegistry([single], state.kinds);
+      const built = buildValidatedPackRegistry([single], context.kinds);
       if (!built.ok || built.value === undefined) return err({ code: "pack_invalid", errors: errorsOf(built.errors) });
       const published = scratch.publish(built.value);
       if (!published.ok) return err({ code: "pack_invalid", errors: errorsOf(published.errors) });
       const version = built.value.campaigns.get(campaignId)?.version;
-      const stored = version === undefined ? undefined : scratch.stored(campaignId, version);
-      if (version === undefined || stored === undefined) {
+      const epoch = version === undefined ? undefined : scratch.stored(campaignId, version);
+      if (version === undefined || epoch === undefined) {
         return err({ code: "pack_invalid", errors: [{ code: "campaign_missing", messageKey: "campaign_missing", path: campaignId } as ValidationError] });
       }
       addEpoch({
         campaignId,
         campaignVersion: version,
-        digest: stored.digest,
-        stored: toJson(stored),
+        digest: epoch.digest,
+        stored: toJson(epoch),
         resolutionId: built.value.resolution ?? computeResolutionId([single]),
         packs: resolution.packs,
       });
       pointers.push({ campaignId, state: "live", campaignVersion: version });
     }
 
-    const committed = await state.store.commit({
-      kind: "publish",
-      actor: submission.publisher,
-      packId: pack.id,
-      version: pack.version,
-      digest: canonicalDigest(submission.body),
-      body: submission.body,
-      source: submission.source,
-      epochs,
-      pointers,
-    });
+    let committed: Awaited<ReturnType<CatalogueStore["commit"]>>;
+    try {
+      committed = await context.store.commit({
+        kind: "publish",
+        actor: submission.publisher,
+        packId: pack.id,
+        version: pack.version,
+        digest,
+        body: submission.body,
+        source: submission.source,
+        epochs,
+        pointers,
+      });
+    } catch (thrown) {
+      // A commit that threw may or may not have reached the database: its outcome is unknown.
+      committed = err({ kind: "outcome_unknown" });
+      console.error("[game-service] a catalogue commit threw", thrown);
+    }
     if (!committed.ok) {
-      return err({ code: committed.error.kind === "outcome_unknown" ? "outcome_unknown" : "storage_failure" });
+      if (committed.error.kind !== "outcome_unknown") return err({ code: "storage_failure" });
+      pauseAfterFault(touched, snapshot.generation, { packId: pack.id, version: pack.version, cause: "outcome_unknown" });
+      return err({ code: "outcome_unknown" });
     }
     const changeSeq = committed.value.changeSeq;
 
-    // Held before any pointer names it (invariant 141).
-    let live = true;
-    for (const epoch of epochs) {
-      state.persisted.add(epochKey(epoch.campaignId, epoch.campaignVersion));
-      if (state.archive.stored(epoch.campaignId, epoch.campaignVersion) !== undefined) continue;
-      const restored = state.archive.restore(asStored(epoch.stored));
-      if (restored.outcome !== "restored") {
-        console.error("[game-service] a committed epoch did not restore; its campaign is paused", restored.ref);
-        state.paused.add(epoch.campaignId);
-        live = false;
-        continue;
+    // Held before any pointer names it (invariant 141). Nothing below changes `state` until every
+    // epoch is held and the new snapshot is built, so a fault leaves the previous pointers serving
+    // everything it did not touch.
+    try {
+      const restoredEpochs: StoredEpoch[] = [];
+      for (const epoch of epochs) {
+        if (context.archive.stored(epoch.campaignId, epoch.campaignVersion) !== undefined) continue;
+        const restored = context.archive.restore(asStored(epoch.stored));
+        if (restored.outcome !== "restored") {
+          pauseAfterFault(touched, changeSeq, { packId: pack.id, version: pack.version, epoch: restored.ref, outcome: restored.outcome });
+          return ok(receipt(pack, changeSeq, false, touched));
+        }
+        restoredEpochs.push(asStored(epoch.stored));
       }
-      state.held.push(asStored(epoch.stored));
+      const next: LoadedState = {
+        live: new Map(state.live).set(pack.id, { ...candidate, publishSeq: changeSeq }),
+        versions: new Map(state.versions).set(epochKey(pack.id, pack.version), digest),
+        pointers: new Map(state.pointers),
+        paused: new Set(state.paused),
+        persisted: new Set(state.persisted),
+        held: [...state.held, ...restoredEpochs],
+        generation: changeSeq,
+      };
+      for (const epoch of epochs) next.persisted.add(epochKey(epoch.campaignId, epoch.campaignVersion));
+      for (const pointer of pointers) {
+        next.pointers.set(pointer.campaignId, { state: pointer.state, campaignVersion: pointer.campaignVersion, changeSeq });
+      }
+      const built = buildSnapshot(context, next);
+      state = next;
+      snapshot = built;
+    } catch (thrown) {
+      pauseAfterFault(touched, changeSeq, { packId: pack.id, version: pack.version, cause: thrown });
+      return ok(receipt(pack, changeSeq, false, touched));
     }
-    state.live.set(pack.id, { ...candidate, publishSeq: changeSeq });
-    for (const pointer of pointers) {
-      state.pointers.set(pointer.campaignId, { state: pointer.state, campaignVersion: pointer.campaignVersion, changeSeq });
-    }
-    state.generation = changeSeq;
-    snapshot = buildSnapshot(state);
 
-    return ok({
-      packId: pack.id,
-      version: pack.version,
-      publishSeq: changeSeq,
-      live,
-      replayed: false,
-      campaigns: [...touched].sort(),
-    });
+    return ok(receipt(pack, changeSeq, true, touched));
   }
 
   return {
     snapshot: () => snapshot,
     channel,
-    archive: state.archive,
-    publish(submission) {
-      const run = lane.then(() => publishNow(submission));
-      lane = run.catch(() => undefined);
-      return run;
+    archive: context.archive,
+    publish: (submission) => inLane(() => publishNow(submission)),
+    reload: () => inLane(reloadNow),
+    close(): void {
+      closed = true;
+      if (reloadTimer !== undefined) clearTimeout(reloadTimer);
+      reloadTimer = undefined;
     },
   };
+}
+
+function receipt(pack: ContentPack, publishSeq: number, live: boolean, touched: ReadonlySet<string>): PublishReceipt {
+  return { packId: pack.id, version: pack.version, publishSeq, live, replayed: false, campaigns: [...touched].sort() };
 }
 
 function errorsOf(errors: readonly ValidationError[] | undefined): readonly ValidationError[] {
@@ -480,7 +653,6 @@ function errorsOf(errors: readonly ValidationError[] | undefined): readonly Vali
  * never off the thrown message. Anything else thrown is the engine's to classify.
  */
 export function startGate(activation: Activation, storage: OwnerScopedStorage, store: CatalogueStore): CreateSessionGate {
-  void activation;
   void store;
   return {
     async createSession(
@@ -490,6 +662,10 @@ export function startGate(activation: Activation, storage: OwnerScopedStorage, s
     ): Promise<StartOutcome> {
       const requested = typeof config === "object" && config !== null && !Array.isArray(config) ? (config as { readonly campaignId?: unknown }).campaignId : undefined;
       const campaignId = typeof requested === "string" ? requested : "";
+      // A paused campaign is refused before the engine is called (invariant 143).
+      if (activation.snapshot().status(campaignId)?.state === "paused") {
+        return { kind: "refused", refusal: { code: "content_paused", status: 503 } };
+      }
       const guard: StartGuard = { owner, campaignId, idempotencyKey: undefined, refusal: undefined };
       try {
         const value: unknown = await open(storage.persistence(owner, guard)).createSession(config as never);
