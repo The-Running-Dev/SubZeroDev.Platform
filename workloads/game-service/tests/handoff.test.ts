@@ -36,7 +36,7 @@ import {
   signCompact,
   signedFetch,
   STRANGER_KEY,
-  TEST_HANDOFF,
+  TEST_CATALOGUE, TEST_HANDOFF,
   TEST_KEY,
   TEST_OWNER,
   TEST_PUBLIC_KEY,
@@ -61,6 +61,7 @@ function configuration(overrides: Partial<WorkloadConfiguration> = {}): Workload
     determinism: { kind: "default" },
     otlpEndpoint: null,
     handoff: TEST_HANDOFF,
+    catalogue: TEST_CATALOGUE,
     storage: { kind: "in-memory" },
     ...overrides,
   };

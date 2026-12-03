@@ -20,11 +20,14 @@ import type {
 import type { EngineErrorCode, SemanticVersion } from "@subzerodev/service-contract";
 import type { KeyObject } from "node:crypto";
 import type {
+  ContentPack,
+  PackRef,
   ProfileStore,
   SessionInitialization,
   SessionPersistence,
   SessionStore,
   StoredSessionRecord,
+  ValidationError,
 } from "@the-running-dev/game-engine";
 export type { ProfileStore, SessionPersistence };
 export type { SessionStore };
@@ -88,6 +91,9 @@ export interface WorkloadConfiguration {
   readonly otlpEndpoint: string | null;
   readonly storage: StorageProfile;
   readonly handoff: HandoffSettings;
+  /** G4 (`design/20-contract.md`, "Start gate, owner authorization and import"). Invariant 164: the
+   *  process does not start without the default limits and the owner principal. */
+  readonly catalogue: CatalogueSettings;
 }
 
 // ---------------------------------------------------------------------------- the handoff (G3)
@@ -144,7 +150,9 @@ export interface RequestContext {
 
 export type DispatchOutcome =
   | { readonly kind: "result"; readonly value: JsonValue }
-  | { readonly kind: "error"; readonly code: EngineErrorCode };
+  | { readonly kind: "error"; readonly code: EngineErrorCode }
+  /** G4: a host refusal the start gate answered, outside the engine's error mapping (invariant 162). */
+  | { readonly kind: "refused"; readonly refusal: HostRefusal };
 
 export interface Dispatcher {
   invoke(operation: OperationId, args: ValidatedArguments): Promise<DispatchOutcome>;
@@ -325,7 +333,9 @@ export interface AccountStore {
 /** `design/g3/20-contract.md`, "game-service (TypeScript)". Every member takes the owner, and nothing
  *  that reaches a record or a blob carries it (invariant 113). */
 export interface OwnerScopedStorage {
-  persistence(owner: OwnerKey): SessionPersistence;
+  /** G4 amends it (`design/20-contract.md`): with a `guard`, the first write of a new session runs
+   *  the quota check and writes the ledger row in the same transaction (invariant 150). */
+  persistence(owner: OwnerKey, guard?: StartGuard): SessionPersistence;
   profiles(owner: OwnerKey): ProfileStore;
   readonly lifecycle: OwnedLifecycleProbe;
   account(owner: OwnerKey): AccountStore;
@@ -337,6 +347,9 @@ export interface RequestPorts {
   readonly profiles: ProfileStore;
   readonly lifecycle: LifecycleProbe;
   readonly store: SessionStore;
+  /** G4: `create-session` through the start gate, bound to this request's owner. Dispatch calls it
+   *  instead of `store.createSession` and never holds the owner itself (invariant 111). */
+  readonly start?: (config: JsonValue) => Promise<StartOutcome>;
 }
 
 // ---------------------------------------------------------------------------- store: the per-request read-version seam
@@ -533,6 +546,7 @@ export type MigrationError =
  */
 export interface DurableStore {
   readonly storage: OwnerScopedStorage;
+  readonly catalogue: CatalogueStore;
   readonly serialization: StoreSerializationHandle;
   check(): Promise<Outcome<void, StoreError>>;
   sweepOnce(): Promise<Outcome<SweepResult, StoreError>>;
@@ -581,7 +595,7 @@ export interface WireRequest {
 }
 
 export interface WireResponse {
-  readonly status: HttpStatus;
+  readonly status: HostStatus;
   readonly headers: HttpHeaders;
   readonly body: Uint8Array;
 }
@@ -599,7 +613,8 @@ export interface McpToolDescriptor {
 
 export type McpToolOutcome =
   | { readonly kind: "result"; readonly value: CanonicalJson; readonly correlation: CorrelationId }
-  | { readonly kind: "error"; readonly error: WireErrorBody };
+  | { readonly kind: "error"; readonly error: WireErrorBody }
+  | { readonly kind: "refused"; readonly refusal: HostRefusal; readonly correlation: CorrelationId };
 
 export interface McpSurface {
   listTools(): readonly McpToolDescriptor[];
@@ -613,8 +628,15 @@ export interface ComposedWorkload {
   /** The process-lived probe every request's bound probe delegates to (invariant 116). */
   readonly lifecycle: OwnedLifecycleProbe;
   readonly serialization: StoreSerializationHandle;
+  /** G4: the activation once boot has restored the catalogue, `undefined` until then. */
+  readonly catalogue: ComposedCatalogue;
   readiness(): Promise<ProbeResult>;
   close(): Promise<void>;
+}
+
+export interface ComposedCatalogue {
+  activation(): Activation | undefined;
+  readonly settings: CatalogueSettings;
 }
 
 export interface WorkloadProcess {
@@ -634,7 +656,12 @@ export type CompositionError =
   | { readonly code: "EngineVersionMismatch"; readonly contractEngineVersion: string; readonly resolvedEngineVersion: string }
   | { readonly code: "ContentRegistryInvalid"; readonly campaignId: string }
   | { readonly code: "DumpWriteFailed"; readonly path: string }
-  | { readonly code: "StorageConfigurationInvalid"; readonly setting: string };
+  | { readonly code: "StorageConfigurationInvalid"; readonly setting: string }
+  /** G4 invariant 145: a held epoch whose digest does not match fails the boot. */
+  | { readonly code: "CatalogueIntegrity"; readonly campaignId: string; readonly campaignVersion: string }
+  /** The in-memory catalogue's boot could not read its own rows: unreachable today, declared so
+   *  the boot's `storage_failure` has a startup answer that is not a guess. */
+  | { readonly code: "CatalogueUnavailable" };
 
 export type SurfaceBuildError =
   | { readonly code: "DuplicateRoute"; readonly first: string; readonly second: string }
@@ -770,6 +797,10 @@ export interface ConformanceTarget {
   readonly storage: OwnerScopedStorage;
   seedCorruptProfile(owner: OwnerKey, profileId: string): Promise<void>;
   seedProfileWriteFailure(owner: OwnerKey, profileId: string): Promise<void>;
+  /** G4 (S1.12): the ledger rows `owner` holds, so the guarded write's suite can count them. */
+  ledgerCount(owner: OwnerKey): Promise<number>;
+  /** G4 (S1.12): sets `owner`'s monthly start limit, as an owner override would. */
+  seedSessionLimit(owner: OwnerKey, sessionsPerMonth: number): Promise<void>;
 }
 
 /**
@@ -781,3 +812,280 @@ export type ConformanceError =
   | { readonly code: "MethodDiverged"; readonly method: string; readonly target: string; readonly detail: string }
   | { readonly code: "SeamUnavailable"; readonly method: string }
   | { readonly code: "CallerPropertyViolated"; readonly method: string; readonly observed: string };
+
+// ---------------------------------------------------------------------------- G4: catalogue, publishing and metering
+
+/**
+ * `design/20-contract.md`, "Catalogue, activation and the start gate (TypeScript)". Slices add the
+ * members they deliver: S1 declares the publish path, boot and the start gate; take-down, pause,
+ * overrides, suspension, reports and the import arrive with the slices that build them.
+ */
+
+/** The statuses the host answers beyond the contract package's own `HttpStatus` (G4's error table). */
+export type HostStatus = HttpStatus | 201 | 403 | 410 | 413 | 422;
+
+/** A refusal the host answers on the game surface in the two-member `{code, correlation}` envelope,
+ *  as `assertion_refused` is (invariant 162). */
+export interface HostRefusal {
+  readonly code: "session_limit_reached" | "quota_unavailable";
+  readonly status: HostStatus;
+  /** Whole seconds; written as `Retry-After`. */
+  readonly retryAfterSeconds?: number;
+}
+
+/** What the start gate answers: the engine's own return value, or a host refusal. A throw that is
+ *  not a refusal (a `SessionStoreError`) propagates to Dispatch's classification unchanged. */
+export type StartOutcome =
+  | { readonly kind: "started"; readonly value: unknown }
+  | { readonly kind: "refused"; readonly refusal: HostRefusal };
+
+/** `startGate`'s product. `open` composes a session layer over the persistence the gate hands it. */
+export interface CreateSessionGate {
+  createSession(
+    owner: OwnerKey,
+    config: JsonValue,
+    open: (persistence: SessionPersistence) => SessionStore,
+  ): Promise<StartOutcome>;
+}
+
+export type LimitKind = "packs_live" | "sessions_per_month";
+
+export interface Limits {
+  readonly packsLive: number;
+  readonly sessionsPerMonth: number;
+}
+
+export interface LimitOverride {
+  readonly packsLive: number | null;
+  readonly sessionsPerMonth: number | null;
+}
+
+export type StartRefusal =
+  | { readonly kind: "limit_reached"; readonly limit: number; readonly resetsAt: Date }
+  | { readonly kind: "duplicate"; readonly sessionId: string; readonly campaignId: string }
+  | { readonly kind: "quota_unavailable" };
+
+/** Passed to `persistence(owner, guard)`. The adapter records why it refused on `refusal` and
+ *  throws; the gate answers from it, never from the thrown message (decision log, "The quota check
+ *  runs in the session adapter's first write"). */
+export interface StartGuard {
+  readonly owner: OwnerKey;
+  readonly campaignId: string;
+  readonly idempotencyKey: string | undefined;
+  refusal: StartRefusal | undefined;
+}
+
+export interface LedgerEntry {
+  readonly sessionId: string;
+  readonly campaignId: string;
+  /** `YYYY-MM-01`, the database's UTC month (invariant 153). */
+  readonly month: string;
+  readonly startedAt: Date;
+}
+
+// The persisted rows, as `CatalogueStore` reads them back (`design/20-contract.md`, "Persisted schemas").
+
+export interface PackRow {
+  readonly packId: string;
+  readonly owner: OwnerKey;
+  readonly takenDownSeq: number | null;
+  readonly takenDownAt: Date | null;
+}
+
+export interface PackVersionRow {
+  readonly packId: string;
+  readonly version: string;
+  readonly changeSeq: number;
+  readonly digest: string;
+  readonly body: JsonValue;
+  readonly source: "upload" | "import";
+  readonly publishedAt: Date;
+}
+
+export interface EpochRow {
+  readonly campaignId: string;
+  readonly campaignVersion: string;
+  readonly digest: string;
+  /** The engine's `StoredEpoch`, as JSON. */
+  readonly stored: JsonValue;
+  readonly resolutionId: string;
+  /** The ordered pack refs the epoch was built from (`[]` for the built-in provider). */
+  readonly packs: readonly PackRef[];
+  readonly changeSeq: number;
+}
+
+export interface PointerRow {
+  readonly campaignId: string;
+  readonly state: "live" | "withdrawn";
+  readonly campaignVersion: string | null;
+  readonly changeSeq: number;
+}
+
+export interface CatalogueRows {
+  readonly packs: readonly PackRow[];
+  readonly versions: readonly PackVersionRow[];
+  /** In `changeSeq` order. */
+  readonly epochs: readonly EpochRow[];
+  readonly pointers: readonly PointerRow[];
+}
+
+export interface NewEpoch {
+  readonly campaignId: string;
+  readonly campaignVersion: string;
+  readonly digest: string;
+  readonly stored: JsonValue;
+  readonly resolutionId: string;
+  readonly packs: readonly PackRef[];
+}
+
+export interface NewPointer {
+  readonly campaignId: string;
+  readonly state: "live" | "withdrawn";
+  readonly campaignVersion: string | null;
+}
+
+/** One catalogue change: everything it writes commits in one transaction under one sequence
+ *  number (invariants 136, 139). */
+export interface CatalogueChange {
+  readonly kind: "publish";
+  readonly actor: OwnerKey;
+  readonly packId: string;
+  readonly version: string;
+  readonly digest: string;
+  readonly body: JsonValue;
+  readonly source: "upload" | "import";
+  /** Epochs not already held, in the order they are restored. */
+  readonly epochs: readonly NewEpoch[];
+  readonly pointers: readonly NewPointer[];
+}
+
+export interface CommittedChange {
+  readonly changeSeq: number;
+  readonly committedAt: Date;
+}
+
+/** `refused`: the transaction rolled back. `outcome_unknown`: the commit's result was lost. */
+export type CommitFailure =
+  | { readonly kind: "refused"; readonly error: StoreError }
+  | { readonly kind: "outcome_unknown" };
+
+/** S1's members. Later slices add `liveCount`, `setOverride`, `suspended`, `setSuspended`,
+ *  `addReport`, `listReports`, `findStart`, `importRecord` and `writeImportRecord`. */
+export interface CatalogueStore {
+  loadAll(): Promise<Outcome<CatalogueRows, StoreError>>;
+  commit(change: CatalogueChange): Promise<Outcome<CommittedChange, CommitFailure>>;
+  /** The defaults with the account's override applied, member by member. */
+  limits(account: OwnerKey): Promise<Outcome<Limits, StoreError>>;
+}
+
+/** One live pack version as the resolver reads it. */
+export interface LivePackVersion {
+  readonly packId: string;
+  readonly version: string;
+  readonly publishSeq: number;
+  readonly pack: ContentPack;
+  readonly owner: OwnerKey;
+}
+
+export interface CampaignResolution {
+  readonly campaignId: string;
+  /** The ordered packs the campaign is built from; empty when the built-in provides it. */
+  readonly packs: readonly PackRef[];
+  readonly provider: PackRef | "built-in";
+}
+
+export type CampaignStatus =
+  | { readonly state: "live"; readonly campaignVersion: string }
+  | { readonly state: "withdrawn" }
+  | { readonly state: "paused" };
+
+export interface CatalogueSnapshot {
+  readonly generation: number;
+  status(campaignId: string): CampaignStatus | undefined;
+  readonly registry: import("@the-running-dev/game-engine").ContentRegistry;
+}
+
+export interface PackSubmission {
+  readonly publisher: OwnerKey;
+  readonly pack: ContentPack;
+  /** The pack's wire form, persisted as the version row's body. */
+  readonly body: JsonValue;
+  readonly source: "upload" | "import";
+}
+
+export interface PublishReceipt {
+  readonly packId: string;
+  readonly version: string;
+  readonly publishSeq: number;
+  readonly live: boolean;
+  readonly replayed: boolean;
+  readonly campaigns: readonly string[];
+}
+
+export type CatalogueRefusal =
+  | { readonly code: "pack_invalid"; readonly errors: readonly ValidationError[] }
+  | { readonly code: "dependency_unavailable"; readonly missing: readonly PackRef[] }
+  | { readonly code: "version_exists" | "pack_id_taken" | "pack_taken_down" | "unknown_pack" }
+  | { readonly code: "pack_limit_reached"; readonly limit: number }
+  | { readonly code: "storage_failure" | "outcome_unknown" };
+
+/** S1's members, plus `archive` — the live archive the engine is composed over, which the contract
+ *  leaves implicit (`design/90-decisions.md`, "Activation exposes its live archive"). */
+export interface Activation {
+  snapshot(): CatalogueSnapshot;
+  readonly channel: import("@the-running-dev/game-engine").ContentChannel;
+  readonly archive: import("@the-running-dev/game-engine").ResolutionArchive;
+  publish(submission: PackSubmission): Promise<Outcome<PublishReceipt, CatalogueRefusal>>;
+}
+
+export type BootFailure =
+  | { readonly kind: "integrity_failure"; readonly campaignId: string; readonly campaignVersion: string }
+  | { readonly kind: "storage_failure" };
+
+export interface ImportSettings {
+  readonly source: string;
+  readonly manifestUrl: URL;
+  readonly intervalSeconds: number;
+}
+
+export interface CatalogueSettings {
+  readonly defaults: Limits;
+  readonly owner: OwnerKey;
+  readonly uploadMaxBytes: number;
+  readonly import: ImportSettings | undefined;
+}
+
+export const DEFAULT_UPLOAD_MAX_BYTES = 4_194_304;
+
+/** Invariant 164: each of the four required settings is read here, and a missing or malformed one
+ *  is named. Every process entry point reads them through this one function, as it does storage. */
+export function catalogueSettingsFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): Outcome<CatalogueSettings, { readonly setting: string }> {
+  const count = (setting: string): number | undefined => {
+    const raw = env[setting];
+    if (raw === undefined || !/^\d+$/.test(raw.trim())) return undefined;
+    const value = Number(raw.trim());
+    return Number.isSafeInteger(value) ? value : undefined;
+  };
+  const packsLive = count("GAME_SERVICE_DEFAULT_PACKS_LIVE");
+  if (packsLive === undefined) return err({ setting: "GAME_SERVICE_DEFAULT_PACKS_LIVE" });
+  const sessionsPerMonth = count("GAME_SERVICE_DEFAULT_SESSIONS_PER_MONTH");
+  if (sessionsPerMonth === undefined) return err({ setting: "GAME_SERVICE_DEFAULT_SESSIONS_PER_MONTH" });
+  const issuer = env["GAME_SERVICE_OWNER_ISSUER"]?.trim();
+  if (!issuer) return err({ setting: "GAME_SERVICE_OWNER_ISSUER" });
+  const subject = env["GAME_SERVICE_OWNER_SUBJECT"]?.trim();
+  if (!subject) return err({ setting: "GAME_SERVICE_OWNER_SUBJECT" });
+  let uploadMaxBytes = DEFAULT_UPLOAD_MAX_BYTES;
+  if (env["GAME_SERVICE_UPLOAD_MAX_BYTES"] !== undefined) {
+    const parsed = count("GAME_SERVICE_UPLOAD_MAX_BYTES");
+    if (parsed === undefined || parsed === 0) return err({ setting: "GAME_SERVICE_UPLOAD_MAX_BYTES" });
+    uploadMaxBytes = parsed;
+  }
+  return ok({
+    defaults: { packsLive, sessionsPerMonth },
+    owner: { issuer, subject },
+    uploadMaxBytes,
+    import: undefined,
+  });
+}

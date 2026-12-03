@@ -21,7 +21,7 @@ import {
   RawSchemaClient,
 } from "./support/database.js";
 import type { DurableStoreConfiguration, StorageProfile, WorkloadConfiguration } from "../src/types.js";
-import { TEST_HANDOFF, TEST_OWNER } from "./support/handoff.js";
+import { TEST_CATALOGUE, TEST_HANDOFF, TEST_OWNER } from "./support/handoff.js";
 
 describe("S4.6 — the assumed forward-timeout bound still exceeds the real edge's configured timeout", () => {
   it("stays a wide margin above tests/support/hosted-edge.ts's GameEdge__ForwardTimeout", () => {
@@ -39,6 +39,7 @@ function baseConfiguration(storage: StorageProfile): WorkloadConfiguration {
     determinism: { kind: "default" },
     otlpEndpoint: null,
     handoff: TEST_HANDOFF,
+    catalogue: TEST_CATALOGUE,
     storage,
   };
 }

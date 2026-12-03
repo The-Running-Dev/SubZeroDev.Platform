@@ -10,7 +10,7 @@ import type { SessionStore } from "@the-running-dev/game-engine";
 
 import { compose } from "../../src/compose.js";
 import type { WorkloadConfiguration } from "../../src/types.js";
-import { TEST_HANDOFF, TEST_OWNER } from "./handoff.js";
+import { TEST_CATALOGUE, TEST_HANDOFF, TEST_OWNER } from "./handoff.js";
 
 export const CAMPAIGN_ID = WORLD_GRAPH_MVP_CAMPAIGN_ID;
 
@@ -19,6 +19,7 @@ const CONFIGURATION: WorkloadConfiguration = {
   determinism: { kind: "default" },
   otlpEndpoint: null,
   handoff: TEST_HANDOFF,
+  catalogue: TEST_CATALOGUE,
   storage: { kind: "in-memory" },
 };
 

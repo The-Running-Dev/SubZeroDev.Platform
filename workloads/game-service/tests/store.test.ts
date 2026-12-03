@@ -553,10 +553,15 @@ describe("S3.16 — migrateToHead is idempotent and safe under concurrent caller
           "select table_name from information_schema.tables where table_schema = current_schema() and table_type = 'BASE TABLE'",
         );
         const names = tables.rows.map((row) => row.table_name).sort();
-        expect(names).toEqual(["pgmigrations", "profile", "profile_achievement", "profile_kind_data", "profile_terminal", "save", "session"].sort());
+        expect(names).toEqual([
+            "pgmigrations", "profile", "profile_achievement", "profile_kind_data", "profile_terminal", "save", "session",
+            // G4's catalogue, ledger and owner tables (migration 6).
+            "account_limit", "campaign_pointer", "catalogue_change", "content_epoch", "content_import", "pack",
+            "pack_report", "pack_version", "publishing_suspension", "session_start",
+          ].sort());
 
         const migrationRows = await raw.query("select * from pgmigrations");
-        expect(migrationRows.rows).toHaveLength(5);
+        expect(migrationRows.rows).toHaveLength(6);
       } finally {
         await raw.close();
       }

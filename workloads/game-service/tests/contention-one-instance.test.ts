@@ -31,7 +31,7 @@ import {
   openTestPool,
 } from "./support/database.js";
 import type { TestSchema } from "./support/database.js";
-import { TEST_HANDOFF, TEST_OWNER } from "./support/handoff.js";
+import { TEST_CATALOGUE, TEST_HANDOFF, TEST_OWNER } from "./support/handoff.js";
 
 const ENGINE_VERSION_UNDER_TEST = ENGINE_VERSION as unknown as SemanticVersion;
 
@@ -41,6 +41,7 @@ function baseConfiguration(storage: StorageProfile): WorkloadConfiguration {
     determinism: { kind: "default" },
     otlpEndpoint: null,
     handoff: TEST_HANDOFF,
+    catalogue: TEST_CATALOGUE,
     storage,
   };
 }

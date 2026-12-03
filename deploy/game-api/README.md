@@ -81,7 +81,11 @@ Two kinds, neither ever in the repository:
     "GAME_API_TOKEN_ISSUER": "https://id.subzerodev.com/realms/members",
     "GAME_API_TOKEN_JWKS": "<the realm's JWKS JSON, as one string>",
     "GAME_API_TOKEN_AUDIENCE": "https://game-api.subzerodev.com/",
-    "GAME_API_VERIFICATION_KEY_PEM_B64": "<base64 of game-api-verification-key.pem>"
+    "GAME_API_VERIFICATION_KEY_PEM_B64": "<base64 of game-api-verification-key.pem>",
+    "GAME_API_DEFAULT_PACKS_LIVE": "25",
+    "GAME_API_DEFAULT_SESSIONS_PER_MONTH": "300",
+    "GAME_API_OWNER_ISSUER": "https://id.subzerodev.com/realms/operators",
+    "GAME_API_OWNER_SUBJECT": "<the owner's subject in the operators realm>"
   },
   "secrets": {
     "GAME_API_SIGNING_KEY_PEM_B64": "<written by New-SigningKey.ps1>"
@@ -91,7 +95,10 @@ Two kinds, neither ever in the repository:
 
 `GAME_API_TOKEN_AUDIENCE` must equal the identity provider's `IDP_GAME_AUDIENCE`
 ([`deploy/identity-provider`, "Admin sessions"](../identity-provider/README.md#admin-sessions)); a token
-whose audience differs is refused. `GAME_API_HANDOFF_LIFETIME` (default `00:00:30`) is optional in `env`. Both `initial_images` come from one
+whose audience differs is refused. `GAME_API_DEFAULT_PACKS_LIVE` and `GAME_API_DEFAULT_SESSIONS_PER_MONTH`
+are the per-account limits game-service applies where no override is stored; `GAME_API_OWNER_ISSUER` and
+`GAME_API_OWNER_SUBJECT` name the catalogue owner. None has a default: game-service stops at startup naming
+a missing one. `GAME_API_HANDOFF_LIFETIME` (default `00:00:30`) is optional in `env`. Both `initial_images` come from one
 `main` run of `.github/workflows/container.yml` (the `edge` and `service` jobs' digests); they are used only
 when the stacks are created. The plan refuses a missing value, a tag in place of a digest, and a key id that
 could name a path.

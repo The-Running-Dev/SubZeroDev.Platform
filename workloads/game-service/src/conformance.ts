@@ -33,6 +33,8 @@ import type {
 import type { Campaign, StoryGraphCampaignSource } from "@the-running-dev/game-engine/authoring";
 import { Pool } from "pg";
 import { quoteIdentifier } from "./migrations.js";
+import { createInMemoryCatalogueStore } from "./catalogue-store.js";
+import type { InMemoryLedger } from "./catalogue-store.js";
 import { IMPLICIT_TENANT_ID, openDurableStore } from "./store.js";
 import { DEFAULT_LIFECYCLE_BOUNDS, err, ok } from "./types.js";
 import type {
@@ -40,10 +42,12 @@ import type {
   ConformanceError,
   ConformanceTarget,
   DurableStoreConfiguration,
+  Limits,
   Outcome,
   OwnerKey,
   OwnerScopedStorage,
   SemanticVersion,
+  StartGuard,
 } from "./types.js";
 
 /** The two owners `runPortConformance` runs every assertion under (`20-contract.md`, "Port
@@ -814,6 +818,106 @@ export async function runPortConformance(target: ConformanceTarget): Promise<Out
   return ok(undefined);
 }
 
+// ---------------------------------------------------------------------------- G4 S1.12: the guarded first write
+
+function startRecord(sessionId: string): StoredSessionRecord {
+  return {
+    sessionId,
+    blob: JSON.stringify({ marker: sessionId }),
+    audience: "player",
+    attemptCounter: 1,
+    replayCompatible: true,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    revision: 0,
+  };
+}
+
+function guardFor(owner: OwnerKey): StartGuard {
+  return { owner, campaignId: FIXTURE_CAMPAIGN_ID, idempotencyKey: undefined, refusal: undefined };
+}
+
+function diverged(target: ConformanceTarget, method: string, detail: string): Outcome<void, ConformanceError> {
+  return err({ code: "MethodDiverged", method, target: target.label, detail });
+}
+
+/**
+ * The guarded first write (`design/20-contract.md`, invariants 150 and 151), asserted identically
+ * against both stores (S1.12). Each run uses owners of its own, so it never meets the ledger rows of
+ * an earlier run against the same schema.
+ */
+export async function runGuardedStartConformance(target: ConformanceTarget): Promise<Outcome<void, ConformanceError>> {
+  const owner: OwnerKey = { issuer: "conformance", subject: freshId("guarded-owner") };
+  const other: OwnerKey = { issuer: "conformance", subject: freshId("guarded-other") };
+  await target.seedSessionLimit(owner, 2);
+  await target.seedSessionLimit(other, 1);
+
+  // A start under the limit writes the session and exactly one ledger row.
+  const firstId = freshId("guarded-session");
+  const first = target.storage.persistence(owner, guardFor(owner));
+  await first.sessions.put(startRecord(firstId));
+  if ((await target.storage.persistence(owner).sessions.get(firstId)) === undefined) {
+    return diverged(target, "sessions.put(guarded)", "a guarded start under the limit wrote no session");
+  }
+  if ((await target.ledgerCount(owner)) !== 1) {
+    return diverged(target, "sessions.put(guarded)", "a guarded start under the limit did not write exactly one ledger row");
+  }
+
+  // Only the first write is guarded: later writes of the same session, guarded handle or not, add
+  // no ledger row.
+  await first.sessions.put({ ...startRecord(firstId), revision: 1 });
+  // A fresh handle reads before it writes, as every per-request store does: the durable write is
+  // guarded by the row version the read observed.
+  const plain = target.storage.persistence(owner);
+  await plain.sessions.get(firstId);
+  await plain.sessions.put({ ...startRecord(firstId), revision: 2 });
+  if ((await target.ledgerCount(owner)) !== 1) {
+    return diverged(target, "sessions.put", "a write after the first one added a ledger row");
+  }
+
+  // A plain write of a new session (load, branch, resume) is not a start.
+  await target.storage.persistence(owner).sessions.put(startRecord(freshId("unguarded-session")));
+  if ((await target.ledgerCount(owner)) !== 1) {
+    return diverged(target, "sessions.put", "an unguarded write of a new session added a ledger row");
+  }
+
+  await target.storage.persistence(owner, guardFor(owner)).sessions.put(startRecord(freshId("guarded-session")));
+  if ((await target.ledgerCount(owner)) !== 2) {
+    return diverged(target, "sessions.put(guarded)", "the second start under a limit of 2 did not count");
+  }
+
+  // At the limit: refused on the guard, nothing written.
+  const refusedId = freshId("refused-session");
+  const refusedGuard = guardFor(owner);
+  let threw = false;
+  try {
+    await target.storage.persistence(owner, refusedGuard).sessions.put(startRecord(refusedId));
+  } catch {
+    threw = true;
+  }
+  const refusal = refusedGuard.refusal;
+  if (!threw || refusal === undefined || refusal.kind !== "limit_reached" || refusal.limit !== 2) {
+    return diverged(target, "sessions.put(guarded)", "a start at the limit was not refused limit_reached on the guard");
+  }
+  if (refusal.resetsAt.getUTCDate() !== 1 || refusal.resetsAt.getUTCHours() !== 0 || refusal.resetsAt.getTime() <= Date.now()) {
+    return diverged(target, "sessions.put(guarded)", "the refusal's resetsAt is not the start of a coming UTC month");
+  }
+  if ((await target.storage.persistence(owner).sessions.get(refusedId)) !== undefined) {
+    return diverged(target, "sessions.put(guarded)", "a refused start left a session row");
+  }
+  if ((await target.ledgerCount(owner)) !== 2) {
+    return diverged(target, "sessions.put(guarded)", "a refused start wrote a ledger row");
+  }
+
+  // Another account's limit is its own.
+  await target.storage.persistence(other, guardFor(other)).sessions.put(startRecord(freshId("other-session")));
+  if ((await target.ledgerCount(other)) !== 1 || (await target.ledgerCount(owner)) !== 2) {
+    return diverged(target, "sessions.put(guarded)", "one account's start counted against, or was refused by, another's");
+  }
+
+  return ok(undefined);
+}
+
 // ---------------------------------------------------------------------------- the reference (in-memory) target
 
 /** The reference target's `persistence` is the workload's own map-backed implementation, not the
@@ -822,6 +926,9 @@ export async function runPortConformance(target: ConformanceTarget): Promise<Out
  *  three lines (`20-contract.md`: "the engine exports the `SessionPersistence` type and no
  *  implementation of it"). */
 interface ReferencePersistence extends SessionPersistence {
+  /** Synchronous session access, so the guarded first write is one step (invariant 150). */
+  holdsSession(sessionId: string): boolean;
+  putSessionNow(record: StoredSessionRecord): void;
   /** This owner's saves as the account listing reports them, newest first. */
   accountSaves(): AccountSaveEntry[];
   /** Every session and save this owner holds. */
@@ -851,6 +958,10 @@ function inMemoryReferencePersistence(): ReferencePersistence {
       sessions.clear();
       saves.clear();
       createdAt.clear();
+    },
+    holdsSession: (sessionId) => sessions.has(sessionId),
+    putSessionNow: (record) => {
+      sessions.set(record.sessionId, record);
     },
     sessions: {
       get: async (sessionId) => sessions.get(sessionId),
@@ -948,8 +1059,38 @@ function inMemoryOwnerState(): InMemoryOwnerState {
   };
 }
 
+/** `persistence` with the guarded first write (invariants 150, 151): the first put of a session the
+ *  owner does not hold goes through the ledger; every other call is the plain persistence's. The
+ *  in-memory target holds one session map per owner, so another owner's id is not a collision here. */
+function guardedReferencePersistence(
+  plain: ReferencePersistence,
+  guard: StartGuard,
+  ledger: InMemoryLedger,
+  limit: () => number,
+): SessionPersistence {
+  let pending = true;
+  return {
+    sessions: {
+      get: (sessionId) => plain.sessions.get(sessionId),
+      put: async (record) => {
+        if (pending && !plain.holdsSession(record.sessionId)) {
+          pending = false;
+          ledger.start(guard, record.sessionId, limit(), () => plain.putSessionNow(record));
+          return;
+        }
+        await plain.sessions.put(record);
+      },
+    },
+    saves: plain.saves,
+  };
+}
+
+/** The defaults the targets start every owner at: high enough that no G2/G3 check meets them. */
+export const CONFORMANCE_LIMITS: Limits = { packsLive: 1000, sessionsPerMonth: 100_000 };
+
 export function inMemoryConformanceTarget(): ConformanceTarget {
   const owners = new Map<string, InMemoryOwnerState>();
+  const catalogue = createInMemoryCatalogueStore(CONFORMANCE_LIMITS);
   const stateFor = (owner: OwnerKey): InMemoryOwnerState => {
     // The pair, not the subject alone: two issuers may mint the same subject.
     const key = JSON.stringify([owner.issuer, owner.subject]);
@@ -962,7 +1103,10 @@ export function inMemoryConformanceTarget(): ConformanceTarget {
   };
 
   const storage: OwnerScopedStorage = {
-    persistence: (owner) => stateFor(owner).persistence,
+    persistence: (owner, guard) =>
+      guard === undefined
+        ? stateFor(owner).persistence
+        : guardedReferencePersistence(stateFor(owner).persistence, guard, catalogue.ledger, () => catalogue.limitsNow(guard.owner).sessionsPerMonth),
     profiles: (owner) => stateFor(owner).profiles,
     // An in-memory row never expires, so the probe answers `live` or `absent`; an owner that holds
     // no such row gets `absent` whoever else does (invariant 115).
@@ -991,6 +1135,12 @@ export function inMemoryConformanceTarget(): ConformanceTarget {
     },
     async seedProfileWriteFailure(owner: OwnerKey, profileId: string): Promise<void> {
       stateFor(owner).seedWriteFailure(profileId);
+    },
+    async ledgerCount(owner: OwnerKey): Promise<number> {
+      return catalogue.ledger.count(owner);
+    },
+    async seedSessionLimit(owner: OwnerKey, sessionsPerMonth: number): Promise<void> {
+      catalogue.setOverrideNow(owner, { packsLive: null, sessionsPerMonth });
     },
   };
 }
@@ -1050,7 +1200,7 @@ export async function openDurableConformanceTarget(
   configuration: DurableStoreConfiguration,
   engineVersion: SemanticVersion,
 ): Promise<Outcome<DurableConformanceTarget, ConformanceError>> {
-  const opened = await openDurableStore(configuration, engineVersion);
+  const opened = await openDurableStore(configuration, engineVersion, CONFORMANCE_LIMITS);
   if (!opened.ok) {
     return err({ code: "SeamUnavailable", method: "openDurableStore" });
   }
@@ -1091,6 +1241,21 @@ export async function openDurableConformanceTarget(
       await seedPool.query(
         "insert into conformance_write_block (tenant_id, owner_issuer, owner_subject, profile_id) values ($1, $2, $3, $4) on conflict do nothing",
         [tenantId, owner.issuer, owner.subject, profileId],
+      );
+    },
+    async ledgerCount(owner: OwnerKey): Promise<number> {
+      const result = await seedPool.query<{ n: number }>(
+        "select count(*)::int as n from session_start where tenant_id = $1 and owner_issuer = $2 and owner_subject = $3",
+        [tenantId, owner.issuer, owner.subject],
+      );
+      return result.rows[0]?.n ?? 0;
+    },
+    async seedSessionLimit(owner: OwnerKey, sessionsPerMonth: number): Promise<void> {
+      await seedPool.query(
+        "insert into account_limit (tenant_id, owner_issuer, owner_subject, packs_live, sessions_per_month, set_at) " +
+          "values ($1, $2, $3, null, $4, now()) " +
+          "on conflict (tenant_id, owner_issuer, owner_subject) do update set sessions_per_month = excluded.sessions_per_month, set_at = now()",
+        [tenantId, owner.issuer, owner.subject, sessionsPerMonth],
       );
     },
     async close(): Promise<void> {

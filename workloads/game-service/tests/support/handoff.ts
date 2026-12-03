@@ -11,7 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { ASSERTION_HEADER } from "../../src/handoff.js";
-import type { HandoffSettings, IncomingRequestLine, OwnerKey } from "../../src/types.js";
+import { DEFAULT_UPLOAD_MAX_BYTES } from "../../src/types.js";
+import type { CatalogueSettings, HandoffSettings, IncomingRequestLine, OwnerKey } from "../../src/types.js";
 
 export { ASSERTION_HEADER };
 
@@ -128,6 +129,19 @@ export function signedFetch(url: string, init: RequestInit = {}): Promise<Respon
   return fetch(url, { ...init, headers });
 }
 
+/** The catalogue owner a workload under test is configured with (invariant 164). Distinct from
+ *  `TEST_OWNER`, so a member's request never reaches an owner route by accident. */
+export const TEST_CATALOGUE_OWNER: OwnerKey = { issuer: "https://operators.test", subject: "catalogue-owner" };
+
+/** The catalogue settings every in-process workload under test starts with: limits high enough
+ *  that no G2 or G3 proof meets them. */
+export const TEST_CATALOGUE: CatalogueSettings = {
+  defaults: { packsLive: 1000, sessionsPerMonth: 100_000 },
+  owner: TEST_CATALOGUE_OWNER,
+  uploadMaxBytes: DEFAULT_UPLOAD_MAX_BYTES,
+  import: undefined,
+};
+
 let keysDirectory: string | null = null;
 
 /** The environment a spawned workload reads its handoff settings from. The public key is written
@@ -144,6 +158,17 @@ export function handoffEnvironment(): Record<string, string> {
     GAME_SERVICE_HANDOFF_KEYS_DIR: keysDirectory,
     GAME_SERVICE_HANDOFF_ISSUER: TEST_ISSUER,
     GAME_SERVICE_HANDOFF_AUDIENCE: TEST_AUDIENCE,
+    ...catalogueEnvironment(),
+  };
+}
+
+/** The environment a spawned workload reads its catalogue settings from (invariant 164). */
+export function catalogueEnvironment(settings: CatalogueSettings = TEST_CATALOGUE): Record<string, string> {
+  return {
+    GAME_SERVICE_DEFAULT_PACKS_LIVE: String(settings.defaults.packsLive),
+    GAME_SERVICE_DEFAULT_SESSIONS_PER_MONTH: String(settings.defaults.sessionsPerMonth),
+    GAME_SERVICE_OWNER_ISSUER: settings.owner.issuer,
+    GAME_SERVICE_OWNER_SUBJECT: settings.owner.subject,
   };
 }
 

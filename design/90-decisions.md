@@ -17,6 +17,43 @@ belongs in `docs/docs/adr/`.
 
 ---
 
+### 2026-12-04 — A stored epoch's version is the engine's content address
+
+Context: S1 found that the engine's archive keys an epoch by a digest of its resolved content, not by
+the campaign version string the pack declares. The contract's table had `content_epoch.campaign_version`
+as a host value.
+Chosen: `content_epoch.campaign_version` holds the engine's content address, and a live pointer holds
+the same value. The contract's table now says so. The pack's own version stays on `pack_version`.
+Rejected: **storing the pack's version string and mapping it to the digest at boot**, which keeps a
+second key for the same epoch and lets two packs declaring one version collide.
+Reversibility: costly once epochs are stored — a migration would rewrite every key and pointer.
+
+### 2026-12-04 — Activation shares the engine's archive, and a submission keeps the pack's wire form
+
+Context: the engine is composed over one content archive and resolves sessions through it. The
+contract's `Activation` restored epochs into an archive it did not expose, and `PackSubmission`
+carried only the parsed pack.
+Chosen: `bootActivation` takes the engine's archive (making its own when omitted), and `Activation`
+exposes it as `archive`, so a publish's epochs are playable by the engine that serves the next start.
+`PackSubmission` carries `body`, the wire form the version row persists.
+Rejected: **a second archive copied into the engine after each publish**, which opens a window where
+the snapshot points at an epoch the engine cannot resolve. **Re-serialising the parsed pack for the
+row**, which stores something the publisher never sent.
+Reversibility: cheap — both are additions to internal interfaces.
+
+### 2026-12-04 — A catalogue boot after startup leaves the service not ready instead of exiting
+
+Context: invariant 145 fails the boot on an integrity failure, and the contract had the process not
+start. A durable store unreachable at startup connects later, under the startup backoff (G2), so its
+catalogue boots after the process is already serving probes.
+Chosen: a boot at startup that fails integrity fails composition, as before (`CatalogueIntegrity`). A
+later boot that fails integrity leaves the process live and not ready, naming the epoch, and does not
+retry. A boot that cannot read the catalogue answers not ready, `catalogue_boot_failed`, and retries on
+the reconnect interval; at startup it is `CatalogueUnavailable`.
+Rejected: **exiting the process from the background connect**, which turns a data fault into a restart
+loop that the orchestrator hides. **Retrying an integrity failure**, which no retry can fix.
+Reversibility: cheap.
+
 ### 2026-12-03 — Owner ruling: the default limits are 25 live packs and 300 starts a month, and the owner is the operators-realm principal
 
 Context: invariant 164 makes startup refuse without the default limits and the owner principal, and

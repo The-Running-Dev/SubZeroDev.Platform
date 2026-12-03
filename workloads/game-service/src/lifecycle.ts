@@ -21,17 +21,20 @@ import { buildHttpSurface } from "./http-surface.js";
 import { buildMcpSurface } from "./mcp-surface.js";
 import { createDispatcher } from "./dispatch.js";
 import { compose, writeDeterminismDump } from "./compose.js";
+import { decodePack } from "./catalogue.js";
 import { loadContract, validateContract } from "./contract.js";
 import { ASSERTION_HEADER, verifyHandoff } from "./handoff.js";
 import { createTracing } from "./telemetry.js";
 import type { Tracing } from "./telemetry.js";
-import { INTERNAL_FAILURE, wireError } from "./wire-error.js";
+import { hostRefusal, INTERNAL_FAILURE, wireError } from "./wire-error.js";
 import { err, ok } from "./types.js";
 import type {
   AccountStore,
+  ComposedCatalogue,
   CompositionError,
   CorrelationId,
   HandoffSettings,
+  HostStatus,
   HttpStatus,
   HttpSurface,
   JsonValue,
@@ -143,9 +146,11 @@ interface McpRequest {
 }
 
 interface McpResponse {
-  readonly status: HttpStatus;
+  readonly status: HostStatus;
   readonly body: string;
   readonly correlation: CorrelationId;
+  /** Set only for a start-gate refusal that names when to retry (G4 invariant 162). */
+  readonly retryAfterSeconds?: number;
 }
 
 /**
@@ -201,6 +206,15 @@ async function handleMcp(contract: ContractPackage, mcp: McpSurface, request: Mc
   if (outcome.kind === "result") {
     return { status: 200, body: outcome.value as string, correlation: outcome.correlation };
   }
+  if (outcome.kind === "refused") {
+    const envelope = hostRefusal(outcome.refusal, outcome.correlation);
+    return {
+      status: envelope.status,
+      body: envelope.body,
+      correlation: envelope.correlation,
+      ...(envelope.retryAfterSeconds === undefined ? {} : { retryAfterSeconds: envelope.retryAfterSeconds }),
+    };
+  }
   // The surface has already derived the code and the correlation; re-encoding it through
   // `wireError` is what attaches the status, and produces the same bytes the wire would.
   return errorResponse(contract, outcome.error.code, outcome.error.correlation);
@@ -231,7 +245,7 @@ const ACCOUNT = "/account";
 /** The contract's status mapping carries no success status without a body, so the account surface's
  *  `204` is named here rather than added to `HttpStatus`. */
 interface AccountResponse {
-  readonly status: HttpStatus | 204;
+  readonly status: HostStatus | 204 | 404 | 409;
   readonly body: string;
   readonly correlation: CorrelationId;
 }
@@ -268,6 +282,89 @@ async function handleAccount(
   return errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
 }
 
+const ACCOUNT_PACKS = "/account/packs";
+
+/** Over the cap, the read stops and nothing is parsed (S1.6). */
+const PACK_TOO_LARGE = Symbol("pack_too_large");
+
+async function readCappedBody(message: IncomingMessage, cap: number): Promise<Uint8Array | typeof PACK_TOO_LARGE> {
+  const declared = Number.parseInt(String(message.headers["content-length"] ?? ""), 10);
+  if (Number.isFinite(declared) && declared > cap) return PACK_TOO_LARGE;
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of message as AsyncIterable<Buffer>) {
+    total += chunk.length;
+    if (total > cap) return PACK_TOO_LARGE;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+/** The account surface's refusal: the `{ code, correlation }` envelope, plus the members the error
+ *  table names (`20-contract.md`, "Error semantics"). Host codes, outside the contract's mapping. */
+function accountRefusal(
+  status: HostStatus,
+  code: string,
+  correlation: CorrelationId,
+  extra: Readonly<Record<string, JsonValue>> = {},
+): AccountResponse {
+  const encoded = canonicalEncode({ code, correlation: correlation as string, ...extra });
+  return {
+    status,
+    body: encoded.ok ? (encoded.value as string) : `{"code":"${code}","correlation":"${correlation as string}"}`,
+    correlation,
+  };
+}
+
+/**
+ * `POST /account/packs` (G4 S1): any verified principal publishes a pack it owns. The body is read
+ * against the cap before anything parses it, decoded for structure (`pack_malformed`), then handed
+ * to the activation, whose engine validation answers `pack_invalid` with the errors.
+ */
+async function handlePackUpload(
+  catalogue: ComposedCatalogue,
+  owner: OwnerKey,
+  message: IncomingMessage,
+  correlation: CorrelationId,
+): Promise<AccountResponse> {
+  const raw = await readCappedBody(message, catalogue.settings.uploadMaxBytes);
+  if (raw === PACK_TOO_LARGE) return accountRefusal(413, "pack_too_large", correlation);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(raw).toString("utf8"));
+  } catch {
+    return accountRefusal(400, "pack_malformed", correlation);
+  }
+  const decoded = decodePack(parsed);
+  if (decoded === undefined) return accountRefusal(400, "pack_malformed", correlation);
+  const activation = catalogue.activation();
+  if (activation === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const published = await activation.publish({ publisher: owner, pack: decoded.pack, body: decoded.body, source: "upload" });
+  if (!published.ok) {
+    const refusal = published.error;
+    switch (refusal.code) {
+      case "pack_invalid":
+        return accountRefusal(422, refusal.code, correlation, { errors: refusal.errors as unknown as JsonValue });
+      case "dependency_unavailable":
+        return accountRefusal(422, refusal.code, correlation, { missing: refusal.missing as unknown as JsonValue });
+      case "pack_limit_reached":
+        return accountRefusal(403, refusal.code, correlation, { limit: refusal.limit });
+      case "version_exists":
+      case "pack_id_taken":
+      case "pack_taken_down":
+        return accountRefusal(409, refusal.code, correlation);
+      case "unknown_pack":
+        return accountRefusal(404, refusal.code, correlation);
+      case "storage_failure":
+      case "outcome_unknown":
+        return accountRefusal(503, refusal.code, correlation);
+    }
+  }
+  const encoded = canonicalEncode(published.value as unknown as JsonValue);
+  if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
+  return { status: published.value.replayed ? 200 : 201, body: encoded.value as string, correlation };
+}
+
 interface RequestSurfaces {
   readonly http: HttpSurface;
   readonly mcp: McpSurface;
@@ -287,7 +384,7 @@ function surfacesFor(
   owner: OwnerKey,
 ): Outcome<RequestSurfaces, SurfaceBuildError> {
   const ports = stores.forRequest(owner);
-  const dispatcher = createDispatcher(contract, ports.store, ports.lifecycle);
+  const dispatcher = createDispatcher(contract, ports.store, ports.lifecycle, ports.start);
   const http = buildHttpSurface(contract, dispatcher);
   if (!http.ok) return http;
   const mcp = buildMcpSurface(contract, dispatcher);
@@ -301,6 +398,7 @@ function serve(
   probes: ProbeSurface,
   tracing: Tracing | null,
   handoff: HandoffSettings,
+  catalogue: ComposedCatalogue,
 ): Server {
   return createServer((message: IncomingMessage, response: ServerResponse) => {
     void (async () => {
@@ -346,6 +444,26 @@ function serve(
         message.resume();
         tracing?.startRequestSpan("game-service.request", inboundTraceParent, correlation, requestStartedAt).end();
         refuseAssertion(response, correlation);
+        return;
+      }
+
+      if (path === ACCOUNT_PACKS) {
+        const inbound = message.headers["traceparent"];
+        const inboundTraceParent = typeof inbound === "string" ? inbound : null;
+        const requestStartedAt = Date.now();
+        const correlation = correlationFrom(inboundTraceParent);
+        const result =
+          (message.method ?? "").toUpperCase() === "POST"
+            ? await handlePackUpload(catalogue, verified.value, message, correlation)
+            : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
+        // A refused or oversized body is not waited for; drained so the socket can be reused.
+        message.resume();
+        tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
+        response.writeHead(result.status, {
+          "content-type": "application/json",
+          "x-correlation-id": result.correlation as string,
+        });
+        response.end(result.body);
         return;
       }
 
@@ -406,6 +524,7 @@ function serve(
           "content-type": "application/json",
           "x-correlation-id": result.correlation as string,
         };
+        if (result.retryAfterSeconds !== undefined) headers["retry-after"] = String(result.retryAfterSeconds);
         response.writeHead(result.status, headers);
         response.end(result.body);
         return;
@@ -502,7 +621,7 @@ export async function startWorkload(
   }
 
   const host = configuration.listen.host.trim().length > 0 ? configuration.listen.host : LOOPBACK;
-  const server = serve(contract.value, composed.value.stores, probes.surface, tracing, configuration.handoff);
+  const server = serve(contract.value, composed.value.stores, probes.surface, tracing, configuration.handoff, composed.value.catalogue);
 
   const bound = await new Promise<ListenEndpoint | null>((resolve) => {
     server.once("error", () => resolve(null));

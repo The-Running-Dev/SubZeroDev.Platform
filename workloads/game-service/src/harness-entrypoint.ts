@@ -25,8 +25,8 @@
  */
 import { handoffSettingsFromEnv } from "./handoff.js";
 import { startWorkload } from "./lifecycle.js";
-import { determinismProfileFromEnv, durableStorageProfileFromEnv } from "./types.js";
-import type { HandoffSettings, StorageProfile, WorkloadConfiguration } from "./types.js";
+import { catalogueSettingsFromEnv, determinismProfileFromEnv, durableStorageProfileFromEnv } from "./types.js";
+import type { CatalogueSettings, HandoffSettings, StorageProfile, WorkloadConfiguration } from "./types.js";
 
 function storageProfile(): StorageProfile {
   // A caller that sets `GAME_SERVICE_STORAGE=durable` without both companion variables gets a
@@ -50,6 +50,15 @@ function handoffSettings(): HandoffSettings {
   return settings.value;
 }
 
+function catalogueSettings(): CatalogueSettings {
+  // Required as an operator's process requires them (G4 invariant 164): the harness sets them.
+  const settings = catalogueSettingsFromEnv(process.env);
+  if (!settings.ok) {
+    throw new Error(`the catalogue is missing ${settings.error.setting}`);
+  }
+  return settings.value;
+}
+
 function configuration(): WorkloadConfiguration {
   return {
     listen: {
@@ -63,6 +72,7 @@ function configuration(): WorkloadConfiguration {
     otlpEndpoint: process.env["GAME_SERVICE_OTLP_ENDPOINT"] ?? null,
     storage: storageProfile(),
     handoff: handoffSettings(),
+    catalogue: catalogueSettings(),
   };
 }
 

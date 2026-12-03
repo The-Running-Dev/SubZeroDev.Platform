@@ -16,7 +16,7 @@ import type { OwnerKey, StorageProfile, WorkloadProcess } from "../src/types.js"
 import { startWorkload } from "../src/lifecycle.js";
 import { configurationFor, createTestSchema, RawSchemaClient } from "./support/database.js";
 import type { TestSchema } from "./support/database.js";
-import { ASSERTION_HEADER, assertionFor, TEST_HANDOFF } from "./support/handoff.js";
+import { ASSERTION_HEADER, assertionFor, TEST_CATALOGUE, TEST_HANDOFF } from "./support/handoff.js";
 import { contract } from "./support/harness.js";
 import { openCandidate } from "./support/mixed-version.js";
 import { CAMPAIGN_ID } from "./support/real-workload.js";
@@ -211,6 +211,7 @@ async function openWorld(kind: "in-memory" | "durable"): Promise<World> {
     determinism: { kind: "default" },
     otlpEndpoint: null,
     handoff: TEST_HANDOFF,
+    catalogue: TEST_CATALOGUE,
     storage,
   });
   if (!started.ok) throw new Error(`startWorkload failed: ${JSON.stringify(started.error)}`);

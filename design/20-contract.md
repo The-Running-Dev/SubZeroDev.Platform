@@ -162,6 +162,7 @@ export interface CatalogueSnapshot {
 export interface PackSubmission {
   readonly publisher: OwnerKey;
   readonly pack: ContentPack;
+  readonly body: JsonValue;                      // the pack's wire form, kept as the version row's body
   readonly source: "upload" | "import";
 }
 
@@ -192,6 +193,7 @@ export type CatalogueRefusal =
 export interface Activation {
   snapshot(): CatalogueSnapshot;
   readonly channel: ContentChannel;              // answers from snapshot() at call time
+  readonly archive: ResolutionArchive;           // the live archive the engine is composed over
   publish(submission: PackSubmission): Promise<Outcome<PublishReceipt, CatalogueRefusal>>;
   takeDown(packId: string, actor: OwnerKey): Promise<Outcome<TakeDownReceipt, CatalogueRefusal>>;
   reload(): Promise<Outcome<void, StoreError>>;
@@ -203,6 +205,7 @@ export type BootFailure =
 
 export function bootActivation(
   store: CatalogueStore, builtIn: ContentRegistry, kinds: KindRegistry,
+  archive?: ContentArchive,                      // the engine's archive; omitted, boot makes its own
 ): Promise<Outcome<Activation, BootFailure>>;
 ```
 
@@ -331,7 +334,8 @@ Postgres sequence, `catalogue_change_seq`.
 | `catalogue_change` | `version` | `text` | null | Host |
 | `catalogue_change` | `actor_issuer`, `actor_subject` | `text` | not null | Host |
 | `catalogue_change` | `committed_at` | `timestamptz` | not null | Host |
-| `content_epoch` | `tenant_id`, `campaign_id`, `campaign_version` | `text` | not null | Host |
+| `content_epoch` | `tenant_id`, `campaign_id` | `text` | not null | Host |
+| `content_epoch` | `campaign_version` | `text` | not null | Engine (the epoch's content address, not the pack's version) |
 | `content_epoch` | `digest` | `text` | not null | Engine |
 | `content_epoch` | `stored` | `jsonb` | not null | Engine (`StoredEpoch`) |
 | `content_epoch` | `resolution_id` | `text` | not null | Engine |
@@ -340,7 +344,7 @@ Postgres sequence, `catalogue_change_seq`.
 | `content_epoch` | `created_at` | `timestamptz` | not null | Host |
 | `campaign_pointer` | `tenant_id`, `campaign_id` | `text` | not null | Host |
 | `campaign_pointer` | `state` | `text`, `live` or `withdrawn` | not null | Host |
-| `campaign_pointer` | `campaign_version` | `text` | null | Host |
+| `campaign_pointer` | `campaign_version` | `text`, an epoch's `campaign_version` | null | Host |
 | `campaign_pointer` | `change_seq` | `bigint` | not null | Host |
 | `account_limit` | `tenant_id`, `owner_issuer`, `owner_subject` | `text` | not null | Host |
 | `account_limit` | `packs_live`, `sessions_per_month` | `integer` | null | Host |
@@ -420,7 +424,8 @@ Account-surface refusals use that envelope and add the members named below.
 | `Idempotency-Key` malformed | Start gate | 400 | `idempotency_key_malformed` | No | — |
 | `Idempotency-Key` known for another campaign | Start gate | 409 | `idempotency_key_reused` | No | — |
 | Boot not complete | Composition | 503 | — | — | Not ready |
-| Stored epoch fails integrity at boot | Composition | — | — | — | The process does not start, naming the epoch |
+| Stored epoch fails integrity at boot | Composition | — | — | — | The process does not start, naming the epoch. A durable store first reached after startup boots then: the process stays live and not ready, naming the epoch |
+| Catalogue unreadable at boot | Composition | 503 | — | — | Not ready, `catalogue_boot_failed`; the boot retries |
 | Default limits or owner principal unset | Composition | — | — | — | The process does not start, naming the setting |
 | Single-instance lock not acquired in the bounded retry | Composition | — | — | — | The process does not start |
 
