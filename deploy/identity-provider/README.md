@@ -74,6 +74,7 @@ The production values, which differ from the test defaults in `workloads/identit
 |---|---|
 | `IDP_WEBAUTHN_RP_ID` | `id.subzerodev.com` |
 | `IDP_DASHBOARD_REDIRECT` | `https://dashboard.subzerodev.com/auth/callback` |
+| `IDP_DASHBOARD_MCP_AUDIENCE` | `https://dashboard.subzerodev.com/mcp`, the MCP endpoint's URL, which the Dashboard requires in an assistant's token |
 | `IDP_SMTP_HOST`, `IDP_SMTP_PORT`, `IDP_SMTP_SSL`, `IDP_SMTP_STARTTLS` | `smtp.resend.com`, `465`, `true`, `false` |
 | `IDP_SMTP_AUTH`, `IDP_SMTP_USER` | `true`, `resend` |
 | `IDP_SMTP_PASSWORD` | a Resend API key with sending access, restricted to `id-mail.subzerodev.com` |

@@ -217,4 +217,146 @@ describe.skipIf(!ops || !members)("the operators realm", () => {
     }
     expect(await check(env.kc, env.def)).toEqual([]);
   });
+
+  // ------------------------------------------------------------ assistant clients (decided 2026-12-03)
+
+  describe("assistants sign in for the Dashboard's MCP endpoint", () => {
+    const SCOPE = "dashboard:read";
+    let audience: string;
+    beforeAll(() => {
+      audience = env.def.clientScopes!.find((s) => s.name === SCOPE)!.protocolMappers!.find((m) => m.protocolMapper === "oidc-audience-mapper")!.config["included.custom.audience"]!;
+    });
+    const assistant = (clientId: string) => ({ redirect: (env.def.clients.find((c) => c.clientId === clientId)!["redirectUris"] as string[])[0]! });
+    const audOf = (payload: Record<string, unknown>): unknown[] => ([] as unknown[]).concat(payload["aud"] ?? []);
+    const scopesOf = (payload: Record<string, unknown>): string[] => String(payload["scope"] ?? "").split(" ");
+    const refresh = async (clientId: string, token: string): Promise<{ status: number; token?: string; body: string }> => {
+      const r = await fetch(`${env.issuer}/protocol/openid-connect/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: token, client_id: clientId }),
+      });
+      const body = await r.text();
+      return r.status === 200 ? { status: 200, token: (JSON.parse(body) as { refresh_token: string }).refresh_token, body } : { status: r.status, body };
+    };
+
+    it.each(["claude", "chatgpt"])("the owner's passkey and consent give %s a token the Dashboard accepts: its issuer, the MCP audience, dashboard:read and the owner", async (clientId) => {
+      const w = await walk(env, clientId, operator.username, { passkey: operator.passkey, consent: "accept", client: assistant(clientId), extra: { scope: `openid ${SCOPE}` } });
+      expect(w.tokens, describeWalk(w)).toBeDefined();
+      expect(w.trail).toContain("login-login-oauth-grant");
+      const access = decode(w.tokens!.access_token);
+      // The checks the Dashboard makes on every call.
+      expect(access.header["alg"]).toBe("ES256");
+      expect((await publishedKeys(env.base, env.realm)).map((k) => k.kid)).toContain(access.header["kid"]);
+      expect(access.payload["iss"]).toBe(env.issuer);
+      expect(audOf(access.payload)).toContain(audience);
+      expect(scopesOf(access.payload)).toContain(SCOPE);
+      expect(access.payload["sub"]).toBe(operator.id);
+      expect(access.payload["exp"]).toBeGreaterThan(Date.now() / 1000);
+      expect(access.payload["azp"]).toBe(clientId);
+      expect(audOf(access.payload)).not.toContain(membersEnv.def.gameAudience);
+      // The audience is the access token's alone; the refresh token belongs to the SSO session.
+      expect(audOf(decode(w.tokens!.id_token!).payload)).not.toContain(audience);
+      expect(decode(w.tokens!.refresh_token!).payload["typ"]).toBe("Refresh");
+      // The consent is a stored grant the owner reset removes.
+      const consents = await env.kc.get<{ clientId: string; grantedClientScopes: string[] }[]>(`/realms/${env.realm}/users/${operator.id}/consents`);
+      expect(consents.find((c) => c.clientId === clientId)?.grantedClientScopes).toContain(SCOPE);
+    });
+
+    it("without dashboard:read an assistant's token carries no MCP audience", async () => {
+      const w = await walk(env, "claude", operator.username, { passkey: operator.passkey, consent: "accept", client: assistant("claude") });
+      expect(w.tokens, describeWalk(w)).toBeDefined();
+      const access = decode(w.tokens!.access_token).payload;
+      expect(audOf(access)).not.toContain(audience);
+      expect(scopesOf(access)).not.toContain(SCOPE);
+    });
+
+    it("a declined consent issues no code", async () => {
+      const op = await enrol(env, `${PREFIX}-decline`);
+      const w = await walk(env, "chatgpt", op.username, { passkey: op.passkey, consent: "decline", client: assistant("chatgpt"), extra: { scope: `openid ${SCOPE}` } });
+      expect(w.tokens, describeWalk(w)).toBeUndefined();
+      expect(w.status).toMatch(/error=access_denied/);
+      expect(await env.kc.get(`/realms/${env.realm}/users/${op.id}/consents`)).toEqual([]);
+    });
+
+    it("the Dashboard's own client cannot get the MCP audience", async () => {
+      const asked = await walk(env, "dashboard", operator.username, { passkey: operator.passkey, client: await dashboard(), extra: { scope: `openid ${SCOPE}` } });
+      expect(asked.tokens, describeWalk(asked)).toBeUndefined();
+      expect(asked.status).toMatch(/error=invalid_scope/);
+      const plain = await walk(env, "dashboard", operator.username, { passkey: operator.passkey, client: await dashboard() });
+      expect(plain.tokens, describeWalk(plain)).toBeDefined();
+      expect(audOf(decode(plain.tokens!.access_token).payload)).not.toContain(audience);
+    });
+
+    it.each(["claude", "chatgpt"])("%s cannot ask for an offline session, and its code needs the S256 verifier", async (clientId) => {
+      const offline = await walk(env, clientId, operator.username, { passkey: operator.passkey, consent: "accept", client: assistant(clientId), extra: { scope: `openid ${SCOPE} offline_access` } });
+      expect(offline.tokens, describeWalk(offline)).toBeUndefined();
+      expect(offline.status).toMatch(/error=invalid_scope/);
+      const plain = await walk(env, clientId, operator.username, { passkey: operator.passkey, consent: "accept", client: assistant(clientId), extra: { code_challenge: "not-hashed-with-s256", code_challenge_method: "plain" } });
+      expect(plain.tokens, describeWalk(plain)).toBeUndefined();
+      expect(plain.status).toMatch(/error=invalid_request/);
+    });
+
+    it("discovery answers without credentials and advertises no offline scope", async () => {
+      for (const doc of ["openid-configuration", "oauth-authorization-server"]) {
+        const r = await fetch(`${env.issuer}/.well-known/${doc}`);
+        expect(r.status, doc).toBe(200);
+        const meta = (await r.json()) as Record<string, unknown>;
+        expect(meta["issuer"]).toBe(env.issuer);
+        expect(meta["scopes_supported"]).toContain(SCOPE);
+        expect(meta["scopes_supported"]).not.toContain("offline_access");
+        expect(meta["code_challenge_methods_supported"]).toContain("S256");
+        expect(meta["authorization_response_iss_parameter_supported"]).toBe(true);
+      }
+    });
+
+    it("a revoked session ends the connector: the rotated refresh token is refused", async () => {
+      const w = await walk(env, "claude", operator.username, { passkey: operator.passkey, consent: "accept", client: assistant("claude"), extra: { scope: `openid ${SCOPE}` } });
+      expect(w.tokens?.refresh_token, describeWalk(w)).toBeDefined();
+      const rotated = await refresh("claude", w.tokens!.refresh_token!);
+      expect(rotated.status, rotated.body).toBe(200);
+      expect(rotated.token).not.toBe(w.tokens!.refresh_token);
+      await env.kc.call("DELETE", `/realms/${env.realm}/sessions/${String(decode(w.tokens!.access_token).payload["sid"])}`);
+      expect((await refresh("claude", rotated.token!)).status).toBe(400);
+    });
+
+    it("the owner reset removes an assistant's consent and ends its connector", async () => {
+      const op = await enrol(env, `${PREFIX}-assistant-reset`);
+      const w = await walk(env, "chatgpt", op.username, { passkey: op.passkey, consent: "accept", client: assistant("chatgpt"), extra: { scope: `openid ${SCOPE}` } });
+      expect(w.tokens?.refresh_token, describeWalk(w)).toBeDefined();
+      const done = await reset(env.kc, new Journal(mkdtempSync(join(tmpdir(), "idp-assistant-reset-"))), env.def, op.username);
+      expect(done.found.consents).toEqual(["chatgpt"]);
+      expect(await env.kc.get(`/realms/${env.realm}/users/${op.id}/consents`)).toEqual([]);
+      expect((await refresh("chatgpt", w.tokens!.refresh_token!)).status).toBe(400);
+      await takeLink(addressOf(op.username));
+    });
+
+    it("check names an MCP audience on another client, and configure takes it off", async () => {
+      const id = (await env.kc.get<{ id: string }[]>(`/realms/${env.realm}/clients?clientId=dashboard`))[0]!.id;
+      try {
+        await env.kc.call("POST", `/realms/${env.realm}/clients/${id}/protocol-mappers/models`, {
+          name: "smuggled-mcp-audience",
+          protocol: "openid-connect",
+          protocolMapper: "oidc-audience-mapper",
+          config: { "included.custom.audience": audience, "access.token.claim": "true", "id.token.claim": "false" },
+        });
+        const problems = await check(env.kc, env.def);
+        expect(problems.some((p) => p.includes(`client dashboard adds ${audience}`)), problems.join("\n")).toBe(true);
+      } finally {
+        await configure(env.kc, env.def);
+      }
+      expect(await check(env.kc, env.def)).toEqual([]);
+    });
+
+    it("check names an assistant client that allows a password grant, and configure puts it back", async () => {
+      const id = (await env.kc.get<{ id: string }[]>(`/realms/${env.realm}/clients?clientId=claude`))[0]!.id;
+      try {
+        await env.kc.call("PUT", `/realms/${env.realm}/clients/${id}`, { directAccessGrantsEnabled: true });
+        const problems = await check(env.kc, env.def);
+        expect(problems.some((p) => p.includes("client claude directAccessGrantsEnabled")), problems.join("\n")).toBe(true);
+      } finally {
+        await configure(env.kc, env.def);
+      }
+      expect(await check(env.kc, env.def)).toEqual([]);
+    });
+  });
 });

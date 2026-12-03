@@ -1424,3 +1424,31 @@ email in use.
 Not settled here: whether `resend` may run while an earlier link may still be valid (an `unknown`
 email is exactly that case), and the link lifetime (S19).
 Reversibility: cheap. The outcome mapping is one function; the slice text records the amendment.
+
+### 2026-12-03 — Assistants sign in to the operators realm with one public client each, and only `dashboard:read` names the MCP audience
+
+Context: The Dashboard's MCP endpoint is to be reachable from Claude and ChatGPT connectors as the
+owner. Each connector runs an OAuth authorization-code flow against the endpoint's authorization
+server, and the Dashboard checks every call's access token itself (issuer, audience, scope, subject,
+expiry, signature). The operators realm had one client, `dashboard`, with no audience for the
+endpoint and no consent, and it advertised `offline_access`, which Claude asks for whenever discovery
+lists it.
+Chosen: one pre-registered public client per assistant, `claude` and `chatgpt`, each standard flow
+with PKCE S256 only, asking the operator's consent, its redirects the vendors' own callbacks. An
+optional client scope, `dashboard:read`, held only by those two clients, puts the endpoint's audience
+(`IDP_DASHBOARD_MCP_AUDIENCE`) in the access token alone and the scope in its `scope` claim; `check`
+fails if any other client or scope names that audience. The built-in `offline_access` scope is
+deleted from the realm, so an assistant's refresh token lives and dies with the owner's SSO session
+(2-hour idle, 10-hour maximum) and revoking that session ends the connector. Discovery stays public,
+as it already was through the proxy. `dashboard` is unchanged.
+Rejected: **one shared client for every assistant**, which makes the assistants indistinguishable in
+consents, events and revocation, and must list every vendor's redirects on one client. **Dynamic
+client registration**, which lets anyone who reaches the realm register a client and puts a writable
+registration endpoint on the internet for two known vendors. **Putting the MCP audience on
+`dashboard`**, which would make every Dashboard session token valid at the endpoint. **Keeping
+`offline_access`**, which gives a connector a token that outlives sign-out and survives every
+session revocation short of a reset.
+Not settled here: whether ChatGPT accepts a public client; if it insists on a secret, `chatgpt`
+becomes confidential and the rest stands.
+Reversibility: cheap. The clients and the scope are definition entries `configure` creates and
+removes.
