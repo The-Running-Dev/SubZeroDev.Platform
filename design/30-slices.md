@@ -649,7 +649,7 @@ Out of scope: more than one writer, and whether `resend` may run while an earlie
 be valid. Both are open with the owner. The link lifetime (S19).
 
 ## S17 — Email failures are proved against a real SMTP conversation
-**Status:** in progress
+**Status:** shipped
 
 Delivers: the owner can trust the email outcome `invite` and `reset` report (`rejected` or
 `unknown`), because it was proved against an SMTP server that really failed. A stand-in that only
@@ -665,8 +665,11 @@ Touches:
 Depends on: S16 (for `resend` on an invite).
 
 Acceptance:
-- **S17.1** When the relay rejects before accepting the message, `invite` reports `rejected`. The
-  account keeps its UUID, and Mailpit receives nothing.
+- **S17.1** When the relay rejects before accepting the message, `invite` reports `unknown`, not
+  `rejected`. The account keeps its UUID, and Mailpit receives nothing. (Amended 2026-12-03. As
+  first written this said `rejected`, which Keycloak cannot give: it answers an SMTP refusal and a
+  lost SMTP reply with the same 500 and the same text, so the CLI cannot tell a link that was never
+  sent from one that was. `rejected` stays for Keycloak's own 4xx, before any SMTP.)
 - **S17.2** When the relay accepts the message and drops the connection before replying, `invite`
   reports `unknown`. The account keeps its UUID.
 - **S17.3** After each fault, with the relay healthy again, `resend ID` puts exactly one new link in
@@ -675,8 +678,24 @@ Acceptance:
 - **S17.5** The relay starts only in the test job. No file under `deploy/` changes, and the realm's
   SMTP setting is pointed at the relay only inside the test.
 
+Proved by `workloads/identity-provider/tests/mail-faults.test.ts`, against Keycloak 26.8.1 with
+the relay `tests/support/smtp-relay.ts` in front of Mailpit, started by `tests/smtp-relay.compose.yml`
+in the identity-provider CI job only. S17.1 and S17.2: the relay refuses every recipient with `550`,
+or takes the message, hands it to Mailpit and closes without replying; Keycloak answers both with the
+same 500, and both are recorded `unknown` with that 500 as the cause. The relay's log shows the fault
+fired; after a refusal Mailpit holds nothing for the address, and after a drop it holds the delivered
+link, whose action token names the account: the case that makes `unknown` the only safe answer. The
+account is read back with its id and username. S17.3: with the relay passing again, `resend` is
+`acknowledged`, the relay hands on exactly one message, Mailpit holds exactly one new message for the
+address, and its token names the same account. S17.4 runs both faults on `reset` of an enrolled
+member: the credentials are gone, the record keeps the member's id, and the same checks hold. S17.5:
+the suite points the realm's mail setting at the relay, puts it back with `configure` and checks that
+`check` is clean; no file under `deploy/` changed. Mapping a 5xx from the email to `rejected` failed
+all four fault tests. The decision is the 2026-12-03 entry in `design/90-decisions.md`.
+
 Out of scope: production mail (Resend), and delivery after acceptance, which no SMTP reply can
-prove.
+prove. Settling an `unknown` from Resend's own record of sent mail, and a mail queue on the VPS in
+front of Resend (both in the decision).
 
 ## S18 — What a link does after another link, after use, and after a reset is pinned
 **Status:** queued

@@ -10,6 +10,9 @@ What this workload owns:
   (mailpit) that receives every message Keycloak sends. It is for local and CI use only, on HTTP at
   `http://localhost:8180`; the caught mail is at `http://localhost:8025`. The deployment at
   `id.subzerodev.com` is [`deploy/identity-provider`](../../deploy/identity-provider/README.md).
+- `tests/smtp-relay.compose.yml`: a test-only SMTP relay in front of the mail catcher that can refuse
+  a message or drop its reply, for the mail-fault suite (S17). It is started beside
+  `docker-compose.yml` with a second `-f`, and nothing under `deploy/` uses it.
 - `realm/members.json`: the member realm as code. It holds the realm settings, the signing keys
   (ES256 only), a username-only user profile, the passkey and recovery-code required actions, the
   browser flow, the stored-event settings, the session lifetimes, the mail server, and the clients.
@@ -76,12 +79,14 @@ account yet; the account's id is written once Keycloak names it. It reports how 
 
 - **Accepted** (exit 0): Keycloak took the email for sending. That is not proof it reached the
   inbox.
-- **Refused or not sent** (exit 1): Keycloak answered 4xx to the email, or the request never went
-  out. No link is out and the account holds no credential. Once the cause is fixed, `resend ID`
-  sends the link to the same account.
+- **Refused or not sent** (exit 1): Keycloak answered 4xx to the email (a disabled account, no
+  address), or the request never went out. No link is out and the account holds no credential. Once
+  the cause is fixed, `resend ID` sends the link to the same account.
 - **Unknown** (exit 1): Keycloak answered 5xx, or the answer was lost after the request went out. A
   link may be on its way and names this account. Find out before acting: `resend` asks for a second
-  link alongside it.
+  link alongside it. Every SMTP failure lands here, a refusal included: Keycloak answers a refused
+  message and a lost SMTP reply with the same 500, and only the second may have delivered a link
+  (decided 2026-12-03, S17).
 - **Creation unknown** (exit 1): the create's answer was lost, was 5xx, or had no Location naming a
   user of the realm. The operation stays at `create`. An account may exist under the username;
   nothing was mailed to it, deleted or taken over. `resume ID --username USERNAME --email ADDRESS`
@@ -346,7 +351,7 @@ $env:KC_BOOTSTRAP_ADMIN_PASSWORD = "<a test-only password>"
 ```
 
 ```powershell
-docker compose -p identity-provider up -d --wait
+docker compose -p identity-provider -f docker-compose.yml -f tests/smtp-relay.compose.yml up -d --wait
 ```
 
 ```powershell
@@ -451,8 +456,26 @@ realms it proves:
 - a create Keycloak refuses stops the operation and leaves nothing behind;
 - a username whose invitation is still waiting on its email is refused by a second `invite`.
 
-`tests/invite-coordinator.test.ts` runs the journalled `invite` against the same stand-in. In both
-realms it proves:
+`tests/mail-faults.test.ts` proves the email outcomes against a real SMTP conversation (S17). The
+test relay `tests/support/smtp-relay.ts` sits in front of the mail catcher, started by
+`tests/smtp-relay.compose.yml` and nowhere under `deploy/`. Its mode is set on its control port
+(`IDP_SMTP_RELAY_API`, default `http://127.0.0.1:8026`): it passes, refuses every recipient with
+`550`, or takes the message, hands it on and closes without replying. The suite points the members
+realm's mail setting at it (`IDP_SMTP_RELAY_HOST` and `IDP_SMTP_RELAY_PORT`, default `relay:2525`)
+and puts the setting back with `configure` when it ends. It proves, for `invite` and for `reset`:
+
+- a refusal and a dropped reply are both `unknown`, with Keycloak's 500 as the cause. After a
+  refusal the catcher holds nothing; after a drop it holds a live link to the account, which is why
+  neither can be `rejected`;
+- the account keeps its id, and nothing is deleted;
+- with the relay passing again, `resend` is `acknowledged` and puts exactly one new link in the
+  catcher, for the same account;
+- `check` is clean once the suite has put the mail setting back.
+
+Without the relay the suite skips locally. Under CI it fails instead.
+
+`tests/invite-coordinator.test.ts` runs the journalled `invite` against the invite-outcomes
+stand-in. In both realms it proves:
 
 - the record is written before the create and holds no username, address, token or link; a failing
   first write sends nothing;

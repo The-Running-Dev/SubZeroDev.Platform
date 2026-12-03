@@ -1397,3 +1397,30 @@ without asking, which would put both in the clear in the owner's state directory
 Not settled here: more than one writer per account, whether `resend` may run while an earlier link
 may still be valid, and the link lifetime (S19).
 Reversibility: cheap. Records carry their kind; a later version can read these.
+
+### 2026-12-03 — An SMTP failure is an `unknown` email, and S17.1 is amended to say so
+
+Context: S17. S17.1 asked that an SMTP refusal before the message is accepted make `invite` report
+`rejected`. Against Keycloak 26.8.1 with a test relay in front of Mailpit, a `550` refusal and a
+message taken, delivered and then dropped without a reply both come back from
+`execute-actions-email` as the same 500 with the same text; the SMTP reply reaches only Keycloak's
+server log. One sent nothing and the other delivered a live link, and the CLI sees no difference.
+This holds for any mail server behind Keycloak, Resend included: the 500 is Keycloak's.
+Chosen: S17.1 is amended. An SMTP refusal is recorded `unknown`, like any 5xx from the email, and
+`rejected` stays for Keycloak's own 4xx (a disabled account, no address), which come before any
+SMTP. Production mail stays Keycloak to Resend over SMTP, unchanged. The code already answered this
+way; `tests/mail-faults.test.ts` now proves it against a real SMTP conversation.
+Rejected: **reporting the refusal as `rejected`**, which would report a dropped reply the same way:
+"no link went out" while one is in the member's inbox. **A mail queue on the VPS** between Keycloak
+and Resend: Keycloak's hand-off would rarely fail and Resend outages would be retried, but
+`acknowledged` would then mean "queued on the VPS", a Resend refusal would become a bounce in a queue
+nobody watches, and it is a `deploy/` change that protects only the owner's few invitations today.
+**The CLI sending the mail itself**: Keycloak has no stock admin endpoint that returns the action
+link, so it needs a Keycloak extension, and it puts a live link in the CLI's hands.
+Option, not started: **settling an `unknown` from Resend's list of sent emails**, matched by
+recipient and time. It needs a Resend key that can read, broader than the sending-only key the realm
+holds, and "Resend has no record yet" is still not proof. Start condition: the first real `unknown`
+email in use.
+Not settled here: whether `resend` may run while an earlier link may still be valid (an `unknown`
+email is exactly that case), and the link lifetime (S19).
+Reversibility: cheap. The outcome mapping is one function; the slice text records the amendment.
