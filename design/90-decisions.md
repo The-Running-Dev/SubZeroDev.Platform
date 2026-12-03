@@ -1,0 +1,213 @@
+# Decision log — G4 effort
+
+Append-only. Newest at the top. The rejected alternatives are the point — without them, every future
+session relitigates the same choice.
+
+Completed efforts keep their logs with their design sets:
+[`g3/90-decisions.md`](g3/90-decisions.md), [`g2/90-decisions.md`](g2/90-decisions.md),
+[`g1/90-decisions.md`](g1/90-decisions.md), [`d5/90-decisions.md`](d5/90-decisions.md).
+
+**This log is effort-local.** `AGENTS.md`, *Decision logging*, decides what belongs here and what
+belongs in `docs/docs/adr/`.
+
+## Open
+
+- **The default limit values** for `packs_live` and `sessions_per_month`. Carried from the brief.
+  Needed to deploy, not to design or build.
+- **Owner question: can a take-down be lifted?** The design builds no lift route
+  ([`10-design.md`](10-design.md#open-questions), 2).
+
+---
+
+### 2026-12-03 — Catalogue refusals are distinct codes, and quota refusals name their limit in the code
+
+Context: the brief requires that a publisher is told why a pack failed, and that a refusal at a limit
+names the limit. The game surface's operation errors are a closed set the engine's contract maps
+(G2 invariant 30), and G3 already answers one host refusal, `assertion_refused`, outside it.
+Chosen: one code per refusal (`20-contract.md`, *Error semantics*). The two quota refusals are
+`pack_limit_reached` and `session_limit_reached`. Start-gate refusals use the two-member envelope,
+as `assertion_refused` does, and `session_limit_reached` carries `Retry-After` at the next UTC month.
+Account-surface refusals add `errors`, `missing` or `limit`.
+Rejected: **one `limit_reached` code with the kind in the body**, which widens the game surface's
+envelope for one refusal. **Adding the codes to the engine's status mapping**, which changes a
+vendored contract Platform does not own. **Answering a quota refusal `429`**, which the edge's abuse
+limiter already uses for a different meaning.
+Reversibility: cheap.
+
+### 2026-12-03 — Account deletion leaves the catalogue, the ledger, reports and limits in place
+
+Context: G3 invariant 120 deletes an account's sessions, saves and profiles. G4 adds rows an account
+causes but other players depend on (packs, epochs, pointers), and rows that exist to count it (the
+ledger).
+Chosen: deletion touches no G4 table (invariant 163). A deleted account's live packs keep serving
+until the owner takes them down, and its ledger rows keep counting this month's starts.
+Rejected: **deleting the account's packs with it**, which would pull content out from under every
+other player's game and bypass the take-down path that decision A governs. **Deleting its ledger
+rows**, which would let deletion reset a month's quota.
+Reversibility: cheap — nothing is deleted that a later choice could not still delete.
+
+### 2026-12-03 — A taken-down dependency drops every pack that depends on it
+
+Context: a pack's `dependsOn` names exact versions. A take-down of a dependency leaves its
+dependents unresolvable as published.
+Chosen: a pack whose closure includes a taken-down pack is in no resolution (invariant 137). Its
+campaigns fall back or are withdrawn, under decision A.
+Rejected: **refusing the take-down while dependents are live**, which lets any publisher shield a
+pack by depending on it. **Taking the dependents down too**, which records a take-down the owner
+never made.
+Reversibility: cheap.
+
+### 2026-12-03 — A take-down holds the pack id, and nothing in G4 lifts it
+
+Context: the brief gives the owner take-down and nothing that reverses it. The import re-publishes
+whatever the manifest lists.
+Chosen: take-down marks the pack, not a version. A taken-down pack accepts no version by upload or
+import (invariant 147). No lift route is built, and whether one should be is an open owner question.
+Rejected: **taking down a version**, which the next version or the next import poll undoes.
+**Building a lift route now**, which settles an owner question the brief left open.
+Reversibility: cheap — a lift is one route and one column.
+
+### 2026-12-03 — Owner routes answer any other principal as an unrouted path
+
+Context: owner routes sit on the account surface beside member routes. A distinct refusal would tell
+any member that owner routes exist and where.
+Chosen: exact `(issuer, subject)` equality with the configured owner (invariant 157). Any other
+principal receives the unrouted response.
+Rejected: **`403` for non-owners**, which advertises the routes. **A role claim in the token**, which
+puts authority in an issuer configuration that G3 deliberately keeps out of game-service.
+Reversibility: cheap.
+
+### 2026-12-03 — The single instance is enforced with a session-scoped advisory lock
+
+Context: the owner ruled one game-service instance G4's deployment constraint. A deployment that
+briefly overlaps two processes would otherwise run two activation lanes over one catalogue.
+Chosen: boot takes a session-scoped Postgres advisory lock on a dedicated connection, with a bounded
+retry. Losing it pauses every campaign until it is retaken and a reload succeeds (invariant 161).
+Rejected: **documenting the constraint only**, which leaves the overlap to chance. **A lease row with
+a heartbeat**, which adds a clock-dependent protocol where Postgres already offers the lock.
+Reversibility: cheap.
+
+### 2026-12-03 — Starts serialize per account on a transaction advisory lock, and the month is the database's
+
+Context: the owner required the quota check and the session's first write to be atomic. Two starts
+for one account must not both pass a check at the limit, and the month boundary must not depend on
+which process clock read it.
+Chosen: the start transaction takes `pg_advisory_xact_lock` on a hash of the owner. The month is the
+UTC month of the database clock in that transaction (invariant 153).
+Rejected: **`SERIALIZABLE` isolation**, which turns contention into retries the gate would have to
+own. **A row lock on a per-account counter**, which is the counter column rejected below. **The
+process clock**, which differs across a restart and from the row's `started_at`.
+Reversibility: cheap.
+
+### 2026-12-03 — An idempotency key is optional, and only on HTTP
+
+Context: a retried start must not count twice (brief, Assumptions). Existing clients of
+`create-session`, the MCP surface among them, send no key.
+Chosen: an optional `Idempotency-Key` header on HTTP `create-session`, unique per owner in the
+ledger. A known key replays. With another campaign it is refused `idempotency_key_reused`. MCP gains
+no argument, and an MCP start counts per call.
+Rejected: **a required key**, which breaks every existing client. **An MCP tool argument**, which
+widens the MCP tool table G3 invariant 118 holds. **Deduplicating by time window**, which counts a
+real second game as a retry.
+Reversibility: cheap.
+
+### 2026-12-03 — The quota check runs in the session adapter's first write, and its reason rides on a start guard
+
+Context: the engine maps any throw from a session write to `storage_failure`. The first write is the
+only point where the check and the session row can share a transaction (design, fact 4).
+Chosen: the start gate passes a `StartGuard` to `persistence(owner, guard)`. The adapter's insert at
+revision 0 checks, inserts the session and the ledger row, or records the refusal on the guard and
+throws. The gate answers from the guard.
+Rejected: **a check before `createSession`**, which is not atomic. **Widening the engine's
+`SessionStore` port**, which changes a contract Platform does not own. **Parsing the thrown error**,
+which makes the refusal depend on the engine's message text.
+Reversibility: cheap.
+
+### 2026-12-03 — Candidates are validated in a scratch archive restored from the live one
+
+Context: the engine validates a publish against the epochs its archive holds, including string
+collisions with history. The live archive never evicts and names one form per key forever (design,
+facts 1 and 5).
+Chosen: each change restores a scratch archive from the live archive's held epochs, publishes the
+candidate there, commits, and only then restores the new epochs into the live archive.
+Rejected: **publishing into the live archive before commit**, which leaves an uncommitted epoch
+holding its key after a failed commit. **Validating without history**, which misses collisions the
+live archive would then refuse.
+Reversibility: cheap.
+
+### 2026-12-03 — The built-in campaigns are the provider of last resort
+
+Context: `world-graph-mvp` must keep playing after G4 ships (brief, Definition of done), and a
+take-down needs somewhere to fall back to.
+Chosen: the built-in registry is the archive's initial registry. It has no pack row, counts against
+no limit, cannot be taken down, and provides wherever no live pack does (invariant 146).
+Rejected: **importing the built-in as an owner pack**, which makes it subject to take-down and
+limits. **Withdrawing a campaign when its last override is taken down**, which would withdraw
+`world-graph-mvp`.
+Reversibility: cheap.
+
+### 2026-12-03 — Pack ids belong to their first publisher, version rows are immutable, and one sequence orders every change
+
+Context: members publish packs that may override any campaign. Without an owner per id, one member
+could publish a new version of another's pack. The owner ruled that versions are immutable and that a
+persisted order decides which override wins.
+Chosen: a pack id belongs to the account that first published it (invariant 134). Version rows are
+never updated. Live state is held on the pack. One Postgres sequence numbers every publish and
+take-down (invariant 136). The live-pack count is computed, never stored (invariant 148).
+Rejected: **ids shared across accounts**, which lets anyone supersede anyone's pack. **A
+`live` flag on each version**, which updates a row the owner ruled immutable. **Ordering by
+timestamp**, which ties. **A counter column for live packs**, a second source of truth.
+Reversibility: expensive once members have published — ids and versions are what saved epochs name.
+
+### 2026-12-03 — Owner ruling: one game-service instance is G4's deployment constraint
+
+Context: activation, the snapshot and the import schedule are process state. A second instance
+would need cross-instance coordination for each.
+Chosen: one instance, stated as G4's deployment constraint and enforced (entry above).
+Rejected: **building cross-instance coordination**, which nothing at an invitation-only population
+asks for.
+Reversibility: expensive — lifting it needs a coordination design.
+
+### 2026-12-03 — Owner ruling: Minimal, in game-service, with an atomic start and safe activation after commit
+
+Context: `/design` offered three approaches: Minimal in game-service, a separate .NET catalogue and
+metering service, and an event-sourced catalogue.
+Chosen: Minimal, with two changes. **The start is atomic in the session adapter**: the quota check,
+the first write and the ledger row in one transaction. **Activation is safe after commit**: a pointer
+is exposed only once its epoch is held, and a failure after commit pauses the touched campaigns until
+a reload.
+Rejected: **the .NET service**, two deployables and a reservation protocol for an atomic check across
+databases. **The event-sourced catalogue**, a rebuilt projection that a bug rewrites, with the same
+locked read still needed.
+Reversibility: expensive — the catalogue's home is the shape of every slice.
+
+### 2026-12-03 — Owner ruling: the five premises the design proceeds on
+
+Context: `/design` put five premises to the owner before choosing an approach.
+Chosen:
+- **P1.** Pack versions are immutable. A persisted publish order makes the latest override win
+  deterministically. Each campaign resolves separately from its base, overrides, attachments and
+  their dependencies.
+- **P2.** Platform owns the live pointer, and the engine archive holds history. Pointers and epochs
+  commit together in Postgres and are restored before game traffic is served.
+- **P3.** Successful new games are counted from an append-only ledger per playing account per UTC
+  month. Loading and branching consume no quota. The live-pack count comes from pack records.
+- **P4.** The edge pins the operators issuer with a game-service audience, and game-service compares
+  the principal with the configured owner exactly.
+- **P5.** The import runs on a schedule in game-service and imports the published Adventures
+  manifest with the content it references. A take-down holds against the import.
+Rejected: **a pointer held in the engine archive**, which does not survive a restart (design, fact 1).
+**Counting from session rows**, which a deletion or expiry would undercount. **The import as an
+external job pushing uploads**, which needs a credential and a second deployable.
+Reversibility: expensive — each premise is load-bearing in the contract.
+
+### 2026-12-03 — Owner ruling (decision A): a take-down goes through whether or not a fallback exists
+
+Context: taking down the only provider of a campaign leaves nothing for new games to start on.
+Chosen: the take-down commits. New games start on the fallback, or are refused `campaign_withdrawn`
+if there is none. Games in progress and saves keep their archived content and follow the engine's
+safe adoption.
+Rejected: **refusing the take-down when no fallback exists**, which lets a pack's sole provision of a
+campaign shield it from abuse handling. **Ending games in progress**, which breaks the brief's rule
+that a game stays on content it started with when moving is unsafe.
+Reversibility: cheap.
