@@ -17,6 +17,71 @@ belongs in `docs/docs/adr/`.
 
 ---
 
+### 2026-12-04 — S7 ships the operators provider before any client issues its token
+
+Context: S7.1 configures the edge with the operators realm for game-service's audience, and the
+contract lists the operators-realm client that issues that audience as an unresolved deployment
+value. Main pushes redeploy game-api, and compose now requires `GAME_API_OPERATORS_TOKEN_JWKS`.
+Chosen: the operators realm's public JWKS (`/realms/operators/protocol/openid-connect/certs`, one EC
+P-256 ES256 key) is pinned in the private var-file and applied to the game-api stack from the S7
+branch before merge, as S1 did for the owner values; the provider's issuer is `GAME_API_OWNER_ISSUER`
+and its audience `GAME_API_TOKEN_AUDIENCE`, so the edge and game-service cannot name different
+owners or audiences. No operators client issues that audience yet, so no live owner token exists:
+S7 is proven by the edge tests and game-service tests, not live.
+Rejected: **creating the operators client in this slice**, which is an identity-provider change the
+contract leaves to deployment; **a separate owner-audience variable**, which would be a second value
+that must equal the first.
+Reversibility: easy — the client is added in the identity provider when the owner first signs in;
+nothing here changes.
+
+### 2026-12-04 — The bearer audience key is `Audiences:0`, not `Audience`
+
+Context: the contract writes the operators provider as `Platform:Identity:Bearer:operators:Audience`.
+Platform's bearer options bind a list, `Audiences`, as the members provider already does.
+Chosen: `Platform__Identity__Bearer__operators__Audiences__0`, matching the library and the members
+provider; the contract's singular is read as the one value of that list.
+Rejected: **adding a singular `Audience` key to Platform's options**, which would give the library two
+spellings of one setting for a deployment's convenience.
+Reversibility: easy.
+
+### 2026-12-04 — `Activation` gains `ownerListing`
+
+Context: S7.2's listing needs every pack's latest version, every campaign's status and its
+resolution id. The contract's `Activation` exposes publishing and reloads, not reads of the rows
+behind the snapshot.
+Chosen: `Activation.ownerListing()` reads the store's rows and the current snapshot and returns
+packs (latest version by `changeSeq`, sorted by id) and campaigns (built-in ids and pointer ids,
+sorted). A campaign's `resolutionId` is its live or paused epoch's id; a built-in at its initial
+version has none. The campaign status is the snapshot's, so a pack-provided campaign shows the
+version its epoch serves, not the pack's own version label.
+Rejected: **a second store reader beside `Activation`**, which would give the catalogue two owners
+of its rows; **reporting the pack's version label as the campaign version**, which is not what a
+start is served.
+Reversibility: easy — an internal interface.
+
+### 2026-12-04 — An owner route to anyone else is compared with the same-shaped unrouted path
+
+Context: S7.3 says a non-owner gets exactly the status and body of an unrouted path. The account
+surface answers an unrouted path by its shape: two segments under `/account/` are
+`unsupported_version`, three or more `unknown_operation`.
+Chosen: game-service routes `/account/owner/...` only when `isOwner` holds and otherwise lets the
+request fall through untouched, so the answer is the surface's own. The tests compare each owner
+route with the same path where `owner` is replaced by a segment nothing routes, for each of S7.3's
+three principals.
+Rejected: **comparing with one fixed unrouted path**, which differs by shape and would push the
+handler to forge an answer instead of falling through.
+Reversibility: easy.
+
+### 2026-12-04 — S5.6's test wraps every configured bearer provider
+
+Context: S5.6's test replaced the edge's one bearer provider with a failing wrapper. With the
+operators provider pinned beside the members one, the loop kept only the last provider, and the
+members token was then refused after recovery.
+Chosen: each configured provider is wrapped in its own failing provider, all reading one switch.
+Rejected: **pinning the operators provider only in S7's tests**, which would leave S7.4 unproven
+by the rest of the terminate-mode suite.
+Reversibility: easy.
+
 ### 2026-12-04 — S6 attachments are shown on a story-graph host
 
 Context: S6.1 asks for a pack attaching to `world-graph-mvp` to reach the next start. Engine 0.15.0

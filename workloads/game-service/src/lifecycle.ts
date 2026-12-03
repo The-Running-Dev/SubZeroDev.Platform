@@ -21,7 +21,7 @@ import { buildHttpSurface } from "./http-surface.js";
 import { buildMcpSurface } from "./mcp-surface.js";
 import { createDispatcher } from "./dispatch.js";
 import { compose, writeDeterminismDump } from "./compose.js";
-import { decodePack } from "./catalogue.js";
+import { decodePack, isOwner } from "./catalogue.js";
 import { loadContract, validateContract } from "./contract.js";
 import { ASSERTION_HEADER, verifyHandoff } from "./handoff.js";
 import { createTracing } from "./telemetry.js";
@@ -365,6 +365,23 @@ async function handlePackUpload(
   return { status: published.value.replayed ? 200 : 201, body: encoded.value as string, correlation };
 }
 
+const OWNER_PACKS = "/account/owner/packs";
+
+/**
+ * `GET /account/owner/packs` (G4 S7): every pack and every campaign, for the configured owner only.
+ * `serve` reaches this only once `isOwner` holds; anyone else falls through to the unrouted answer,
+ * so the route does not exist for them (invariant 157).
+ */
+async function handleOwnerPacks(catalogue: ComposedCatalogue, correlation: CorrelationId): Promise<AccountResponse> {
+  const activation = catalogue.activation();
+  if (activation === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const listed = await activation.ownerListing();
+  if (!listed.ok) return accountRefusal(503, "storage_failure", correlation);
+  const encoded = canonicalEncode(listed.value as unknown as JsonValue);
+  if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
+  return { status: 200, body: encoded.value as string, correlation };
+}
+
 interface RequestSurfaces {
   readonly http: HttpSurface;
   readonly mcp: McpSurface;
@@ -458,6 +475,27 @@ function serve(
             : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         // A refused or oversized body is not waited for; drained so the socket can be reused.
         message.resume();
+        tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
+        response.writeHead(result.status, {
+          "content-type": "application/json",
+          "x-correlation-id": result.correlation as string,
+        });
+        response.end(result.body);
+        return;
+      }
+
+      // Owner routes answer the configured owner alone. For anyone else this is skipped and the
+      // request falls through to the unrouted answer below, byte for byte (invariant 157, S7.3).
+      if (path === OWNER_PACKS && isOwner(verified.value, catalogue.settings.owner)) {
+        const inbound = message.headers["traceparent"];
+        const inboundTraceParent = typeof inbound === "string" ? inbound : null;
+        const requestStartedAt = Date.now();
+        const correlation = correlationFrom(inboundTraceParent);
+        message.resume();
+        const result =
+          (message.method ?? "").toUpperCase() === "GET"
+            ? await handleOwnerPacks(catalogue, correlation)
+            : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
         response.writeHead(result.status, {
           "content-type": "application/json",
