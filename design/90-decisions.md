@@ -1452,3 +1452,22 @@ Not settled here: whether ChatGPT accepts a public client; if it insists on a se
 becomes confidential and the rest stands.
 Reversibility: cheap. The clients and the scope are definition entries `configure` creates and
 removes.
+
+### 2026-12-03 — An enrolment link lasts 24 hours, in both realms, however it is sent (S19)
+
+Context: S19 waited on the owner's choice of how long an unused enrolment link stays valid. Nothing
+set it, so links lasted Keycloak's default for links an administrator sends, 12 hours. The 2026-11-29
+review proposed 15 minutes. A member whose link runs out asks for a new one through `resend`.
+Chosen: 24 hours (the owner, 2026-12-03), one value for both realms and for invitation, `resend` and
+reset links alike. `LINK_LIFESPAN_SECONDS` in `src/members.ts` owns it. Every `execute-actions-email`
+the CLI sends asks for it as `lifespan`, so the request, not the realm, fixes a CLI link's lifetime.
+`loadDefinition` makes it each realm's `actionTokenGeneratedByAdminLifespan`, so a link sent from
+the admin console lasts as long, `configure` writes it, and `check` names a realm that differs. A
+definition file that sets the value itself is refused, so it has one owner.
+Rejected: **15 minutes** (the review's proposal), **1 hour**, and **keeping the 12-hour default
+written down**, the alternatives put to the owner; each is a shorter window if an email is
+intercepted or forwarded, against more resends for a member who opens the email late. **Setting
+only the realm's lifetime**, which a request naming its own `lifespan` overrides. **Writing the value
+into each realm file as well**, which gives it two owners that can disagree.
+Reversibility: cheap. One constant, then `configure` against each realm; links already sent keep the
+lifetime they were sent with.

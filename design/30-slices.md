@@ -27,13 +27,9 @@ The contract amendment, the brief's ownership wording and Owner questions 1–9 
 2026-11-02 ([`90-decisions.md`](90-decisions.md)), and the slices below carry the answers. The two
 left for S14, the live hostname and the client registration, were answered on 2026-11-22.
 
-One is open, added with S15–S19 on 2026-12-03:
-
-- **Before [S19](#s19--enrolment-links-expire-after-the-owners-chosen-lifetime): how long an
-  enrolment link stays valid.** Today it is Keycloak's default for links an administrator
-  generates; the 2026-11-29 review proposed 15 minutes (`actionTokenGeneratedByAdminLifespan: 900`
-  in both realms, and `lifespan=900` on every `execute-actions-email`). The owner's call. S19 does
-  not start until it is answered, and no other slice depends on it.
+The one added with S15–S19 on 2026-12-03, how long an enrolment link stays valid, was answered the
+same day: 24 hours (`90-decisions.md`, 2026-12-03). [S19](#s19--enrolment-links-expire-after-the-owners-chosen-lifetime)
+carries it.
 
 Two more stay open and no slice here needs them: whether `resend` may send a new link while an
 earlier one may still be valid, and more than one writer per account (2026-11-30, "Not settled
@@ -537,8 +533,8 @@ They touch no live account, production SMTP, DNS or `deploy/` root. Nothing here
 **Ordering.** S15 comes first because the later slices need it. A crash test at "create sent, no
 answer" can only end if the request has a deadline. S16 is the largest design risk: it is the one
 place left where an interrupted command leaves nothing to continue from. S17 and S18 prove the
-email and link behaviour against the real Keycloak rather than the stand-in. S19 waits on the
-owner. S20 depends on none of them and can be taken whenever one is free.
+email and link behaviour against the real Keycloak rather than the stand-in. S19 waited on the
+owner, who chose 24 hours. S20 depends on none of them and can be taken whenever one is free.
 
 ## S15 — Owner commands give up on a silent Keycloak, and never send a change twice
 **Status:** shipped
@@ -649,7 +645,7 @@ the account it named, failed the five lost- and hung-create tests across both re
 decision is the 2026-12-03 entry in `design/90-decisions.md`.
 
 Out of scope: more than one writer, and whether `resend` may run while an earlier link may still
-be valid. Both are open with the owner. The link lifetime (S19).
+be valid. Both are open with the owner. The link lifetime is S19's (24 hours).
 
 ## S17 — Email failures are proved against a real SMTP conversation
 **Status:** shipped
@@ -736,8 +732,9 @@ Out of scope: changing what Keycloak does with any of these links. That is the o
 decision, or S19.
 
 ## S19 — Enrolment links expire after the owner's chosen lifetime
-**Status:** in progress. Blocked: nothing can start until the owner decides the link lifetime
-(above). It is the one slice left, so it carries the marker; the lifetime is not decided here.
+**Status:** shipped. The owner chose 24 hours (2026-12-03, `90-decisions.md`).
+`LINK_LIFESPAN_SECONDS` in `src/members.ts` owns it; `tests/link-lifetime.test.ts` proves it against
+Keycloak, and the stand-in refuses a link request without it.
 
 Delivers: an enrolment link that nobody used stops working after a known time, whoever sent it and
 from whichever realm.
@@ -751,7 +748,7 @@ Touches:
 - **Documentation**: the workload README and the owner's runbook state the lifetime and how a member
   gets a new link
 
-Depends on: the owner's decision, and S18.
+Depends on: S18. The owner's decision: 24 hours.
 
 Acceptance:
 - **S19.1** `check` reports a problem for a realm whose admin-generated link lifetime is not the

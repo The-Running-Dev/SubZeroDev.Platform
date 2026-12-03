@@ -19,6 +19,7 @@ import type { AddressInfo } from "node:net";
 
 import { KeycloakAdmin } from "../../src/admin.ts";
 import type { AdminConnection } from "../../src/admin.ts";
+import { LINK_LIFESPAN_SECONDS } from "../../src/members.ts";
 
 export interface Account {
   id: string;
@@ -53,6 +54,8 @@ export interface StandIn {
   requests: string[];
   /** Account ids an enrolment email was accepted for, whether or not the answer reached the caller. */
   mailed: string[];
+  /** The `lifespan` each enrolment-email request asked for, in order (null when it named none). */
+  linkLifespans: (string | null)[];
   faults: Fault[];
   /** The token the stand-in hands out; no record may contain it. */
   token: string;
@@ -72,6 +75,7 @@ export async function standIn(): Promise<StandIn> {
   const realms = new Map<string, Account[]>();
   const requests: string[] = [];
   const mailed: string[] = [];
+  const linkLifespans: (string | null)[] = [];
   const faults: Fault[] = [];
   const token = `stand-in-admin-token-${randomUUID()}`;
 
@@ -89,6 +93,7 @@ export async function standIn(): Promise<StandIn> {
     let line = `${req.method} /realms/${realm}/users${id ? `/${id}${rest}` : ""}`;
     if (req.method === "PUT" && id && rest === "") line += ` enabled=${(JSON.parse(text) as { enabled?: boolean }).enabled}`;
     requests.push(line);
+    if (rest === "/execute-actions-email") linkLifespans.push(url.searchParams.get("lifespan"));
 
     const fault = faults.find((f) => f.method === req.method && f.path.test(rest) && (f.when?.(line) ?? true) && (f.times ?? 1) > 0);
     if (fault) fault.times = (fault.times ?? 1) - 1;
@@ -155,6 +160,11 @@ export async function standIn(): Promise<StandIn> {
     } else if (req.method === "PUT" && rest === "/execute-actions-email") {
       // Keycloak refuses to email a disabled account.
       if (!user.enabled) return json(res, 400, { errorMessage: "User is disabled" });
+      // S19.2: every link the CLI sends asks for the decided lifetime; one that does not is refused here,
+      // so every suite that mails through the stand-in proves it.
+      if (url.searchParams.get("lifespan") !== String(LINK_LIFESPAN_SECONDS)) {
+        return json(res, 400, { errorMessage: `stand-in: lifespan is ${url.searchParams.get("lifespan")}, not ${LINK_LIFESPAN_SECONDS}` });
+      }
       mailed.push(user.id);
     } else {
       return void res.writeHead(405).end();
@@ -173,6 +183,7 @@ export async function standIn(): Promise<StandIn> {
     realms,
     requests,
     mailed,
+    linkLifespans,
     faults,
     token,
     close: () =>

@@ -20,6 +20,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { UncertainRequestError } from "../src/admin.ts";
 import { Journal, JournalError, LockedError } from "../src/journal.ts";
+import { LINK_LIFESPAN_SECONDS } from "../src/members.ts";
 import type { ResetRecord } from "../src/journal.ts";
 import { REALMS, loadDefinition } from "../src/realm.ts";
 import type { RealmName } from "../src/realm.ts";
@@ -87,6 +88,15 @@ async function finish(s: StandIn, dir: string, realm: RealmName): Promise<ResetR
 describe.each(REALMS)("the owner reset in the %s realm", (name: RealmName) => {
   const def = loadDefinition({}, name);
   const realm = def.realm.realm;
+
+  it("S19.2: the reset's link and a resend each ask for the decided lifetime", async () => {
+    const { s, dir } = await setup();
+    addMember(s, realm, "member");
+    const r = await reset(s.admin(), new Journal(dir), def, "member");
+    await resend(s.admin(), new Journal(dir), r.id, { realm });
+    expect(s.mailed).toHaveLength(2);
+    expect(s.linkLifespans).toEqual([String(LINK_LIFESPAN_SECONDS), String(LINK_LIFESPAN_SECONDS)]);
+  });
 
   it("disables, revokes, reads back, re-enables and then mails, in that order", async () => {
     const { s, dir } = await setup();

@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { Journal } from "../src/journal.ts";
+import { LINK_LIFESPAN_SECONDS } from "../src/members.ts";
 import type { ResetRecord } from "../src/journal.ts";
 import { REALMS, loadDefinition } from "../src/realm.ts";
 import type { RealmName } from "../src/realm.ts";
@@ -68,6 +69,14 @@ describe.each(REALMS)("invite in the %s realm", (name: RealmName) => {
     // The link went out and still names this subject.
     expect(s.mailed).toEqual([r.user]);
     expect(deletes(s)).toEqual([]);
+  });
+
+  it("S19.2: asks for the decided lifetime, 24 hours, on the link it sends", async () => {
+    const { s, journal } = await setup();
+    const r = await invite(s.admin(), journal, def, username, email);
+    expect(lastMail(r)).toBe("acknowledged");
+    expect(LINK_LIFESPAN_SECONDS).toBe(24 * 60 * 60);
+    expect(s.linkLifespans).toEqual([String(LINK_LIFESPAN_SECONDS)]);
   });
 
   it("answers acknowledged, not delivered, when Keycloak accepts the email", async () => {

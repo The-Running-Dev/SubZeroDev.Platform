@@ -16,8 +16,7 @@
  * the member keeps their subject (the `sub` the edge and game-service know).
  *
  * The address is admin-only (see the realm's user profile): no member can see or change it and no
- * token carries it. The link lasts Keycloak's default for admin-sent action links; that lifetime is
- * not decided.
+ * token carries it. The link lasts `LINK_LIFESPAN_SECONDS` (S19).
  */
 import { AdminError, KeycloakAdmin, UncertainRequestError } from "./admin.ts";
 
@@ -37,9 +36,18 @@ export async function findMember(kc: KeycloakAdmin, realm: string, username: str
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export const linkPath = (realm: string, id: string): string => `/realms/${enc(realm)}/users/${enc(id)}/execute-actions-email`;
+/**
+ * How long an enrolment link lasts: 24 hours (decided 2026-12-03, S19). Every link the CLI sends asks
+ * for it, and `loadDefinition` makes it each realm's lifetime for links an administrator sends, so a
+ * link sent from the admin console lasts as long and `check` names a realm that differs. A member
+ * whose link ran out gets a new one through `resend`.
+ */
+export const LINK_LIFESPAN_SECONDS = 86_400;
 
-/** Asks Keycloak to email the enrolment link to the account's address. */
+export const linkPath = (realm: string, id: string): string =>
+  `/realms/${enc(realm)}/users/${enc(id)}/execute-actions-email?lifespan=${LINK_LIFESPAN_SECONDS}`;
+
+/** Asks Keycloak to email the enrolment link, lasting `LINK_LIFESPAN_SECONDS`, to the account's address. */
 export async function sendLink(kc: KeycloakAdmin, realm: string, id: string): Promise<void> {
   await kc.call("PUT", linkPath(realm, id), [...ENROLMENT_ACTIONS]);
 }
