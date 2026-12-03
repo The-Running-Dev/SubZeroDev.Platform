@@ -38,6 +38,8 @@ One is open, added with S15–S19 on 2026-12-03:
 Two more stay open and no slice here needs them: whether `resend` may send a new link while an
 earlier one may still be valid, and more than one writer per account (2026-11-30, "Not settled
 here"). S18 records what Keycloak does with several links; it does not decide what should happen.
+It found that a link sent before a reset still enrols after it (S18, "Status"), which the owner has
+not decided either way.
 
 ---
 
@@ -698,7 +700,11 @@ prove. Settling an `unknown` from Resend's own record of sent mail, and a mail q
 front of Resend (both in the decision).
 
 ## S18 — What a link does after another link, after use, and after a reset is pinned
-**Status:** in progress
+**Status:** shipped. Finding for the owner (2026-12-03, S18.3): on Keycloak 26.8.1 an invitation
+link sent before a `reset` still enrols once the reset has re-enabled the account, and whoever
+follows it signs in as the account. An unspent second link likewise adds a passkey to an account
+that has already enrolled (S18.1). Both are recorded and reported, not changed; they bear on the
+2026-11-30 open item above and on S20's promise that nothing from before a reset still works.
 
 Delivers: the owner knows from a test, not from memory, what an enrolment link does in three cases:
 after another link was sent, after it was used, and after the account was reset. A Keycloak upgrade
@@ -759,7 +765,7 @@ Out of scope: applying it to the live realms. The owner runs `configure` against
 `id.subzerodev.com`.
 
 ## S20 — A reset wins its races against an enrolment and a refresh already under way
-**Status:** queued
+**Status:** in progress
 
 Delivers: the owner reset's promise that nothing from before it still works holds when a member is
 mid-way through something as the reset runs: a passkey registration already open in their browser,

@@ -272,16 +272,18 @@ const mailApi = (env: NodeJS.ProcessEnv = process.env): string => (env["IDP_MAIL
 export const addressOf = (username: string): string => `${username}@identity-provider.test`;
 
 /**
- * The action link in the newest message to this address. Every message to the address is then
- * deleted, so the next call answers only a link sent after this one.
+ * The action link in the oldest message to this address that no call has read yet. Only that message
+ * is deleted, so successive calls answer the links in the order they were sent, and two links to one
+ * address are both readable (S18).
  */
 export async function takeLink(address: string): Promise<string> {
   const api = mailApi();
   for (let i = 0; i < 50; i++) {
-    const found = (await (await fetch(`${api}/api/v1/search?query=${encodeURIComponent(`to:"${address}"`)}`)).json()) as { messages: { ID: string }[] };
-    if (found.messages.length) {
-      const text = ((await (await fetch(`${api}/api/v1/message/${found.messages[0]!.ID}`)).json()) as { Text: string }).Text;
-      await fetch(`${api}/api/v1/messages`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ IDs: found.messages.map((m) => m.ID) }) });
+    const found = (await (await fetch(`${api}/api/v1/search?query=${encodeURIComponent(`to:"${address}"`)}`)).json()) as { messages: { ID: string; Created: string }[] };
+    const oldest = [...found.messages].sort((a, b) => Date.parse(a.Created) - Date.parse(b.Created))[0];
+    if (oldest) {
+      const text = ((await (await fetch(`${api}/api/v1/message/${oldest.ID}`)).json()) as { Text: string }).Text;
+      await fetch(`${api}/api/v1/messages`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ IDs: [oldest.ID] }) });
       const link = text.match(/https?:\/\/\S*\/login-actions\/action-token\?\S+/)?.[0];
       if (!link) throw new Error(`the message to ${address} holds no action link`);
       return link;
