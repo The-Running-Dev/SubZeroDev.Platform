@@ -437,11 +437,9 @@ to name and is `unknown_pack`.
 
 ## Unresolved
 
-- **The default limit values** for `packs_live` and `sessions_per_month`. Deployment values. Startup
-  refuses until they are set (invariant 164).
 - **The Adventures manifest's address and shape.** The import reads what
   `SubZeroDev.Adventures.Content` publishes. Its manifest format is read from that repository at
   `/plan`, and the address is configuration.
-- **The owner principal and the operators-realm client.** The configured owner's issuer and subject,
-  and a client in the operators realm issuing the game-service audience, are deployment values.
+- **The operators-realm client.** A client in the operators realm issuing the game-service audience
+  is a deployment value. The owner principal is settled (`90-decisions.md`, owner ruling).
 - **Whether a take-down can be lifted** (design, *Open questions* 2). Nothing above declares a lift.

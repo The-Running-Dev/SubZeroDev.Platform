@@ -32,8 +32,8 @@ configuration before that slice **merges**, not merely before G4 is called done.
 
 | Needed before | Value | Whose |
 |---|---|---|
-| S1 merges | **The default limit values** for `packs_live` and `sessions_per_month` (`90-decisions.md`, *Open*) | The owner's to decide |
-| S1 merges | **The owner principal**: the operators realm's issuer and the owner's subject in it (contract, *Unresolved*) | The owner's to supply |
+| S1 merges | **The default limit values**: `packs_live` 25, `sessions_per_month` 300 (`90-decisions.md`, owner ruling) | Decided |
+| S1 merges | **The owner principal**: issuer `https://id.subzerodev.com/realms/operators`, and the owner's subject in it, held in the stack's var-file rather than the repository (`90-decisions.md`, owner ruling) | Supplied |
 | S12 starts | **An operators-realm client** issuing the game-service audience, and that realm's JWKS to pin | The owner's to register |
 | S12 starts | **The import source's manifest address and interval** (contract, *Unresolved*). The address is the Pages root of `SubZeroDev.Adventures.Content` | The owner's to confirm |
 
@@ -83,8 +83,10 @@ Touches:
 - **Deployment**: the default-limit and owner settings in `deploy/game-api/compose.yaml` and its
   README
 
-Depends on: the default limit values and the owner principal in the deployed stack, before merge
-(*Decisions*, above).
+Depends on: none.
+
+Before merge: the default limit values and the owner principal are in the deployed stack's var-file
+and applied (*Decisions*, above).
 
 Acceptance:
 - **S1.1** game-service started without either default limit, or without the owner principal, exits
