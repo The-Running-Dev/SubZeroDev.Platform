@@ -538,7 +538,7 @@ email and link behaviour against the real Keycloak rather than the stand-in. S19
 owner.
 
 ## S15 — Owner commands give up on a silent Keycloak, and never send a change twice
-**Status:** todo
+**Status:** in progress
 
 Delivers: an owner command against a Keycloak that stops answering ends within a known time and says
 whether its change may have happened. A read retries through a brief overload. A change is never
@@ -570,7 +570,7 @@ Out of scope: retrying a change (Keycloak's admin API has no idempotency key). D
 backup and restore commands, which run on Docker rather than the admin API.
 
 ## S16 — `invite` is a journalled operation like the owner reset
-**Status:** todo
+**Status:** queued
 
 Delivers: if an invitation is interrupted anywhere (before Keycloak answers the create, after it,
 or while the email is sent), the owner continues it from its record. They do not have to work out
@@ -614,7 +614,7 @@ Out of scope: more than one writer, and whether `resend` may run while an earlie
 be valid. Both are open with the owner. The link lifetime (S19).
 
 ## S17 — Email failures are proved against a real SMTP conversation
-**Status:** todo
+**Status:** queued
 
 Delivers: the owner can trust the email outcome `invite` and `reset` report (`rejected` or
 `unknown`), because it was proved against an SMTP server that really failed. A stand-in that only
@@ -644,7 +644,7 @@ Out of scope: production mail (Resend), and delivery after acceptance, which no 
 prove.
 
 ## S18 — What a link does after another link, after use, and after a reset is pinned
-**Status:** todo
+**Status:** queued
 
 Delivers: the owner knows from a test, not from memory, what an enrolment link does in three cases:
 after another link was sent, after it was used, and after the account was reset. A Keycloak upgrade
@@ -675,7 +675,7 @@ Out of scope: changing what Keycloak does with any of these links. That is the o
 decision, or S19.
 
 ## S19 — Enrolment links expire after the owner's chosen lifetime
-**Status:** todo. Waits on the owner's link-lifetime decision (above).
+**Status:** queued. Waits on the owner's link-lifetime decision (above).
 
 Delivers: an enrolment link that nobody used stops working after a known time, whoever sent it and
 from whichever realm.
