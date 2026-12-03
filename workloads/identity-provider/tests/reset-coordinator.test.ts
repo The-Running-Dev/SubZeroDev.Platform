@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { UncertainRequestError } from "../src/admin.ts";
 import { Journal, JournalError, LockedError } from "../src/journal.ts";
 import type { ResetRecord } from "../src/journal.ts";
 import { REALMS, loadDefinition } from "../src/realm.ts";
@@ -185,6 +186,49 @@ describe.each(REALMS)("the owner reset in the %s realm", (name: RealmName) => {
     const again = await resume(s.admin(), new Journal(dir), r.id, { realm: name });
     expect(lastMail(again)).toBe("unknown");
     expect(s.mailed).toEqual([account.id]);
+  });
+
+  // S15.3: a Keycloak that takes a change and then stops answering. The deadline ends the command, the
+  // change was sent once, and the record says its outcome is unknown. Resume looks at the account
+  // before it acts, so it does not send the disable or the removal again; it repeats the logout,
+  // which revocation always starts with and which ends nothing more the second time.
+  const DEADLINE = 300;
+  for (const [what, method, path, when, resumeRepeats] of [
+    ["the disable", "PUT", /^$/, (l: string) => l.endsWith("enabled=false"), false],
+    ["the logout", "POST", /^\/logout$/, undefined, true],
+    ["a credential removal", "DELETE", /^\/credentials\//, undefined, false],
+  ] as const) {
+    it(`records ${what} as unknown when Keycloak stops answering, sends it once, and resume finishes`, async () => {
+      const { s, dir } = await setup();
+      const account = addMember(s, realm, "member");
+      const old = account.credentials.map((c) => c.id);
+      s.faults.push({ method, path, kind: "hang-after", ...(when ? { when } : {}) });
+      const started = Date.now();
+      await expect(reset(s.admin({ requestTimeoutMs: DEADLINE }), new Journal(dir), def, "member")).rejects.toThrow(UncertainRequestError);
+      expect(Date.now() - started).toBeLessThan(DEADLINE + 1000);
+      const hung = s.requests.find((q) => q.startsWith(`${method} `) && path.test(q.split(`/users/${account.id}`)[1]!.split(" ")[0]!) && (when?.(q) ?? true))!;
+      expect(s.requests.filter((q) => q === hung)).toHaveLength(1);
+      const record = new Journal(dir).read(onlyOperation(dir));
+      expect(record.phase).not.toBe("stopped");
+      expect(record.notes.join("\n")).toMatch(/whether it took effect is unknown/);
+      expectSecuredAndMailed(s, account, old, await finish(s, dir, name));
+      if (!resumeRepeats) expect(s.requests.filter((q) => q === hung)).toHaveLength(1);
+      expect(s.mailed).toEqual([account.id]);
+    });
+  }
+
+  it("records the email as unknown when Keycloak stops answering it, and resume does not send it again", async () => {
+    const { s, dir } = await setup();
+    const account = addMember(s, realm, "member");
+    s.faults.push({ method: "PUT", path: /^\/execute-actions-email$/, kind: "hang-after" });
+    const started = Date.now();
+    const r = await reset(s.admin({ requestTimeoutMs: DEADLINE }), new Journal(dir), def, "member");
+    expect(Date.now() - started).toBeLessThan(DEADLINE + 1000);
+    expect(lastMail(r)).toBe("unknown");
+    const again = await resume(s.admin(), new Journal(dir), r.id, { realm: name });
+    expect(lastMail(again)).toBe("unknown");
+    expect(s.mailed).toEqual([account.id]);
+    expect(s.requests.filter((q) => q.endsWith("/execute-actions-email"))).toHaveLength(1);
   });
 
   it("calls a server error on the email unknown; resend sends a new link and removes nothing", async () => {

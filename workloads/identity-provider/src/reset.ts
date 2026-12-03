@@ -26,7 +26,7 @@
  * refuses while an earlier one on the account is unfinished, and refuses an account that is already
  * disabled (a suspension, or a reset whose record was lost).
  */
-import { AdminError, KeycloakAdmin } from "./admin.ts";
+import { AdminError, KeycloakAdmin, UncertainRequestError } from "./admin.ts";
 import { Journal, PENDING, fingerprint } from "./journal.ts";
 import type { MailAttempt, ResetRecord } from "./journal.ts";
 import { findMember, linkPath, mailOutcome, sendLink } from "./members.ts";
@@ -250,6 +250,15 @@ async function drive(op: Operation, mode: "start" | "resume" | "resend"): Promis
     }
   } catch (e) {
     if (e instanceof Stop) return op.save({ phase: "stopped", stop: e.message });
+    // A change whose answer was lost may or may not have taken effect. The operation stays at its
+    // step, and `resume` looks at the account before it acts again; the record says so.
+    if (e instanceof UncertainRequestError) {
+      try {
+        op.note(`${e.method} ${e.path} got no complete answer; whether it took effect is unknown, and resume continues from ${op.record.phase}`);
+      } catch {
+        // The record could not be written either; the command still fails with the lost answer.
+      }
+    }
     throw e;
   }
 }

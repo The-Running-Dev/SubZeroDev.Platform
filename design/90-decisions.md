@@ -1313,3 +1313,28 @@ username-only today (`workloads/identity-provider/realm/members.json`).
 Reversibility: moderate. The previous OIDC settings and the pre-cutover database backup are kept
 outside the repository, so restoring both brings Supabase sign-in back. Sign-ins made through
 `members` since then would be lost.
+
+### 2026-12-03 — Owner commands have a 30 s request deadline, and only reads are retried
+
+Context: S15. The identity provider's owner commands (`configure`, `check`, `invite`, `reset`,
+`resume`, `resend`) talked to Keycloak's admin API with no deadline, so a Keycloak that took the
+connection and never answered held the command indefinitely. The 2026-11-29 and 2026-11-30 decisions
+left bounded deadlines open. A crash test at "create sent, no answer" (S16) needs one to end.
+Chosen: every admin request, the token request included, has a deadline of 30 s
+(`REQUEST_TIMEOUT_MS`), covering the whole answer body. A read (`GET`) is retried up to 3 times
+(`READ_RETRIES`) after a `503`, a `429` or a dropped connection. The wait is full jitter on a 500 ms
+base (`RETRY_BASE_MS`) doubling per attempt, capped at 5 s (`RETRY_CAP_MS`). A `Retry-After` is waited
+out in full plus up to the base as jitter, and one longer than the cap ends the retries with that
+answer. A read that times out is not retried, so the deadline is the longest one attempt waits, and
+it fails as a failed read (`NoAnswerError`). A change (`POST`, `PUT`, `DELETE`) is sent once. One that
+times out or loses its connection fails as uncertain (`UncertainRequestError`). `invite` reports it
+as unknown, and `reset` notes the step's outcome as unknown and stays at that step for `resume`. The
+bootstrap wait on the token request's `503` is unchanged, with its own 120 s bound.
+Rejected: **retrying changes**, which Keycloak's admin API cannot make safe without an idempotency
+key: a create could make two accounts and an email could send two links. **One deadline for a read
+and all its retries**, which hides from the owner how long one attempt may take. **Retrying a read
+that timed out**, which multiplies the longest wait by the retry count.
+Not settled here: deadlines on the backup and restore commands, which run on Docker rather than the
+admin API.
+Reversibility: cheap. The values are constants in `src/admin.ts`, and each can be overridden per
+connection.

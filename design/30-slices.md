@@ -538,7 +538,7 @@ email and link behaviour against the real Keycloak rather than the stand-in. S19
 owner.
 
 ## S15 — Owner commands give up on a silent Keycloak, and never send a change twice
-**Status:** in progress
+**Status:** shipped
 
 Delivers: an owner command against a Keycloak that stops answering ends within a known time and says
 whether its change may have happened. A read retries through a brief overload. A change is never
@@ -547,6 +547,7 @@ sent twice.
 Touches:
 - **Admin client** (`src/admin.ts`): a deadline on every admin request and on the token request,
   and bounded, jittered retries for reads only
+- **Reset** (`src/reset.ts`): a note on the record when a step's change got no complete answer
 - **Tests**: the admin suite against the stand-in, extended with a request that never answers
 
 Depends on: none.
@@ -566,11 +567,24 @@ Acceptance:
 - **S15.5** With the deadline removed, S15.1 fails. With mutation retries enabled, S15.3 fails. A
   decision entry records the deadline and retry values.
 
+Proved by `workloads/identity-provider/tests/admin.test.ts`, against a scripted server that can hang,
+drop or answer each request: S15.1 the token request, a read and each change, each with a 300 ms
+deadline, and a body that never ends; S15.2 the attempt counts for `503`, `429` and dropped
+connections, a `Retry-After` waited out and one over the cap answered, and the jitter as a pure
+function; S15.3 each change sent once on a drop and on a `503`. `tests/reset-coordinator.test.ts`
+proves S15.3's `reset` half with the stand-in's `hang-after` fault on the disable, the logout, a
+credential removal and the email: the request reaches the stand-in once, the record notes the outcome
+as unknown, and `resume` finishes. The logout is sent again on `resume` by design, since it is
+idempotent and the revoke step re-runs it. S15.4 is the existing "admin token while Keycloak
+bootstraps" tests, unchanged. S15.5: removing the request deadline failed all six S15.1 tests, and
+treating every method as a read failed 29, S15.3 and the reset lost-answer tests among them. The
+decision is the 2026-12-03 entry in `design/90-decisions.md`.
+
 Out of scope: retrying a change (Keycloak's admin API has no idempotency key). Deadlines on the
 backup and restore commands, which run on Docker rather than the admin API.
 
 ## S16 — `invite` is a journalled operation like the owner reset
-**Status:** queued
+**Status:** in progress
 
 Delivers: if an invitation is interrupted anywhere (before Keycloak answers the create, after it,
 or while the email is sent), the owner continues it from its record. They do not have to work out

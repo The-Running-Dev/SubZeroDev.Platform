@@ -7,7 +7,8 @@
  * before it takes effect, or let it take effect and then lose the answer (the socket is closed before
  * a response is written: a timeout, a dropped connection, a crash after submission), or answer a
  * server error after taking effect, or answer 404 while leaving the thing in place, or answer success
- * without taking effect (what a read-back sees when something changed between the request and it).
+ * without taking effect (what a read-back sees when something changed between the request and it),
+ * or take effect and never answer at all (a Keycloak that stops responding mid-request).
  */
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
@@ -15,6 +16,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { KeycloakAdmin } from "../../src/admin.ts";
+import type { AdminConnection } from "../../src/admin.ts";
 
 export interface Account {
   id: string;
@@ -30,7 +32,7 @@ export interface Fault {
   method: string;
   /** Matched against the path after `/admin/realms/REALM/users/ID` (e.g. `/logout`, `/credentials/`, or `` for the account itself). */
   path: RegExp;
-  kind: "error-before" | "lost-after" | "error-after" | "not-found-kept" | "ignored";
+  kind: "error-before" | "lost-after" | "hang-after" | "error-after" | "not-found-kept" | "ignored";
   /** Narrows the match to requests whose logged line passes (e.g. a user update with `enabled=true`). */
   when?: (line: string) => boolean;
   /** How many matching requests it fires on; default 1. */
@@ -40,7 +42,7 @@ export interface Fault {
 export interface StandIn {
   url: string;
   /** A new admin client on the stand-in: a fresh one is what a new process would make. */
-  admin(): KeycloakAdmin;
+  admin(options?: Pick<AdminConnection, "requestTimeoutMs" | "readRetries" | "retryBaseMs">): KeycloakAdmin;
   realms: Map<string, Account[]>;
   /** Every admin request as `METHOD /realms/...` (for a user update, with `enabled=` appended). */
   requests: string[];
@@ -138,6 +140,7 @@ export async function standIn(): Promise<StandIn> {
       return void res.writeHead(405).end();
     }
     if (fault?.kind === "lost-after") return void res.socket?.destroy();
+    if (fault?.kind === "hang-after") return;
     if (fault?.kind === "error-after") return void res.writeHead(502).end("bad gateway");
     if (answer === undefined) return void res.writeHead(status).end();
     return json(res, status, answer);
@@ -146,13 +149,18 @@ export async function standIn(): Promise<StandIn> {
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
     url,
-    admin: () => new KeycloakAdmin({ baseUrl: url, username: "u", password: "p" }),
+    admin: (options = {}) => new KeycloakAdmin({ baseUrl: url, username: "u", password: "p", ...options }),
     realms,
     requests,
     mailed,
     faults,
     token,
-    close: () => new Promise<void>((r) => server.close(() => r())),
+    close: () =>
+      new Promise<void>((r) => {
+        server.close(() => r());
+        // A request left hanging would otherwise hold the server open.
+        server.closeAllConnections();
+      }),
   };
 }
 
