@@ -210,6 +210,10 @@ jobs:
           GAME_SERVICE_HANDOFF_KEYS_DIR="$HANDOFF_KEYS" \
           GAME_SERVICE_HANDOFF_ISSUER=game-edge.local \
           GAME_SERVICE_HANDOFF_AUDIENCE=game-service.local \
+          GAME_SERVICE_DEFAULT_PACKS_LIVE=25 \
+          GAME_SERVICE_DEFAULT_SESSIONS_PER_MONTH=300 \
+          GAME_SERVICE_OWNER_ISSUER=https://operators.local \
+          GAME_SERVICE_OWNER_SUBJECT=local-owner \
             npm start > /tmp/workload.log 2>&1 &
           WORKLOAD_PID=$!
           cd "$GITHUB_WORKSPACE"
@@ -309,6 +313,10 @@ jobs:
           GAME_SERVICE_DB_SCHEMA: ci_documented_durable_start
           GAME_SERVICE_HANDOFF_ISSUER: game-edge.local
           GAME_SERVICE_HANDOFF_AUDIENCE: game-service.local
+          GAME_SERVICE_DEFAULT_PACKS_LIVE: "25"
+          GAME_SERVICE_DEFAULT_SESSIONS_PER_MONTH: "300"
+          GAME_SERVICE_OWNER_ISSUER: https://operators.local
+          GAME_SERVICE_OWNER_SUBJECT: local-owner
         run: |
           set -e
           GAME_SERVICE_HANDOFF_KEYS_DIR="$HANDOFF_KEYS" npm start > /tmp/durable-workload.log 2>&1 &

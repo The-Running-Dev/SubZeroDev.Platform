@@ -77,13 +77,18 @@ jobs:
       tags: sha latest
       # In-memory storage, so no database is needed. game-service refuses to start without a
       # handoff verification key; this is the public half of a throwaway P-256 key whose private
-      # half was discarded, so it verifies nothing.
+      # half was discarded, so it verifies nothing. It also refuses to start without G4's default
+      # limits and catalogue owner; the smoke owner names no real principal.
       smoke-env: |
         GAME_SERVICE_HANDOFF_ISSUER=https://smoke.invalid/edge
         GAME_SERVICE_HANDOFF_AUDIENCE=game-service-smoke
         GAME_SERVICE_HANDOFF_KEYS_DIR=/run/game-service/handoff-keys
         GAME_SERVICE_HANDOFF_KEY_ID=smoke
         GAME_SERVICE_HANDOFF_VERIFICATION_KEY_PEM_B64=LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUZrd0V3WUhLb1pJemowQ0FRWUlLb1pJemowREFRY0RRZ0FFMmJlZ0hwTytFWStvemlWaktlMjhFRWZ0UmYxTAorWUk5cGR3dTJwSlZYWWRoRnZQY3ZSSFZTQUtSSU9hdlhEN29VQncwRy85Rk1zMVAwQ1JiOTRNMU9nPT0KLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tCg==
+        GAME_SERVICE_DEFAULT_PACKS_LIVE=25
+        GAME_SERVICE_DEFAULT_SESSIONS_PER_MONTH=300
+        GAME_SERVICE_OWNER_ISSUER=https://smoke.invalid/operators
+        GAME_SERVICE_OWNER_SUBJECT=smoke-owner
       smoke-port: "8080"
       smoke-path: /readyz
       smoke-options: |

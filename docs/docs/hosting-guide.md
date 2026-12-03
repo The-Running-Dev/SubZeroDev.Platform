@@ -211,7 +211,10 @@ which CI runs verbatim in the `game-service` job. It needs Node.js 24 or later a
    It listens on `127.0.0.1:8080`. `GAME_SERVICE_PORT` and `GAME_SERVICE_HOST` override that, and
    `Ctrl+C` shuts down gracefully. It refuses to start without a handoff verification key:
    `GAME_SERVICE_HANDOFF_KEYS_DIR` names a directory of P-256 public keys, one `<key id>.pem` each,
-   with `GAME_SERVICE_HANDOFF_ISSUER` and `GAME_SERVICE_HANDOFF_AUDIENCE` beside it. Every request
+   with `GAME_SERVICE_HANDOFF_ISSUER` and `GAME_SERVICE_HANDOFF_AUDIENCE` beside it. It also
+   refuses to start without the catalogue settings: `GAME_SERVICE_DEFAULT_PACKS_LIVE` and
+   `GAME_SERVICE_DEFAULT_SESSIONS_PER_MONTH` (each account's default limits), and
+   `GAME_SERVICE_OWNER_ISSUER` and `GAME_SERVICE_OWNER_SUBJECT` (the catalogue owner). Every request
    but the probes must then carry an assertion the edge signed, or it answers
    `401 assertion_refused`. An edge in `PassThrough` mode does not sign, so only its probes work
    through it; an edge in `Terminate` mode authenticates the caller's bearer token and signs one.
