@@ -20,6 +20,12 @@ services:
       # their own. Any other peer, this stack's own health connector included, is counted under the
       # address it connects from.
       GameEdge__TrustedProxies__0: 10.213.80.10
+      # 300 requests a minute per caller instead of the edge's default 60: a turn costs a few requests
+      # plus refetches, so 60 refused players after about ten quick turns, and players behind one NAT
+      # share a budget. The window stays at a minute so Retry-After never exceeds the 60 s Adventures'
+      # client waits out (design/90-decisions.md, 2026-12-04).
+      GameEdge__AbuseLimits__PermitCount: "300"
+      GameEdge__AbuseLimits__Window: "00:01:00"
     read_only: true
     tmpfs:
       - /tmp:uid=1654,gid=1654,mode=0700

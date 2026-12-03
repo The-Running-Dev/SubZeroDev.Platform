@@ -302,6 +302,47 @@ public sealed class AbuseLimitTests : IDisposable
         Assert.Empty(AbuseLimitSettings.Validate(empty.GetSection("GameEdge")));
     }
 
+    /// <summary>The Adventures deploy's budget passes the startup check and binds to 300 requests a
+    /// minute, read from the compose file itself so a value the edge would refuse, or would read as
+    /// something else, fails here rather than at deploy. The window stays within the 60 s
+    /// <c>Retry-After</c> Adventures' client waits out.</summary>
+    [Fact]
+    public void The_adventures_deploy_admits_three_hundred_a_minute()
+    {
+        var compose = Path.Combine(RepositoryRoot(), "deploy", "adventures-edge", "compose.yaml");
+        var values = new Dictionary<string, string?>();
+        foreach (var line in File.ReadLines(compose))
+        {
+            var match = System.Text.RegularExpressions.Regex.Match(
+                line, "^\\s+(GameEdge__AbuseLimits__\\w+):\\s*\"?([^\"#]*?)\"?\\s*$");
+            if (match.Success)
+            {
+                values[match.Groups[1].Value.Replace("__", ":", StringComparison.Ordinal)] = match.Groups[2].Value;
+            }
+        }
+
+        var edge = new ConfigurationBuilder().AddInMemoryCollection(values).Build().GetSection("GameEdge");
+
+        Assert.Equal(2, values.Count);
+        Assert.Empty(AbuseLimitSettings.Validate(edge));
+        var limits = edge.GetSection("AbuseLimits").Get<AbuseLimitOptions>();
+        Assert.Equal(new AbuseLimitOptions(300, TimeSpan.FromMinutes(1)), limits);
+        Assert.True(limits!.Window <= TimeSpan.FromSeconds(60));
+    }
+
+    private static string RepositoryRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "SubZeroDev.Platform.slnx")))
+            {
+                return directory.FullName;
+            }
+        }
+
+        throw new InvalidOperationException($"Could not locate the repository root above '{AppContext.BaseDirectory}'.");
+    }
+
     /// <summary>A malformed setting stops the edge before it binds, naming the key.</summary>
     [Fact]
     public async Task An_invalid_setting_fails_startup_naming_its_key()
