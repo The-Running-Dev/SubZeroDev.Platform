@@ -160,8 +160,7 @@ Acceptance:
 Out of scope: losing the single-instance lock (S3).
 
 ## S3 — One game-service instance serves the catalogue
-**Status:** in progress
-Status: todo
+**Status:** shipped
 
 Delivers: a deployment that briefly overlaps two game-service processes still serves from exactly
 one, so two activation lanes never run over one catalogue.
@@ -185,7 +184,7 @@ Acceptance:
 Out of scope: any cross-instance coordination.
 
 ## S4 — Pack versions, pack ownership and the live-pack limit
-**Status:** queued
+**Status:** in progress
 Status: todo
 
 Delivers: a version once published means one thing forever, a pack id stays with the account that
