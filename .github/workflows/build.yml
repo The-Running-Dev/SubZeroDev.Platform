@@ -759,9 +759,11 @@ jobs:
           echo "::add-mask::$password"
           echo "KC_BOOTSTRAP_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
 
-      - name: Start Keycloak and its database
+      # The SMTP relay (tests/smtp-relay.compose.yml) starts here and nowhere else: the mail-fault
+      # suite points the realm's mail setting at it and puts the setting back when it ends (S17).
+      - name: Start Keycloak, its database and the test SMTP relay
         working-directory: workloads/identity-provider
-        run: docker compose -p identity-provider up -d --wait --wait-timeout 240
+        run: docker compose -p identity-provider -f docker-compose.yml -f tests/smtp-relay.compose.yml up -d --wait --wait-timeout 240
 
       - name: Install the workload's dependencies
         working-directory: workloads/identity-provider
@@ -785,7 +787,7 @@ jobs:
       - name: Keycloak log on failure
         if: ${{ failure() }}
         working-directory: workloads/identity-provider
-        run: docker compose -p identity-provider logs keycloak | tail -200
+        run: docker compose -p identity-provider -f docker-compose.yml -f tests/smtp-relay.compose.yml logs keycloak relay | tail -200
 
   # G3 S11.1: the one check that stands for "every G3 proof, from a fresh clone". Each job it waits on
   # starts from its own `actions/checkout`, and between them they run everything G3 and G2 prove:

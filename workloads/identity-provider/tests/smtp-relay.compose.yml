@@ -1,0 +1,28 @@
+# Test only (S17): an SMTP relay in front of the mail catcher that can refuse a message or take it and
+# drop the connection before answering, so the mail-fault suite proves `invite` and `reset` against a
+# real SMTP failure. Nothing under deploy/ uses it, and the realm's mail setting points at it only
+# while a test runs (`tests/mail-faults.test.ts` puts the setting back with `configure`).
+#
+# Started beside the workload's compose file, from the workload directory:
+#   docker compose -p identity-provider -f docker-compose.yml -f tests/smtp-relay.compose.yml up -d --wait
+# Relative paths resolve against the workload directory, the first file's. The relay is
+# tests/support/smtp-relay.ts, run by Node's own type stripping; its fault mode is set on 127.0.0.1:8026.
+services:
+  relay:
+    image: node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+    command: ["node", "/relay/smtp-relay.ts"]
+    environment:
+      UPSTREAM_HOST: mail
+      UPSTREAM_PORT: "1025"
+    volumes:
+      - ./tests/support/smtp-relay.ts:/relay/smtp-relay.ts:ro
+    ports:
+      - "127.0.0.1:8026:8026"
+    depends_on:
+      mail:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8026/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
