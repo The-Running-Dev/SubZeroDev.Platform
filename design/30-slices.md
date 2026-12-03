@@ -520,13 +520,13 @@ Out of scope: moving Adventures' persistence onto game-service.
 
 ---
 
-## Identity-provider reliability (S15–S19)
+## Identity-provider reliability (S15–S20)
 
-Added 2026-12-03. These five do not come from [`10-design.md`](10-design.md) or
+Added 2026-12-03. These six do not come from [`10-design.md`](10-design.md) or
 [`20-contract.md`](20-contract.md). They finish what the 2026-11-29 review of `invite` and the owner
 reset left open, and what the 2026-11-29 and 2026-11-30 decisions list as "not settled here"
-([`90-decisions.md`](90-decisions.md)): bounded request deadlines, a journalled `invite`, and real
-mail and link failures. They change only `workloads/identity-provider` and its CI job. The CLI is not
+([`90-decisions.md`](90-decisions.md)): bounded request deadlines, a journalled `invite`, real
+mail and link failures, and two races the review asked to see proved before anyone relies on them. They change only `workloads/identity-provider` and its CI job. The CLI is not
 a contract surface, so no contract signature is added or changed.
 
 They touch no live account, production SMTP, DNS or `deploy/` root. Nothing here closes R1 or D6.
@@ -535,7 +535,7 @@ They touch no live account, production SMTP, DNS or `deploy/` root. Nothing here
 answer" can only end if the request has a deadline. S16 is the largest design risk: it is the one
 place left where an interrupted command leaves nothing to continue from. S17 and S18 prove the
 email and link behaviour against the real Keycloak rather than the stand-in. S19 waits on the
-owner.
+owner. S20 depends on none of them and can be taken whenever one is free.
 
 ## S15 — Owner commands give up on a silent Keycloak, and never send a change twice
 **Status:** shipped
@@ -717,3 +717,37 @@ Acceptance:
 
 Out of scope: applying it to the live realms. The owner runs `configure` against
 `id.subzerodev.com`.
+
+## S20 — A reset wins its races against an enrolment and a refresh already under way
+**Status:** queued
+
+Delivers: the owner reset's promise that nothing from before it still works holds when a member is
+mid-way through something as the reset runs: a passkey registration already open in their browser,
+or an offline refresh sent as the grants are revoked. The 2026-11-29 review said disabling the
+account is not a proven cancellation of an in-flight required action, and asked for a real
+interleaving test before the guarantee is claimed.
+
+Touches:
+- **Tests**: a race suite against the real Keycloak, driving the browser flow with the existing
+  authenticator and walk helpers, and pausing it at the step the race needs
+- **Reset** (`src/reset.ts`): only if a race shows a credential or token surviving; the fix then
+  belongs to the step that should have caught it
+- **Documentation**: the workload README records what the pinned Keycloak does in each race
+
+Depends on: none.
+
+Acceptance:
+- **S20.1** A member holds an enrolment link and stops at the passkey registration page. The owner
+  reset runs to the end. The member then completes the registration. Afterwards no credential from
+  that registration signs in, and the reset's record is complete only if the account holds no
+  credential the member registered before or during it.
+- **S20.2** A member holds an offline refresh token from `game-cli`. Refreshes are sent while the
+  reset revokes the grants. Once the reset is complete, the original token and every token a racing
+  refresh returned are refused.
+- **S20.3** The README states what Keycloak does with each race at the pinned image digest,
+  including any interleaving where a request succeeds while the reset runs.
+- **S20.4** With the reset's grant revocation skipped, S20.2 fails. If S20.1 needed a change to
+  `src/reset.ts`, reverting that change makes S20.1 fail.
+
+Out of scope: a member registering a credential through a link sent after the reset (that is the
+reset's intended way back). More than one owner writer (2026-11-30, "Not settled here").

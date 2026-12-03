@@ -1338,3 +1338,32 @@ Not settled here: deadlines on the backup and restore commands, which run on Doc
 admin API.
 Reversibility: cheap. The values are constants in `src/admin.ts`, and each can be overridden per
 connection.
+
+### 2026-12-03 — A bundled .NET issuer stays a recorded option, started only for a named deployment
+
+Context: the 2026-11-27 review of keeping Keycloak alongside a .NET issuer proposed an optional
+ASP.NET Core Identity + OpenIddict host for a deployment that must ship its issuer with its .NET
+installation, or customize it beyond what Keycloak supports at acceptable cost. A standalone .NET
+product is the candidate. No such deployment exists. The Supabase exit finished on Keycloak, and
+nothing in this repository waits on a second issuer. The review lived only in private notes, which
+are being removed now that their work is imported here.
+Chosen: no slice. The option is recorded with its start condition and shape, so that it can be picked
+up without the notes. **Start condition:** a named consumer whose installation must carry its issuer,
+or a lifecycle requirement Keycloak cannot meet at acceptable cost, described by its installer,
+operators, persistence, reachable endpoints, first sign-in method and recovery. Building it is a
+separate owner decision. **Shape:** a separately deployable host or workload. ASP.NET Core Identity
+holds credentials and user lifecycle, and OpenIddict serves OAuth/OIDC with code + PKCE and a signed
+access-token format the existing bearer validator accepts. Platform's packages keep trusting
+configured issuers through the same provider-neutral seam (ADR-009).
+`IdentityAccountsModule` keeps mapping issuer + subject to a host's account and holds no
+credentials. Profiles, roles and permissions stay with the apps. One installation has one credential
+authority. Two accepted issuers are allowed only during a bounded migration, with per-client trust,
+an explicit mapping to the same account where intended, and a date to remove the old trust. **Done
+when:** a named deployment installs, starts and restores the host. A representative user signs in,
+reaches a real protected action, and is refused for the wrong audience or a missing permission.
+Recovery, key rollover and the agreed session revocation are shown, and the consumer still
+integrates through Platform's seam.
+Rejected: **slicing it now**, which builds and maintains a second issuer for no consumer. **Leaving
+it only in the notes**, which loses the start condition once the notes are removed.
+Not settled here: which consumer, if any, will be first.
+Reversibility: cheap. Nothing is built, and this entry is the whole of it.
