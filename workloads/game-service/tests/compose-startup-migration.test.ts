@@ -151,7 +151,9 @@ describe("S12.3 — a never-migrated schema is brought to head before the first 
 describe("S12.4 — two composed instances starting concurrently against one never-migrated schema both reach ready", () => {
   it("one applies, the other waits on the advisory lock, and no partial table is left", async () => {
     const schema = freshUnmigratedSchemaName();
-    const config = durableConfigFor(schema);
+    // Two instances over one schema on purpose: G4's single-instance lock (invariant 161) is waived
+    // so this stays a proof of the migration runner's own lock.
+    const config: DurableStoreConfiguration = { ...durableConfigFor(schema), instanceLock: { kind: "waived" } };
 
     const [first, second] = await Promise.all([
       compose(baseConfiguration({ kind: "durable", store: config }), contract),

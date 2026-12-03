@@ -198,6 +198,8 @@ export interface Activation {
   takeDown(packId: string, actor: OwnerKey): Promise<Outcome<TakeDownReceipt, CatalogueRefusal>>;
   reload(): Promise<Outcome<void, StoreError>>;
   close(): void;                                 // stops a reload a fault scheduled; composition's close() calls it
+  suspend(): void;                               // invariant 161: the lock was lost; every campaign paused, no change taken
+  resume(): Promise<Outcome<void, StoreError>>;  // the lock is held again; reloads in the lane
 }
 
 export interface ReloadBackoff {                 // invariant 142: first wait, doubled per failure up to maxMs
@@ -215,6 +217,18 @@ export function bootActivation(
   options?: { readonly reloadBackoff?: ReloadBackoff },
 ): Promise<Outcome<Activation, BootFailure>>;
 ```
+
+**The single-instance lock (invariant 161) is composition's.** A durable composition takes it before
+it migrates, on a connection of its own: `pg_try_advisory_lock(hashtext('subzerodev.game-service.instance'),
+hashtext(schema))`, so the key is the schema and two schemas never contend. It asks every 500 ms
+for up to `GAME_SERVICE_INSTANCE_LOCK_WAIT_MS` (digits only; default 30000), then fails as
+`CompositionError` `{ code: "InstanceLockNotAcquired"; waitedMs: number }`. When that connection
+ends, composition calls `suspend()`, answers not ready (`instance_lock_lost`), and asks again with
+the reconnect backoff (5 s doubling to 60 s); once held it calls `resume()`. While suspended,
+`publish` answers `storage_failure` and `reload()` answers `Unreachable`. `close()` releases the lock
+last. `DurableStoreConfiguration.instanceLock` is `{ kind: "enforced"; waitMs?: number } | { kind:
+"waived" }`, enforced when omitted; only `harness-entrypoint.ts` waives it, for G2's two-instance
+proofs over one schema, and `main.ts` has no way to.
 
 ### Start gate, owner authorization and import (TypeScript)
 
@@ -434,7 +448,8 @@ Account-surface refusals use that envelope and add the members named below.
 | Stored epoch fails integrity at boot | Composition | — | — | — | The process does not start, naming the epoch. A durable store first reached after startup boots then: the process stays live and not ready, naming the epoch |
 | Catalogue unreadable at boot | Composition | 503 | — | — | Not ready, `catalogue_boot_failed`; the boot retries |
 | Default limits or owner principal unset | Composition | — | — | — | The process does not start, naming the setting |
-| Single-instance lock not acquired in the bounded retry | Composition | — | — | — | The process does not start |
+| Single-instance lock not acquired in the bounded retry | Composition | — | — | — | The process does not start: `InstanceLockNotAcquired`, with `waitedMs`. A process whose first store attempt was unreachable and later meets a held lock stays live and not ready, `instance_lock_held`, and keeps asking |
+| Single-instance lock's connection lost | Composition | 503 on a fresh start | `content_paused` | Yes | Not ready, `instance_lock_lost`; every campaign paused until the lock is retaken and a reload succeeds |
 
 **A refusal is distinguished from an infrastructure failure by code.** `quota_unavailable`,
 `content_paused`, `storage_failure` and `outcome_unknown` are infrastructure and retryable. Every

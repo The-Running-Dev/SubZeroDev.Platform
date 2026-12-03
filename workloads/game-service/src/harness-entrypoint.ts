@@ -37,6 +37,11 @@ function storageProfile(): StorageProfile {
   if (!profile.ok) {
     throw new Error(`GAME_SERVICE_STORAGE=durable is missing ${profile.error.setting}`);
   }
+  // Read here and nowhere else: `harness.ts`'s two contending instances share one store on purpose,
+  // so they waive G4's single-instance lock (invariant 161). `main.ts` has no way to.
+  if (profile.value.kind === "durable" && process.env["GAME_SERVICE_HARNESS_SHARED_STORE"] === "1") {
+    return { kind: "durable", store: { ...profile.value.store, instanceLock: { kind: "waived" } } };
+  }
   return profile.value;
 }
 

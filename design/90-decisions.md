@@ -17,6 +17,43 @@ belongs in `docs/docs/adr/`.
 
 ---
 
+### 2026-12-04 — The single-instance lock is keyed by schema, and only the proof harness waives it
+
+Context: invariant 161 and *Distribution* in `10-design.md` call for a session-scoped advisory lock
+with a bounded retry. G2's two-instance contention proofs (`spawnInstances`) and the S12.4
+concurrent-migration test run two durable processes over one schema on purpose, and S1.12 requires
+G2's proofs to pass unchanged.
+Chosen: the lock's two keys are a fixed namespace and the schema, so a schema is one catalogue and
+parallel proofs on their own schemas never contend; the two-key form never meets
+`node-pg-migrate`'s one-key lock. `DurableStoreConfiguration.instanceLock` is enforced unless it says
+`waived`, and only `harness-entrypoint.ts` sets that, when `harness.ts` marks the instance as one of
+two sharing a store (`GAME_SERVICE_HARNESS_SHARED_STORE=1`); the S12.4 test composes with it waived
+in-process. `main.ts` reads no such setting.
+Rejected: **one key for the whole database**, which makes every parallel proof on its own schema
+contend for one lock. **Rewriting G2's contention proofs to run one instance**, which removes what
+they prove. **An environment variable `main.ts` honours to skip the lock**, which puts the overlap
+back one setting away from production.
+Reversibility: cheap — the key and the policy are internal to composition.
+
+### 2026-12-04 — A lost lock suspends the activation, and a background busy lock stays live
+
+Context: invariant 161 says every campaign is paused while the lock is lost. It does not say what a
+publish does meanwhile, what readiness answers, or what a process does that first reached the store
+after startup and then met a held lock.
+Chosen: the lock's connection ending (`error` or `end`) calls `Activation.suspend()`: the snapshot
+keeps every campaign it knows as `paused`, no scheduled reload swaps a snapshot in, a publish
+answers `storage_failure` (retryable, as for any store fault), and a publish already past its commit
+answers `live: false`. Readiness answers `instance_lock_lost`. Composition asks for the lock again on
+the reconnect backoff, and `resume()` reloads in the lane. A process whose first store attempt was
+unreachable, and which meets a held lock on a later attempt, stays live and not ready
+(`instance_lock_held`) and keeps asking: it is already listening, so exiting would be a restart
+nobody asked for.
+Rejected: **exiting on a lost lock**, which turns a Postgres restart into a process restart and
+loses the sessions in flight. **Leaving readiness healthy while suspended**, which tells a deploy
+gate a process serving nothing is the serving instance. **Queuing publishes until the lock returns**,
+which holds the owner's request open for an unbounded time.
+Reversibility: cheap — internal to composition and the activation.
+
 ### 2026-12-04 — A fault after commit pauses through the snapshot, and the reload backs off
 
 Context: invariant 142 says a change that committed but was not activated pauses what it touched

@@ -161,3 +161,23 @@ A push to `main` builds and pushes both images, then `deploy-game-api` starts th
 both digests in one request. Infra checks each image's revision label, redeploys `game-api` with both and
 waits until `/health/deployed` reports that commit. It needs the `images` input of ActionTemplates'
 `infra-deploy` action, which is on its `main` but in no release yet; the workflow pins that commit.
+
+## One instance
+
+G4 runs exactly one game-service process per catalogue (`design/30-slices.md`, S3). Activation, the
+live snapshot and the import schedule are process state, so two processes over one database would
+run two activation lanes. On start game-service takes a Postgres advisory lock keyed by its schema,
+on a connection of its own, before it migrates or serves.
+
+- **An overlap.** A second process started while the first still holds the lock does not listen and
+  does not report ready. It keeps asking for `GAME_SERVICE_INSTANCE_LOCK_WAIT_MS` (default 30000),
+  then exits non-zero with `InstanceLockNotAcquired`; `restart: unless-stopped` starts it again. If
+  the first process exits inside that wait, the second takes the lock and serves. Compose's default
+  redeploy stops the old container before it starts the new one, so a deploy waits on nothing.
+- **A lost lock.** If the lock's connection drops (Postgres restarted, the backend terminated),
+  every campaign is paused: starts answer `503 content_paused`, `list-campaigns` is empty and
+  `/readyz` reports `instance_lock_lost`. Sessions already running keep their state. The process asks
+  for the lock again with backoff (5 s, doubling to 60 s); once it holds it, a catalogue reload makes
+  every campaign live again without a restart.
+
+Do not scale `game-service` past one replica.

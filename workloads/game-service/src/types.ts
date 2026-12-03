@@ -427,7 +427,16 @@ export interface DurableStoreConfiguration {
   readonly connection: StoreConnection;
   readonly bounds: LifecycleBounds;
   readonly readWritePauseMs: number;
+  /** G4 invariant 161. Omitted, the lock is enforced with the default wait. */
+  readonly instanceLock?: InstanceLockPolicy;
 }
+
+/** `enforced` is every operator's process. `waived` exists for the proofs that run two processes
+ *  over one store on purpose (G2's two-instance contention, its concurrent migration): no entry
+ *  point an operator runs can select it. */
+export type InstanceLockPolicy =
+  | { readonly kind: "enforced"; readonly waitMs?: number }
+  | { readonly kind: "waived" };
 
 /** `20-contract.md`, "Workload — configuration". The discriminated union that makes "the in-memory
  *  configuration reaches no database" a type-level fact — no code path holds an in-memory profile
@@ -488,6 +497,12 @@ export function durableStorageProfileFromEnv(
     return err({ setting: "GAME_SERVICE_DB_SCHEMA" });
   }
   const pause = Number.parseInt(env["GAME_SERVICE_READ_WRITE_PAUSE_MS"] ?? "", 10);
+  let lockWaitMs: number | undefined;
+  const rawLockWait = env["GAME_SERVICE_INSTANCE_LOCK_WAIT_MS"];
+  if (rawLockWait !== undefined) {
+    if (!/^\d+$/.test(rawLockWait.trim())) return err({ setting: "GAME_SERVICE_INSTANCE_LOCK_WAIT_MS" });
+    lockWaitMs = Number(rawLockWait.trim());
+  }
   return ok({
     kind: "durable",
     store: {
@@ -499,6 +514,7 @@ export function durableStorageProfileFromEnv(
       },
       bounds: DEFAULT_LIFECYCLE_BOUNDS,
       readWritePauseMs: Number.isInteger(pause) && pause >= 0 ? pause : 0,
+      instanceLock: lockWaitMs === undefined ? { kind: "enforced" } : { kind: "enforced", waitMs: lockWaitMs },
     },
   });
 }
@@ -661,7 +677,9 @@ export type CompositionError =
   | { readonly code: "CatalogueIntegrity"; readonly campaignId: string; readonly campaignVersion: string }
   /** The in-memory catalogue's boot could not read its own rows: unreachable today, declared so
    *  the boot's `storage_failure` has a startup answer that is not a guess. */
-  | { readonly code: "CatalogueUnavailable" };
+  | { readonly code: "CatalogueUnavailable" }
+  /** G4 invariant 161: another process held the single-instance lock for the whole bounded wait. */
+  | { readonly code: "InstanceLockNotAcquired"; readonly waitedMs: number };
 
 export type SurfaceBuildError =
   | { readonly code: "DuplicateRoute"; readonly first: string; readonly second: string }
@@ -1041,6 +1059,12 @@ export interface Activation {
   reload(): Promise<Outcome<void, StoreError>>;
   /** Stops a scheduled reload; composition's `close()` calls it. */
   close(): void;
+  /** The single-instance lock was lost: every campaign is paused, and no change is taken, until
+   *  `resume()` (invariant 161). */
+  suspend(): void;
+  /** The lock is held again: reloads in the lane, and a success makes every campaign live again. A
+   *  failed reload keeps the pauses and retries with the reload backoff. */
+  resume(): Promise<Outcome<void, StoreError>>;
 }
 
 export type BootFailure =
