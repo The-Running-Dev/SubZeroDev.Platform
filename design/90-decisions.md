@@ -17,6 +17,21 @@ belongs in `docs/docs/adr/`.
 
 ---
 
+### 2026-12-04 — The Adventures edge admits 300 requests a minute per caller
+
+Context: outside G4's slices. Players on Adventures were refused `429 RateLimited` after about ten
+quick turns under the edge's default `AbuseLimits` of 60 requests in 60 s. Adventures cut a turn to
+about three requests plus query refetches and now waits out a `Retry-After` of 60 s or less, but 60 a
+minute is still tight for an interactive game, and players behind one NAT share one address budget.
+Chosen: `deploy/adventures-edge/compose.yaml` sets `PermitCount` 300 and `Window` 00:01:00. The
+library default stays 60 for every other workload. The window stays a minute so `Retry-After` never
+exceeds what Adventures' client waits out.
+Rejected: **raising the default in `GameEdgeOptions`**, which loosens every edge to fix one workload.
+**A longer window with a proportionally larger count**, which would let `Retry-After` pass 60 s and
+leave Adventures' client failing instead of waiting. **Removing the limit** (`int.MaxValue`), which
+drops the abuse bound the edge exists to hold.
+Reversibility: cheap — one deploy setting.
+
 ### 2026-12-04 — The edge forwards `Idempotency-Key` in both credential modes
 
 Context: S5's Touches list names the HTTP surface only, but every member start reaches game-service
