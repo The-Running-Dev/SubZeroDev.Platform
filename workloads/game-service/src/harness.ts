@@ -8,7 +8,7 @@
  * `engine-hosting-contract.md` §6.1 describes is between processes; two compositions sharing one
  * event loop, one module registry and one heap cannot establish that the compare-and-swap survives
  * the separation the failure is defined by. They ran in-process until 2026-08-21, which the
- * design specified against throughout (`design/90-decisions.md`, "The two-instance proof spawns
+ * design specified against throughout (`design/g2/90-decisions.md`, "The two-instance proof spawns
  * real processes").
  *
  * The two instances are anonymous and interchangeable (`20-contract.md`, "Proof harness"): nothing

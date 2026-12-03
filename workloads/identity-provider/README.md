@@ -346,7 +346,7 @@ refused with it. How long dumps are kept is not decided, and nothing here delete
 
 ## Restoring the realm (owner only)
 
-R1 was split on 2026-11-30 (`design/90-decisions.md`): while the owner is the only member, a restore
+R1 was split on 2026-11-30 (`design/g3/90-decisions.md`): while the owner is the only member, a restore
 puts a dump back and the owner repairs what it revived by hand. Once anyone else has enrolled, a
 restore needs the removals record and its replay in
 [`workloads/identity-restore`](../identity-restore/README.md); this procedure is then not enough.
@@ -496,7 +496,7 @@ npm run cli -- invite USERNAME --email ADDRESS --realm operators --state DIR
 ### Assistant clients and the MCP audience
 
 An assistant (Claude, ChatGPT) reaches the Dashboard's MCP endpoint as the operator, with a token from
-this realm (decided 2026-12-03, `design/90-decisions.md`). Each assistant has a pre-registered public
+this realm (decided 2026-12-03, `design/g3/90-decisions.md`). Each assistant has a pre-registered public
 client of its own; no client registers itself (the realm allows no dynamic registration).
 
 | Client | Redirect URIs |
@@ -827,7 +827,7 @@ Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` se
 
 ## Open, and not settled here
 
-- **Decided on 2026-11-27, live since 2026-11-28** (`design/90-decisions.md`): the deployment at
+- **Decided on 2026-11-27, live since 2026-11-28** (`design/g3/90-decisions.md`): the deployment at
   `id.subzerodev.com` is [`deploy/identity-provider`](../../deploy/identity-provider/README.md), first
   applied on 2026-11-28, with both realms written by `configure`. The realms here carry the other
   rulings: enrolment by invitation, the owner reset, the D9 lifetimes, the relying-party ID as a
@@ -838,17 +838,17 @@ Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` se
   visitor without one plays as a guest. Watchdog has no sign-in of its own turned on (checked
   2026-12-02: its auth status reports `authEnabled: false`); Cloudflare Access fronts it.
 - **D3:** the brute-force numbers are test values.
-- **R1** is split (`design/90-decisions.md`, 2026-11-30). Before `game-api` (S14) goes live: a
+- **R1** is split (`design/g3/90-decisions.md`, 2026-11-30). Before `game-api` (S14) goes live: a
   scheduled backup that leaves the VPS, and the owner-only restore above. Before anyone other than
   the owner enrols: the removals record, its replay and their rehearsal. The scheduled backup is
   live (daily, kept 30 days; `deploy/identity-provider/README.md`, "Backups"): it started on
   2026-12-01, when the owner decrypted its first copy. That met the first part.
-- **D6** is decided (`design/90-decisions.md`, 2026-11-30): a member a restore's replay leaves with
+- **D6** is decided (`design/g3/90-decisions.md`, 2026-11-30): a member a restore's replay leaves with
   no passkey and no recovery codes is recovered with `reset`, which the restore report names.
 - **Deleting the last credential** is allowed (decided 2026-12-03, #432). Recovery codes count as a
   usable credential, so deleting the passkey while codes remain is not a lockout. A member who
   deletes every credential asks the owner, who runs `reset`; the member keeps their subject.
-- **The reset's policies** are decided (`design/90-decisions.md`, 2026-12-03). An earlier link, a
+- **The reset's policies** are decided (`design/g3/90-decisions.md`, 2026-12-03). An earlier link, a
   link from before a reset, and a registration already open keep working until the link's 24 hours
   run out (#427). The owner is the one writer, from one machine and one state directory (#430). A
   partial enrolment stops the operation for the owner to decide per account. Journalling `invite`

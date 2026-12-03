@@ -1,5 +1,5 @@
 /**
- * The live check for S12.2 (`design/30-slices.md`), run by the owner against the public API after a
+ * The live check for S12.2 (`design/g3/30-slices.md`), run by the owner against the public API after a
  * deploy of the edge or of Adventures. Through `https://adventures-api.subzerodev.com` it:
  *
  *   - records the edge's revision (`/health/deployed`, answered by the edge itself) and Adventures'

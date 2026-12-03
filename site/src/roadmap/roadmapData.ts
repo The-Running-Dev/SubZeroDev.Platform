@@ -19,8 +19,8 @@ const activeLedgerRaw: string | undefined = Object.values(ledgerFiles)[0];
  * path stops existing.
  */
 export const lastArchivedLedger = {
-  effort: "D5",
-  path: "design/d5/30-slices.md",
+  effort: "G3",
+  path: "design/g3/30-slices.md",
 } as const;
 
 export type SliceStatus = "shipped" | "in-progress" | "queued";

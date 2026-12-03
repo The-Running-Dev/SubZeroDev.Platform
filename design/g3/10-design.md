@@ -6,9 +6,9 @@ amendment and the owner's answers to Owner questions 1–9. If the brief changes
 not patched.
 
 What this document does **not** decide is already owned elsewhere.
-[`engine-hosting-contract.md`](../docs/docs/engine-hosting-contract.md) owns the game surface's width
+[`engine-hosting-contract.md`](../../docs/docs/engine-hosting-contract.md) owns the game surface's width
 (§5), the ownership obligation (§6.2), the decorator's shape (§6.3) and the port obligations (§7).
-[`g2/20-contract.md`](g2/20-contract.md) owns the store schema this design extends.
+[`g2/20-contract.md`](../g2/20-contract.md) owns the store schema this design extends.
 Platform's Identity owns authentication: providers, key discovery and the principal type.
 **Adventures owns its own persistence and authorization.** It embeds the engine and keeps its own
 database, and G3 does not migrate it onto game-service or replace its store.
@@ -146,7 +146,7 @@ supplies.
 
 | Module | Owns | Depends on |
 |---|---|---|
-| **Authentication** | Platform Identity's bearer chain, composed in terminate mode only, under the `AuthenticatedTransport` profile ([ADR-010](../docs/docs/adr/ADR-010-authenticated-transport-profile.md)) | Platform Hosting and Identity |
+| **Authentication** | Platform Identity's bearer chain, composed in terminate mode only, under the `AuthenticatedTransport` profile ([ADR-010](../../docs/docs/adr/ADR-010-authenticated-transport-profile.md)) | Platform Hosting and Identity |
 | **Credential policy** | The per-mode header rules in both directions (*Control flow* §6) | Mode configuration |
 | **Handoff signer** | Minting the assertion from the ambient principal and the outbound request line | Credential policy's outbound request, the signing key |
 | **Abuse limiter** | Admitting or refusing a forwarded request | The ambient principal, or else the client address |
@@ -161,7 +161,7 @@ game-service (invariants 41, 125 and 130 to 132). A failed authentication is a `
 record; the edge makes no audit claim and game-service owns the durable trail. In pass-through mode
 the edge has no provider and stays `Local`.
 
-**The edge reads no operation contract** ([`d5/90-decisions.md`](d5/90-decisions.md), 2026-10-17). It authenticates the caller and
+**The edge reads no operation contract** ([`d5/90-decisions.md`](../d5/90-decisions.md), 2026-10-17). It authenticates the caller and
 asserts who they are. It never decides whether that caller may touch a given id.
 
 ### The Node workload
@@ -214,7 +214,7 @@ At step 8 the owner predicate finds no row. The store answers exactly as it answ
 was never minted: `unknown_session` or `unknown_save`, `404`. The decorated lifecycle probe answers
 `absent` for a foreign id, so a foreign *expired* session cannot surface as `session_expired`.
 **Recommendation:** unknown and foreign look identical, following
-[`d5/90-decisions.md`](d5/90-decisions.md) 2026-08-24, "a caller who may not see a resource is told
+[`d5/90-decisions.md`](../d5/90-decisions.md) 2026-08-24, "a caller who may not see a resource is told
 it does not exist". The Adventures POC's `404`/`403` split is
 rejected (*Alternatives considered*).
 

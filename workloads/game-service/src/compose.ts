@@ -282,7 +282,7 @@ function contentRegistry(): Outcome<ContentRegistry, CompositionError> {
 }
 
 /** No contract field names a bound for "any request's duration" — `GameEdgeOptions.ForwardTimeout`
- *  (`design/20-contract.md`, "The edge — .NET") is the edge's own configured value, and it lives in
+ *  (`design/g2/20-contract.md`, "The edge — .NET") is the edge's own configured value, and it lives in
  *  a different repository and process; threading it through `WorkloadConfiguration` would need a
  *  signature the contract does not carry. This is a workload-owned constant, on the same footing
  *  as `migrations.ts`'s `LOCK_WAIT_TIMEOUT_MS` — chosen to exceed the edge's own configured value
@@ -390,7 +390,7 @@ export const UNBOUND_SEAM: StorageSeam = {
   },
 };
 
-/** `design/20-contract.md`, "game-service (TypeScript)". The only place an owner enters the store
+/** `design/g3/20-contract.md`, "game-service (TypeScript)". The only place an owner enters the store
  *  (invariant 111): every port on the seam it returns is `storage`'s, bound to `owner`. The lifecycle
  *  member delegates to the process-lived probe on every call rather than rebuilding it (invariant
  *  116). */
@@ -405,7 +405,7 @@ export function ownershipDecorator(storage: OwnerScopedStorage, owner: OwnerKey)
   });
 }
 
-/** `design/20-contract.md`: the account surface's counterpart of `ownershipDecorator` — the same
+/** `design/g3/20-contract.md`: the account surface's counterpart of `ownershipDecorator` — the same
  *  owner, bound once, on the one port the request seam does not carry. */
 export function ownedAccount(storage: OwnerScopedStorage, owner: OwnerKey): AccountStore {
   return storage.account(owner);
@@ -535,7 +535,7 @@ export async function compose(
   let connecting: Promise<void> | null = null;
   // What `readiness()` reports as `ProbeResult.detail` while `durableStore` is still null — which
   // of "the lock is held past its bound", "a migration's SQL failed" (naming which one) or a store
-  // condition is current (`design/30-slices.md`, S12.6/S12.7). A migration *still running* is not
+  // condition is current (`design/g2/30-slices.md`, S12.6/S12.7). A migration *still running* is not
   // among them and cannot be: the listener binds only once the first startup attempt settles, and
   // that attempt runs the migration inside itself (`20-contract.md`, "Workload — readiness").
   let notReadyDetail: string | null = null;
@@ -560,7 +560,7 @@ export async function compose(
   }
 
   /** `migrateToHead` runs before the first connection attempt, every attempt until it succeeds —
-   *  the durable branch's own startup order (`design/30-slices.md`, S12): "no separate migration
+   *  the durable branch's own startup order (`design/g2/30-slices.md`, S12): "no separate migration
    *  command is run first". A migration failure and a connection failure share one backoff loop,
    *  the same way `compose()` already retried a bare connection failure before this — the two are
    *  just two reasons the same retry exists for. */
@@ -684,7 +684,7 @@ export async function compose(
       // latch here would leave the workload reporting ready through the exact outage the readiness
       // probe exists to surface (S4.4).
       if (!durableStore) {
-        // `detail`, part of `ProbeResult`'s declared shape (`design/20-contract.md`, "Workload —
+        // `detail`, part of `ProbeResult`'s declared shape (`design/g2/20-contract.md`, "Workload —
         // readiness"), names which migration or lock condition is holding startup back
         // (S12.6/S12.7); omitted rather than `null` when there is none yet to report.
         return notReadyDetail ? { status: "unhealthy", detail: notReadyDetail } : { status: "unhealthy" };

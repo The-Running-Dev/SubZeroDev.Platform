@@ -12,7 +12,7 @@
  * shut down any service started with its stdin redirected from `/dev/null`.
  *
  * It lives beside `harness.ts` rather than under `tests/support/` because `harness.ts` spawns it
- * (`design/90-decisions.md`, 2026-08-21, "The two-instance proof spawns real processes"): a module
+ * (`design/g2/90-decisions.md`, 2026-08-21, "The two-instance proof spawns real processes"): a module
  * under `src/` reaching a path under `tests/` is the one dependency direction this workload does
  * not otherwise take. Nothing exports it from `index.ts`, on the same footing as `harness.ts`,
  * `conformance.ts` and `replay.ts` — test-scope modules that happen to live in `src/`.

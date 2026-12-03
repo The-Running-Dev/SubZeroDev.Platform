@@ -50,7 +50,7 @@ and it prints a report with no cookie or token in it.
 - **Recorded, not failed.** `POST /api/content/refresh` answers `503` from Adventures itself, because
   content refresh is not configured on this deployment.
 
-Not checked by the script, and moved to the Adventures identity migration (`design/90-decisions.md`,
+Not checked by the script, and moved to the Adventures identity migration (`design/g3/90-decisions.md`,
 2026-12-02). Both were settled there on 2026-12-02:
 
 - **A completed member sign-in.** Adventures signs in through the `members` realm at `id.subzerodev.com`

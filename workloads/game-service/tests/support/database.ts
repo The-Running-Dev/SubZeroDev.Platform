@@ -1,7 +1,7 @@
 /**
  * S3 test support. Every S3 test needs a real, freshly migrated PostgreSQL schema — no mock, no
  * in-memory stand-in, per this slice's own "an operator can point the workload at a real
- * PostgreSQL database" (`design/30-slices.md`, S3). `docker-compose.yml` under the workload root
+ * PostgreSQL database" (`design/g2/30-slices.md`, S3). `docker-compose.yml` under the workload root
  * provisions the server this connects to; nothing here starts one.
  *
  * Each test gets its own schema, created here rather than through `createRunSchema`

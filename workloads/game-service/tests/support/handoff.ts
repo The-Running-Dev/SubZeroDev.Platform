@@ -1,5 +1,5 @@
 /**
- * The proof harness's half of the handoff (`design/20-contract.md`, "Proof harness"): a test key
+ * The proof harness's half of the handoff (`design/g3/20-contract.md`, "Proof harness"): a test key
  * pair, the assertion minter G2's harnesses and replay present (invariant 124), and the settings a
  * workload under test verifies against. Never imported by `src/`.
  */

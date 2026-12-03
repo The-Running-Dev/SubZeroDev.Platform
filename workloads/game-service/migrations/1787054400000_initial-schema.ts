@@ -1,5 +1,5 @@
 /**
- * G2's first schema (`design/20-contract.md`, "Persisted schemas"). Four tables, created together
+ * G2's first schema (`design/g2/20-contract.md`, "Persisted schemas"). Four tables, created together
  * because they ship together — nothing here backfills, because nothing existed before it.
  *
  * `'implicit-tenant'` is the same literal `IMPLICIT_TENANT_ID` in `../src/store.ts` supplies to

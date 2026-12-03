@@ -129,7 +129,7 @@ a host whose invariant is that it keeps nothing about the caller (G3 invariant 4
 
 ## References
 
-- `design/90-decisions.md`, 2026-11-03: the S3 entries.
-- `design/20-contract.md`, invariants 130 to 132.
+- `design/g3/90-decisions.md`, 2026-11-03: the S3 entries.
+- `design/g3/20-contract.md`, invariants 130 to 132.
 - `design/d5/20-contract.md`, I-C14 to I-C16.
 - [ADR-009](ADR-009-identity-package.md): Identity, the module the edge composes.

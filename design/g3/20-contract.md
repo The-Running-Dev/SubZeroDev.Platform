@@ -7,7 +7,7 @@ and non-goals.
 Two languages are used, unchanged from G1 and G2: **TypeScript** with `strict` for the Node
 workload, and **C#** with nullable reference types for the .NET edge.
 
-**[`g1/20-contract.md`](g1/20-contract.md) and [`g2/20-contract.md`](g2/20-contract.md) stay
+**[`g1/20-contract.md`](../g1/20-contract.md) and [`g2/20-contract.md`](../g2/20-contract.md) stay
 authoritative for everything they declare.** This document declares only what principals add. It
 names every earlier declaration it amends and never restates one.
 
@@ -67,11 +67,11 @@ and the declarations below carry those answers. What the answers left open is un
 | 41 (G1) | The edge holds no per-session state, no connection affinity and no cache, and never reorders, batches or coalesces | The edge holds no per-session state, no connection affinity and no response cache, and never reorders, batches or coalesces. Its only process state is Identity's key set and the abuse limiter's counters, and neither changes the bytes of any forwarded request or response |
 
 Invariant 41's process state is structural on the edge: the edge declares `AuthenticatedTransport`
-(invariant 130, [ADR-010](../docs/docs/adr/ADR-010-authenticated-transport-profile.md)), so it composes
+(invariant 130, [ADR-010](../../docs/docs/adr/ADR-010-authenticated-transport-profile.md)), so it composes
 no Platform persistence, no account store and no durable trail. Invariant 125 is unchanged: the pinned
 keys are `BearerSettings.SigningKeys`, read from configuration, and the profile adds no connection.
 
-**G2 prose amended, not an invariant:** [`g2/20-contract.md`](g2/20-contract.md) says that in the
+**G2 prose amended, not an invariant:** [`g2/20-contract.md`](../g2/20-contract.md) says that in the
 per-request composition, "the lifecycle member's result is discarded". Under invariant 116 it is
 used instead. Invariants 69 and 74 hold as written.
 

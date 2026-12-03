@@ -12,7 +12,7 @@ Two packed npm tarballs, declared as `file:` dependencies in
 still unreserved — [Platform issue #81](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/81)
 tracks it — and until it closes there is no registry to resolve either name from. The same
 constraint is why S2.9's publish criterion runs against a local ephemeral registry rather than live
-npm (`design/90-decisions.md`, 2026-08-09).
+npm (`design/g1/90-decisions.md`, 2026-08-09).
 
 Vendoring the **packed tarball** rather than linking the sibling source tree is deliberate, and is
 the shape `SubZeroDev.ServiceContract` already uses for the engine. A `file:` link into a checkout
@@ -43,7 +43,7 @@ on content composition, which this workload does not perform. Its only trace her
 string, the one key the golden transcript's `get-strings` catalog gains. `0.14.0` likewise touched
 only kinds and host ports this workload does not implement. The `0.12.0` host-port changes
 (`revision`, `initialization`, profile `kindData`) landed in #353 and are recorded in
-`design/90-decisions.md`.
+`design/d5/90-decisions.md`.
 
 **The engine tarball is a published release, not a candidate.** The contract tarball is still
 unpublished (above). Its digest is not reproducible across checkouts: the content contract's
