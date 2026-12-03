@@ -48,7 +48,8 @@ correction from the G1 recovery spike.
 - any client in the realm overrides the browser flow;
 - a client the definition does not name receives the game audience;
 - a published key is anything other than EC P-256 ES256;
-- a realm setting in the definition has another value: the session lifetimes, the passkey policy,
+- a realm setting in the definition has another value: the session lifetimes, the enrolment-link
+  lifetime, the passkey policy,
   brute-force detection, and the mail server (the mail password is never compared, because Keycloak
   never returns it);
 - a required action is enabled that the definition does not list;
@@ -68,8 +69,10 @@ npm run cli -- invite USERNAME --email ADDRESS --state DIR
 The address is admin-only: no member can see or change it, and no token carries it. The link opens
 on "Perform the following action(s)", registers a passkey, then shows the recovery codes, and ends on
 "Your account has been updated." The account holds no credential until the member follows the link,
-and the link works once. It lasts Keycloak's default for links an administrator sends (12 hours); that
-lifetime is not decided. `invite` refuses a username that exists, and a username with an unfinished
+and the link works once. It lasts 24 hours (S19, decided 2026-12-03), however it is sent: every link
+the CLI sends asks for `LINK_LIFESPAN_SECONDS` (`src/members.ts`), and `configure` makes the same value
+each realm's lifetime for links an administrator sends from the console. A member whose link ran out
+gets a new one through `resend`. `invite` refuses a username that exists, and a username with an unfinished
 invitation or reset, naming that operation. It keeps the address in lower case, as Keycloak does.
 
 Creating the account and sending the email are two admin requests, and neither can be taken back
@@ -538,7 +541,9 @@ realms it proves:
 - when the create's answer is lost, is 5xx, has no Location, or names another realm, the operation
   stays at `create` with no account, and mails, deletes and takes over nothing;
 - a create Keycloak refuses stops the operation and leaves nothing behind;
-- a username whose invitation is still waiting on its email is refused by a second `invite`.
+- a username whose invitation is still waiting on its email is refused by a second `invite`;
+- the link it sends asks for the decided lifetime, 24 hours (S19). The stand-in refuses any link
+  request that asks for another, so every stand-in suite holds the CLI to it.
 
 `tests/mail-faults.test.ts` proves the email outcomes against a real SMTP conversation (S17). The
 test relay `tests/support/smtp-relay.ts` sits in front of the mail catcher, started by
@@ -564,6 +569,15 @@ Without the relay the suite skips locally. Under CI it fails instead.
 - with two links out, either enrols, and the other still enrols afterwards, adding a second passkey;
 - a used link is refused with "Action expired" and registers nothing;
 - an unspent invitation link from before a `reset` enrols after it, and its passkey signs in.
+
+`tests/link-lifetime.test.ts` pins the decided lifetime, 24 hours (S19). Without Keycloak, it proves
+that both realm definitions carry it as the lifetime for links an administrator sends. Against the
+compose Keycloak, it proves:
+
+- `check` names a realm whose lifetime differs, and passes again once `configure` has run;
+- with the realm set to 20 seconds, a console link (one that names no lifetime) carries 20 seconds,
+  enrols inside it, and is refused after it with no credential registered;
+- a link the CLI sent in the same window carries its own 24 hours and still enrols.
 
 `tests/races.test.ts` races a `reset` against what a member already has under way (S20), as
 "Enrolment and reset" records it:
@@ -776,7 +790,6 @@ Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` se
   (SubZeroDev.Adventures `deploy/README.md`, "Sign-in"); enrolment there is by invitation only, so a
   visitor without one plays as a guest. Watchdog has no sign-in of its own turned on (checked
   2026-12-02: its auth status reports `authEnabled: false`); Cloudflare Access fronts it.
-- **The enrolment link's lifetime** is Keycloak's default (12 hours). It is not decided.
 - **D3:** the brute-force numbers are test values.
 - **R1** is split (`design/90-decisions.md`, 2026-11-30). Before `game-api` (S14) goes live: a
   scheduled backup that leaves the VPS, and the owner-only restore above. Before anyone other than

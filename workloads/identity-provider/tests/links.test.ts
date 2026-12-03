@@ -4,8 +4,9 @@
  * `docker-compose.yml` (quay.io/keycloak/keycloak:26.8.1@sha256:3f3c5f8e…), and a Keycloak upgrade
  * that changes any of it fails here. The README records each one beside that digest.
  *
- * Whether a second link may be sent while the first is unspent, and how long a link lives, are the
- * owner's to decide (2026-11-30, "Not settled here"; S19). Nothing here changes either.
+ * Whether a second link may be sent while the first is unspent is the owner's to decide (2026-11-30,
+ * "Not settled here"). How long a link lives was decided as 24 hours (S19) and is pinned in
+ * `link-lifetime.test.ts`. Nothing here changes either.
  */
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";

@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 
 import { KeycloakAdmin } from "./admin.ts";
+import { LINK_LIFESPAN_SECONDS } from "./members.ts";
 
 export type Requirement = "REQUIRED" | "ALTERNATIVE" | "CONDITIONAL" | "DISABLED";
 export type FlowNode =
@@ -118,6 +119,10 @@ export function loadDefinition(env: NodeJS.ProcessEnv = process.env, name: Realm
   const smtp = filled.realm["smtpServer"] as Record<string, unknown> | undefined;
   if (smtp) filled.realm["smtpServer"] = Object.fromEntries(Object.entries(smtp).map(([k, v]) => [k, String(v)]));
   if (filled.realm.realm !== name) throw new Error(`${source} defines realm ${filled.realm.realm}, not ${name}`);
+  // The link lifetime has one owner, the CLI that sends the links (S19); the realm's own lifetime for
+  // admin-sent links follows it, so `configure` writes it and `check` compares it like any setting.
+  if ("actionTokenGeneratedByAdminLifespan" in filled.realm) throw new Error(`${source} sets actionTokenGeneratedByAdminLifespan; it is LINK_LIFESPAN_SECONDS in src/members.ts`);
+  filled.realm["actionTokenGeneratedByAdminLifespan"] = LINK_LIFESPAN_SECONDS;
   return "GAME_AUDIENCE" in file.values ? { ...filled, gameAudience: value("GAME_AUDIENCE") } : filled;
 }
 
