@@ -301,6 +301,15 @@ export async function takeLink(address: string): Promise<string> {
   throw new Error(`no message reached ${address}`);
 }
 
+/**
+ * Where "Perform the following action(s)" goes on: its only way on is a link to the same action token.
+ * Undefined on any other page.
+ */
+export function proceedLink(e: Endpoint, r: Answer): string | undefined {
+  const href = r.body.match(/href="([^"]*\/login-actions\/action-token\?[^"]*)"/)?.[1];
+  return href ? new URL(href.replaceAll("&amp;", "&"), e.base).toString() : undefined;
+}
+
 /** Follows an enrolment link: proceeds, registers the passkey with this authenticator, and records the codes shown. */
 export async function followLink(e: Endpoint, link: string, register?: Authenticator): Promise<Walk> {
   const a = new UserAgent(e.base);
@@ -314,11 +323,10 @@ export async function followLink(e: Endpoint, link: string, register?: Authentic
       r = next;
       continue;
     }
-    // The link opens on "Perform the following action(s)", whose only way on is a link to the same token.
-    const proceed = r.body.match(/href="([^"]*\/login-actions\/action-token\?[^"]*)"/)?.[1];
+    const proceed = proceedLink(e, r);
     if (pageId(r) === "login-info" && proceed && !proceeded) {
       proceeded = true;
-      r = await a.open(new URL(proceed.replaceAll("&amp;", "&"), e.base).toString());
+      r = await a.open(proceed);
       continue;
     }
     break;
@@ -327,6 +335,34 @@ export async function followLink(e: Endpoint, link: string, register?: Authentic
   w.last = r;
   w.enrolled = r.status === 200 && /Your account has been updated/.test(r.body);
   return w;
+}
+
+/** Follows a link as far as the passkey registration page, and stops there with it open. */
+export async function openToRegistration(e: Endpoint, link: string): Promise<{ agent: UserAgent; page: Answer }> {
+  const agent = new UserAgent(e.base);
+  let page = await agent.open(link);
+  for (let i = 0; i < 4 && pageId(page) !== "login-webauthn-register"; i++) {
+    const proceed = proceedLink(e, page);
+    if (!proceed) break;
+    page = await agent.open(proceed);
+  }
+  if (pageId(page) !== "login-webauthn-register") throw new Error(`the link stopped at ${pageId(page)}, not the passkey registration page`);
+  return { agent, page };
+}
+
+/**
+ * Submits an open registration page with this authenticator, then confirms the codes it is shown.
+ * `trail` names each page that answered 200; `last` is the answer it stopped on.
+ */
+export async function completeRegistration(agent: UserAgent, page: Answer, key: Authenticator): Promise<{ trail: string[]; updated: boolean; last: Answer }> {
+  let r = await agent.submit(formById(page, "register")!, key.create(scriptField(page, "challenge")!, scriptField(page, "rpId")!, scriptField(page, "userid")!));
+  const trail: string[] = [];
+  for (let i = 0; i < 4 && r.status === 200; i++) {
+    trail.push(pageId(r));
+    if (pageId(r) !== "login-login-recovery-authn-code-config") break;
+    r = await agent.submit(formById(r, "kc-recovery-codes-settings-form")!, { ...hiddenFields(r), kcRecoveryCodesConfirmationCheck: "on" });
+  }
+  return { trail, updated: r.status === 200 && /Your account has been updated/.test(r.body), last: r };
 }
 
 /**
