@@ -456,7 +456,9 @@ through the admin API by whoever deploys the Dashboard, which signs in here sinc
 npm run cli -- invite USERNAME --email ADDRESS --realm operators --state DIR
 ```
 
-`reset USERNAME --realm operators --state DIR` starts an operator again, as for a member.
+`reset USERNAME --realm operators --state DIR` starts an operator again, as for a member. An
+operator holds no grant to remove: `dashboard` asks no consent and gets no offline session, so the
+reset ends the Dashboard session by logout and finds no consents.
 
 ## Tests
 
@@ -695,6 +697,12 @@ link asking for that one action.
 - `dashboard` cannot ask for an offline session (`invalid_scope`);
 - nothing crosses between the realms: neither holds the other's accounts or clients, a member cannot
   sign in to `dashboard`, and an operator's passkey does not sign in to `game-cli`.
+- the owner reset of an operator (#433): with a Dashboard session live, `reset` leaves no credential,
+  session or grant before re-enrolment, and the Dashboard refresh tokens, the old passkey and an old
+  recovery code are refused. A member signed in to `game-cli` keeps their credentials, session and
+  refresh. Re-enrolled by the reset's link, the operator signs in to `dashboard` on the same issuer
+  and subject, and the wrong secret and `offline_access` are still refused. Skipping the reset's
+  logout or credential removal fails it.
 
 Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` set) it fails instead.
 
