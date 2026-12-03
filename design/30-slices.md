@@ -25,8 +25,19 @@ Adventures, the account surface and the deployment.
 
 The contract amendment, the brief's ownership wording and Owner questions 1–9 were settled on
 2026-11-02 ([`90-decisions.md`](90-decisions.md)), and the slices below carry the answers. The two
-left for S14, the live hostname and the client registration, were answered on 2026-11-22. None
-remains.
+left for S14, the live hostname and the client registration, were answered on 2026-11-22.
+
+One is open, added with S15–S19 on 2026-12-03:
+
+- **Before [S19](#s19--enrolment-links-expire-after-the-owners-chosen-lifetime): how long an
+  enrolment link stays valid.** Today it is Keycloak's default for links an administrator
+  generates; the 2026-11-29 review proposed 15 minutes (`actionTokenGeneratedByAdminLifespan: 900`
+  in both realms, and `lifespan=900` on every `execute-actions-email`). The owner's call. S19 does
+  not start until it is answered, and no other slice depends on it.
+
+Two more stay open and no slice here needs them: whether `resend` may send a new link while an
+earlier one may still be valid, and more than one writer per account (2026-11-30, "Not settled
+here"). S18 records what Keycloak does with several links; it does not decide what should happen.
 
 ---
 
@@ -506,3 +517,189 @@ Acceptance:
   `401 assertion_refused`.
 
 Out of scope: moving Adventures' persistence onto game-service.
+
+---
+
+## Identity-provider reliability (S15–S19)
+
+Added 2026-12-03. These five do not come from [`10-design.md`](10-design.md) or
+[`20-contract.md`](20-contract.md). They finish what the 2026-11-29 review of `invite` and the owner
+reset left open, and what the 2026-11-29 and 2026-11-30 decisions list as "not settled here"
+([`90-decisions.md`](90-decisions.md)): bounded request deadlines, a journalled `invite`, and real
+mail and link failures. They change only `workloads/identity-provider` and its CI job. The CLI is not
+a contract surface, so no contract signature is added or changed.
+
+They touch no live account, production SMTP, DNS or `deploy/` root. Nothing here closes R1 or D6.
+
+**Ordering.** S15 comes first because the later slices need it. A crash test at "create sent, no
+answer" can only end if the request has a deadline. S16 is the largest design risk: it is the one
+place left where an interrupted command leaves nothing to continue from. S17 and S18 prove the
+email and link behaviour against the real Keycloak rather than the stand-in. S19 waits on the
+owner.
+
+## S15 — Owner commands give up on a silent Keycloak, and never send a change twice
+**Status:** todo
+
+Delivers: an owner command against a Keycloak that stops answering ends within a known time and says
+whether its change may have happened. A read retries through a brief overload. A change is never
+sent twice.
+
+Touches:
+- **Admin client** (`src/admin.ts`): a deadline on every admin request and on the token request,
+  and bounded, jittered retries for reads only
+- **Tests**: the admin suite against the stand-in, extended with a request that never answers
+
+Depends on: none.
+
+Acceptance:
+- **S15.1** Against a stand-in that accepts the connection and never answers, each kind of admin
+  request (token, read, change) fails within its deadline plus one second. A change fails as an
+  uncertain request, and a read as a failed one.
+- **S15.2** A read answered by `503`, by `429` with `Retry-After`, or by a dropped connection is
+  retried. The stand-in counts the attempts, which never exceed the configured bound. The waits
+  honour `Retry-After` and are jittered.
+- **S15.3** A `POST`, `PUT` or `DELETE` that times out or loses its connection reaches the stand-in
+  exactly once. `reset` records the step's outcome as unknown, not as failed. A later `resume`
+  continues from that record.
+- **S15.4** The existing bootstrap wait for a starting Keycloak (`503` on the token request) behaves
+  as before and stays bounded by its own setting.
+- **S15.5** With the deadline removed, S15.1 fails. With mutation retries enabled, S15.3 fails. A
+  decision entry records the deadline and retry values.
+
+Out of scope: retrying a change (Keycloak's admin API has no idempotency key). Deadlines on the
+backup and restore commands, which run on Docker rather than the admin API.
+
+## S16 — `invite` is a journalled operation like the owner reset
+**Status:** todo
+
+Delivers: if an invitation is interrupted anywhere (before Keycloak answers the create, after it,
+or while the email is sent), the owner continues it from its record. They do not have to work out
+from the Admin Console what happened. An account whose creation was never confirmed is never
+adopted by guessing.
+
+Touches:
+- **Journal** (`src/journal.ts`): an `invite` record kind beside `reset`, with the same storage,
+  fingerprints, lock and file modes
+- **Invitation** (`src/members.ts`): the intent written before the create request, and the account
+  id written once Keycloak returns it
+- **CLI** (`src/cli.ts`): `invite` joins the journalled commands, and `status`, `resume` and
+  `resend` act on invite operations
+- **Tests**: an invite coordinator suite against the stand-in, and the invite outcome suite
+
+Depends on: S15.
+
+Acceptance:
+- **S16.1** `invite` without `--state` or `IDP_STATE_DIR` exits `2` with the message `reset` gives,
+  and sends nothing.
+- **S16.2** The record exists before the create request is sent. It holds fingerprints of the
+  username and address, never either in the clear, and never a link or credential. A test reads the
+  file after each boundary to check this.
+- **S16.3** Stop the process at each durable boundary: before the create, after the create with no
+  answer, after the create is answered, before the email, and after the email request. `resume ID`
+  then reaches the uninterrupted run's end state, with the same account id. If the create was
+  answered, no second account is created.
+- **S16.4** When creation is unknown, `resume ID` looks up the username and reports what it finds.
+  It does not adopt that account. Continuing needs `resume ID --account UUID`. A UUID whose username
+  or address fingerprint does not match the record is refused. No path deletes an account.
+- **S16.5** `invite USERNAME` while an invite or reset for that account is pending refuses, and names
+  the pending operation's id.
+- **S16.6** `resend ID` on a finished invite sends one new enrolment email to the same account id.
+  `status` lists invite operations beside reset ones.
+- **S16.7** A reset record written before this slice is still read by `status`, `resume` and
+  `resend`.
+- **S16.8** Removing the pre-create write makes the "after the create with no answer" case of S16.3
+  fail.
+
+Out of scope: more than one writer, and whether `resend` may run while an earlier link may still
+be valid. Both are open with the owner. The link lifetime (S19).
+
+## S17 — Email failures are proved against a real SMTP conversation
+**Status:** todo
+
+Delivers: the owner can trust the email outcome `invite` and `reset` report (`rejected` or
+`unknown`), because it was proved against an SMTP server that really failed. A stand-in that only
+pretends is not enough.
+
+Touches:
+- **Test fixture**: a disposable compose override under the workload's `tests/` with an SMTP relay
+  in front of Mailpit, able to reject a message before accepting it, or to accept it and then drop
+  the connection before replying
+- **Tests**: a mail-fault suite against the real Keycloak, and the identity-provider CI job that
+  starts the override
+
+Depends on: S16 (for `resend` on an invite).
+
+Acceptance:
+- **S17.1** When the relay rejects before accepting the message, `invite` reports `rejected`. The
+  account keeps its UUID, and Mailpit receives nothing.
+- **S17.2** When the relay accepts the message and drops the connection before replying, `invite`
+  reports `unknown`. The account keeps its UUID.
+- **S17.3** After each fault, with the relay healthy again, `resend ID` puts exactly one new link in
+  Mailpit for the same UUID. Nothing is deleted.
+- **S17.4** S17.1–S17.3 hold for the owner reset's email step.
+- **S17.5** The relay starts only in the test job. No file under `deploy/` changes, and the realm's
+  SMTP setting is pointed at the relay only inside the test.
+
+Out of scope: production mail (Resend), and delivery after acceptance, which no SMTP reply can
+prove.
+
+## S18 — What a link does after another link, after use, and after a reset is pinned
+**Status:** todo
+
+Delivers: the owner knows from a test, not from memory, what an enrolment link does in three cases:
+after another link was sent, after it was used, and after the account was reset. A Keycloak upgrade
+that changes any of this fails the build.
+
+Touches:
+- **Test support** (`tests/support/members.ts`): `takeLink` reads one message at a time and deletes
+  only the one it read
+- **Tests**: a link-behaviour suite against the real Keycloak
+- **Documentation**: the workload README records what was observed, with the pinned image digest
+
+Depends on: S16 (two links on one invite need `resend`).
+
+Acceptance:
+- **S18.1** When two links are unspent (invite, then resend), the test records whether the first
+  link followed enrols, and whether the other still works afterwards. It asserts what Keycloak
+  26.8.1 does.
+- **S18.2** A link followed again after it completed enrolment is refused.
+- **S18.3** An invitation link sent before a `reset` of the same account is followed after the
+  reset re-enables it, and the test records what happens. If Keycloak accepts it, the slice stops
+  and reports that to the owner as a finding, linked to the 2026-11-30 open item. It does not change
+  the reset to stop it.
+- **S18.4** The existing suites pass with the new `takeLink`. Two messages to one address are both
+  readable.
+- **S18.5** The README states each observed behaviour beside the image digest it was observed on.
+
+Out of scope: changing what Keycloak does with any of these links. That is the owner's duplicate-link
+decision, or S19.
+
+## S19 — Enrolment links expire after the owner's chosen lifetime
+**Status:** todo. Waits on the owner's link-lifetime decision (above).
+
+Delivers: an enrolment link that nobody used stops working after a known time, whoever sent it and
+from whichever realm.
+
+Touches:
+- **Realm definitions** (`realm/members.json`, `realm/operators.json`): the lifetime of links an
+  administrator generates
+- **Invitation and reset** (`src/members.ts`, `src/reset.ts`): the same lifetime on every
+  `execute-actions-email` request
+- **Realm check** (`src/realm.ts`): a realm with any other lifetime is a problem
+- **Documentation**: the workload README and the owner's runbook state the lifetime and how a member
+  gets a new link
+
+Depends on: the owner's decision, and S18.
+
+Acceptance:
+- **S19.1** `check` reports a problem for a realm whose admin-generated link lifetime is not the
+  decided value, and passes once `configure` has run.
+- **S19.2** Every `execute-actions-email` the CLI sends carries the decided lifetime. The stand-in
+  asserts the query.
+- **S19.3** In a test realm configured with a short lifetime, a link followed inside it enrols. The
+  same kind of link followed after it is refused.
+- **S19.4** The documentation states the lifetime and says that `resend` is how a member whose link
+  expired gets a new one.
+
+Out of scope: applying it to the live realms. The owner runs `configure` against
+`id.subzerodev.com`.
