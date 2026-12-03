@@ -119,6 +119,7 @@ async function rig(): Promise<Rig> {
       return inner.loadAll();
     },
     limits: (account) => inner.limits(account),
+    liveCount: (publisher) => inner.liveCount(publisher),
     async commit(change: CatalogueChange): Promise<Outcome<CommittedChange, CommitFailure>> {
       const fault = faults.commit;
       if (fault === "unknown_before_commit") return err({ kind: "outcome_unknown" });

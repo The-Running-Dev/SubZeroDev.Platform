@@ -17,6 +17,38 @@ belongs in `docs/docs/adr/`.
 
 ---
 
+### 2026-12-04 — Ownership is checked before the replay, and a replay answers from the version row
+
+Context: invariant 133 says the same digest returns "the original receipt" and writes nothing, and
+134 refuses another account's version `pack_id_taken`. Neither says which wins when another account
+sends a publisher's exact bytes, nor what the receipt holds when the replayed version is no longer
+the pack's current one. Receipts are not stored.
+Chosen: the activation checks the pack id's owner first, so another account's identical bytes
+answer `409 pack_id_taken` and never read the publisher's receipt. Any held version replays, current
+or not: `publishSeq` is that version's own change sequence, `campaigns` the campaigns the pack
+carries, and `live` what the snapshot says now. The durable commit also refuses a version under a
+pack another account owns, as the in-memory store already did, so the rule does not rest on the
+lane's check alone.
+Rejected: **storing each receipt**, a column for a value the version row already determines except
+for the campaigns an earlier version dropped. **Replaying only the current version**, which answers
+`version_exists` to a client retrying an upload that a later one overtook.
+Reversibility: cheap — the order is one function, and no stored shape changed.
+
+### 2026-12-04 — The live-pack limit is read outside the commit, only for a publish that adds a pack
+
+Context: invariant 149 refuses a publish that would raise the publisher's live-pack count above its
+limit, and a new version of a live pack does not raise it. `CatalogueStore.liveCount` is the count.
+Chosen: a publish whose pack id is not live reads `limits` then `liveCount` from the store before
+validating, and refuses `pack_limit_reached` when the count is already at the limit; either read
+failing answers `503 storage_failure` with nothing written. The reads sit outside the commit's
+transaction: the lane serializes every publish in the process and the single-instance lock
+(invariant 161) makes that lane the only writer, so nothing changes the count between read and
+commit.
+Rejected: **counting from the activation's loaded state**, which S4.7's unreadable count could not
+exercise and which a reload owed after a fault would leave stale. **Counting inside the commit's
+transaction**, a second guard the single lane already gives.
+Reversibility: cheap — moving the read into `commit` changes one store method.
+
 ### 2026-12-04 — The single-instance lock is keyed by schema, and only the proof harness waives it
 
 Context: invariant 161 and *Distribution* in `10-design.md` call for a session-scoped advisory lock
