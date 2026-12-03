@@ -184,6 +184,31 @@ fails that suite. These are Keycloak's behaviours, recorded; none of them is dec
   account, and whoever follows it signs in as the account. The reset does not stop it. This is a
   finding reported to the owner (2026-12-03), not a decision; see "Open, and not settled here".
 
+What a `reset` does to something a member already has under way was observed on the same image (S20,
+`tests/races.test.ts`):
+
+- **A passkey registration already open.** A member follows a link and stops on the passkey
+  registration page; the reset runs to the end. The registration, submitted afterwards, is accepted:
+  it goes on to the recovery codes, ends on "Your account has been updated.", and its passkey signs
+  in as the account. The reset cannot tell this from enrolment through its own link: `status` reads
+  the enrolment as complete. A passkey the member held before the reset stays refused. The reset's
+  guarantee does not cover a registration opened before it. This is a finding reported to the owner
+  (2026-12-03), like the link from before a reset above, not a decision; see "Open, and not settled
+  here".
+- **Offline refreshes racing the revocation.** Refreshes from `game-cli` offline sessions succeed
+  while the reset runs until the account is disabled (14 to 20 accepted per run, over four
+  sessions); every refresh after that is refused, including a burst sent as the record reaches
+  `revoke`. Once the reset is complete, no token any of those sessions was given refreshes: not the
+  originals, and not one a racing refresh returned. Removing the `game-cli` grant is what ends them.
+  The logout does not end offline sessions, and the disable alone does not either, since the reset
+  enables the account again.
+- **The disable keeps the grant removal clear of refreshes.** With the account left enabled, a
+  refresh that lands while the grant is being removed can make Keycloak answer 500 to the removal
+  (an optimistic-lock failure on the offline client session; seen in each run with the disable
+  skipped). With the account disabled first, as the
+  reset does, the refreshes are refused before they write anything. A 500 there would leave the
+  record at `revoke` for `resume`.
+
 Keycloak sends the mail through the realm's mail server. In compose and CI that is the mail catcher.
 In production it is Resend over SMTP, from a verified `subzerodev.com` domain; the Resend API key is
 `IDP_SMTP_PASSWORD` and is never in the definition. `configure` refuses when the definition asks for
@@ -497,6 +522,21 @@ Without the relay the suite skips locally. Under CI it fails instead.
 - a used link is refused with "Action expired" and registers nothing;
 - an unspent invitation link from before a `reset` enrols after it, and its passkey signs in.
 
+`tests/races.test.ts` races a `reset` against what a member already has under way (S20), as
+"Enrolment and reset" records it:
+
+- a passkey registration paused before the reset, for an invited member and for an enrolled one
+  holding a second link, completes after it, signs in, and reads as a complete enrolment; an
+  enrolled member's earlier passkey stays refused;
+- refreshes from eight offline sessions, four in a loop and four sent at `revoke`, are refused once
+  the reset is complete, with every token any of them returned.
+
+The realm rotates refresh tokens and allows no reuse, and Keycloak ends an offline session whose
+token is presented twice. So each racing session sends only the token it was last given, and the
+final check tries the newest token first. Sharing a token between racers ended the sessions without
+the reset, and the test passed with the reset doing nothing. With the grant removal skipped, the
+refresh test fails.
+
 `tests/invite-coordinator.test.ts` runs the journalled `invite` against the invite-outcomes
 stand-in. In both realms it proves:
 
@@ -691,6 +731,11 @@ Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` se
   Keycloak 26.8.1: an unspent link survives the reset and registers whoever follows it, and an
   unspent second link adds a passkey to an account that has already enrolled. The owner has not
   decided whether either should be stopped, or how; nothing here changes it.
+- **A registration open before a reset completes after it** (finding, S20, 2026-12-03). Observed on
+  Keycloak 26.8.1: a member paused on the passkey registration page while the reset ran registers a
+  passkey afterwards, and it signs in; the reset reads the enrolment as complete. The reset's
+  guarantee does not cover a registration already open. Whether it should, and how, is the same
+  open question as the link above; nothing here changes the reset.
 - **Event retention.** The 30-day expiries are test values. How long events and backups are kept is
   not decided.
 - **Restoring the realm.** `restore` puts a dump back for the owner only; it replays nothing, and

@@ -39,7 +39,8 @@ Two more stay open and no slice here needs them: whether `resend` may send a new
 earlier one may still be valid, and more than one writer per account (2026-11-30, "Not settled
 here"). S18 records what Keycloak does with several links; it does not decide what should happen.
 It found that a link sent before a reset still enrols after it (S18, "Status"), which the owner has
-not decided either way.
+not decided either way. S20 found the same of a passkey registration already open when a reset runs
+(S20, "Status"); it is the same open question.
 
 ---
 
@@ -735,7 +736,8 @@ Out of scope: changing what Keycloak does with any of these links. That is the o
 decision, or S19.
 
 ## S19 — Enrolment links expire after the owner's chosen lifetime
-**Status:** queued. Waits on the owner's link-lifetime decision (above).
+**Status:** in progress. Blocked: nothing can start until the owner decides the link lifetime
+(above). It is the one slice left, so it carries the marker; the lifetime is not decided here.
 
 Delivers: an enrolment link that nobody used stops working after a known time, whoever sent it and
 from whichever realm.
@@ -765,7 +767,17 @@ Out of scope: applying it to the live realms. The owner runs `configure` against
 `id.subzerodev.com`.
 
 ## S20 — A reset wins its races against an enrolment and a refresh already under way
-**Status:** in progress
+**Status:** shipped. Finding for the owner (2026-12-03, S20.1): on Keycloak 26.8.1 a passkey
+registration opened before a `reset` and submitted after it is accepted, its passkey signs in as the
+account, and `status` reads the enrolment as complete, since the reset cannot tell it from enrolment
+through its own link. The owner chose to record it rather than change the reset (2026-12-03): the
+reset's guarantee does not cover a registration already open, as S18.3's link from before a reset is
+not covered either. It bears on the 2026-11-30 open item ("Not settled here"); `src/reset.ts` is
+unchanged, so S20.4's second half does not apply. S20.2 holds: refreshes succeed until the disable
+lands, and once the reset is complete every token is refused. Removing the grant is what ends the
+offline sessions: with it skipped, S20.2 fails; with the logout skipped it still passes. The test
+gives each racer its own offline session, because the realm's refresh-token rotation ends a session
+whose token is presented twice, and a shared token made the test pass with the reset doing nothing.
 
 Delivers: the owner reset's promise that nothing from before it still works holds when a member is
 mid-way through something as the reset runs: a passkey registration already open in their browser,
