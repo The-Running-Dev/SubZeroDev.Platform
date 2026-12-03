@@ -17,10 +17,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { Journal } from "../src/journal.ts";
 import { invite, reset, status } from "../src/reset.ts";
 import { Authenticator } from "./support/authenticator.ts";
-import { addressOf, credentials, decode, describeWalk, enrol, environment, followLink, removeMembers, takeLink, walk } from "./support/members.ts";
+import { addressOf, completeRegistration, credentials, decode, describeWalk, enrol, environment, followLink, openToRegistration, removeMembers, takeLink, walk } from "./support/members.ts";
 import type { Environment } from "./support/members.ts";
-import { UserAgent, formById, hiddenFields, pageId, scriptField } from "./support/user-agent.ts";
-import type { Answer } from "./support/user-agent.ts";
 
 const e = environment();
 const PREFIX = `t20-${Date.now().toString(36)}`;
@@ -40,31 +38,6 @@ describe.skipIf(!e)("a reset racing a registration and a refresh already under w
     return r.status === 200 ? { status: 200, token: ((await r.json()) as { refresh_token: string }).refresh_token } : { status: r.status };
   };
 
-  /** Follows a link as far as the passkey registration page, and stops there with it open. */
-  async function pauseAtRegistration(link: string): Promise<{ agent: UserAgent; page: Answer }> {
-    const agent = new UserAgent(env.base);
-    let page = await agent.open(link);
-    for (let i = 0; i < 4 && pageId(page) !== "login-webauthn-register"; i++) {
-      const proceed = page.body.match(/href="([^"]*\/login-actions\/action-token\?[^"]*)"/)?.[1];
-      if (!proceed) break;
-      page = await agent.open(new URL(proceed.replaceAll("&amp;", "&"), env.base).toString());
-    }
-    expect(pageId(page)).toBe("login-webauthn-register");
-    return { agent, page };
-  }
-
-  /** Submits the open registration page with this authenticator, then confirms the codes it is shown. */
-  async function completeRegistration(agent: UserAgent, page: Answer, key: Authenticator): Promise<{ trail: string[]; updated: boolean }> {
-    let r = await agent.submit(formById(page, "register")!, key.create(scriptField(page, "challenge")!, scriptField(page, "rpId")!, scriptField(page, "userid")!));
-    const trail: string[] = [];
-    for (let i = 0; i < 4 && r.status === 200; i++) {
-      trail.push(pageId(r));
-      if (pageId(r) !== "login-login-recovery-authn-code-config") break;
-      r = await agent.submit(formById(r, "kc-recovery-codes-settings-form")!, { ...hiddenFields(r), kcRecoveryCodesConfirmationCheck: "on" });
-    }
-    return { trail, updated: r.status === 200 && /Your account has been updated/.test(r.body) };
-  }
-
   afterAll(async () => {
     await removeMembers(env, PREFIX);
   });
@@ -83,7 +56,7 @@ describe.skipIf(!e)("a reset racing a registration and a refresh already under w
       await env.kc.call("PUT", `/realms/${env.realm}/users/${invited.user}/execute-actions-email`, ["webauthn-register-passwordless", "CONFIGURE_RECOVERY_AUTHN_CODES"]);
       link = await takeLink(addressOf(username));
     }
-    const open = await pauseAtRegistration(link);
+    const open = await openToRegistration(env, link);
 
     const journal = freshJournal();
     const done = await reset(env.kc, journal, env.def, username);

@@ -735,6 +735,11 @@ decision, or S19.
 **Status:** shipped. The owner chose 24 hours (2026-12-03, `90-decisions.md`).
 `LINK_LIFESPAN_SECONDS` in `src/members.ts` owns it; `tests/link-lifetime.test.ts` proves it against
 Keycloak, and the stand-in refuses a link request without it.
+Follow-up (#431, 2026-12-03): `tests/near-expiry.test.ts` pins a link used across its expiry, for
+an invitation and a reset in both realms. Continued after expiry, it is refused. A passkey
+registration open as it expires stores the passkey and is refused at the recovery codes, leaving a
+partial enrolment that stops the operation and whose passkey signs in. Recorded as a finding for the
+owner, not a decision.
 
 Delivers: an enrolment link that nobody used stops working after a known time, whoever sent it and
 from whichever realm.

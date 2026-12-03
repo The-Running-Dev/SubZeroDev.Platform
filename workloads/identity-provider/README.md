@@ -213,6 +213,19 @@ What a `reset` does to something a member already has under way was observed on 
   reset does, the refreshes are refused before they write anything. A 500 there would leave the
   record at `revoke` for `resume`.
 
+What a link does across its own expiry was observed on the same image (#431,
+`tests/near-expiry.test.ts`), for an invitation and for a reset, in both realms:
+
+- **Opened before it expires, continued after.** A link opened on "Perform the following
+  action(s)" and continued once it has expired is refused: the sign-in page, "Action expired. Please
+  start again.", and nothing is registered. Keycloak checks the link again at that step.
+- **A passkey registration open as it expires.** A member who reached the passkey registration page
+  inside the lifetime and submits it afterwards keeps the passkey: Keycloak stores it, then refuses
+  the recovery codes step that follows (400). The account is left with a passkey and no recovery
+  codes. The operation reads that as a partial enrolment and stops for the owner, and `resend` sends
+  nothing. The passkey alone signs in, in both realms. This is a finding reported to the owner
+  (2026-12-03), not a decision; see "Open, and not settled here".
+
 Keycloak sends the mail through the realm's mail server. In compose and CI that is the mail catcher.
 In production it is Resend over SMTP, from a verified `subzerodev.com` domain; the Resend API key is
 `IDP_SMTP_PASSWORD` and is never in the definition. `configure` refuses when the definition asks for
@@ -594,6 +607,17 @@ final check tries the newest token first. Sharing a token between racers ended t
 the reset, and the test passed with the reset doing nothing. With the grant removal skipped, the
 refresh test fails.
 
+`tests/near-expiry.test.ts` uses a link across its own expiry (#431), as "Enrolment and reset"
+records it. A day is too long to wait in a test, so each link is sent as the CLI sends one but with
+a `lifespan` of 15 seconds; the token differs only in its expiry. For an invitation and for a reset,
+in both realms, it proves:
+
+- a link opened before it expires and continued after is refused with "Action expired. Please start
+  again." and registers nothing;
+- a passkey registration opened before expiry and submitted after stores the passkey, the recovery
+  codes step answers 400, `resend` stops on the partial enrolment without sending, and the passkey
+  signs in.
+
 `tests/invite-coordinator.test.ts` runs the journalled `invite` against the invite-outcomes
 stand-in. In both realms it proves:
 
@@ -815,6 +839,10 @@ Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` se
   passkey afterwards, and it signs in; the reset reads the enrolment as complete. The reset's
   guarantee does not cover a registration already open. Whether it should, and how, is the same
   open question as the link above; nothing here changes the reset.
+- **A registration open as its link expires leaves a passkey and no codes** (finding, #431,
+  2026-12-03). Observed on Keycloak 26.8.1, in both realms: the passkey is stored, the recovery codes
+  are refused, and the passkey signs in. The operation stops on the partial enrolment for the owner
+  to look at. Whether such a passkey should stand is not decided; nothing here removes it.
 - **Event retention.** The 30-day expiries are test values. How long events and backups are kept is
   not decided.
 - **Restoring the realm.** `restore` puts a dump back for the owner only; it replays nothing, and
