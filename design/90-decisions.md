@@ -12,12 +12,22 @@ belongs in `docs/docs/adr/`.
 
 ## Open
 
-- **The default limit values** for `packs_live` and `sessions_per_month`. Carried from the brief.
-  Needed to deploy, not to design or build.
 - **Owner question: can a take-down be lifted?** The design builds no lift route
   ([`10-design.md`](10-design.md#open-questions), 2).
 
 ---
+
+### 2026-12-03 — Owner ruling: the default limits are 25 live packs and 300 starts a month, and the owner is the operators-realm principal
+
+Context: invariant 164 makes startup refuse without the default limits and the owner principal, and
+every push to `main` redeploys game-api, so S1 cannot merge until both are in the deployed stack.
+Chosen: `packs_live` defaults to 25 and `sessions_per_month` to 300. The owner is issuer
+`https://id.subzerodev.com/realms/operators` with the owner's existing subject in that realm, the same
+principal the Dashboard already pins. The subject lives in the stack's var-file, not in the
+repository.
+Rejected: **the other default values put to the owner**. **A subject committed to the repository**,
+which publishes an identifier only the deployment needs.
+Reversibility: cheap — each is one configuration value, and per-account overrides take precedence.
 
 ### 2026-12-03 — Catalogue refusals are distinct codes, and quota refusals name their limit in the code
 
