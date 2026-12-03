@@ -137,6 +137,15 @@ serialize another state directory, another machine, or the Admin Console.
 These commands exit 0 when nothing waits on the owner (the email was accepted, or the member enrolled)
 and 1 when something does.
 
+Every admin request these commands make, the token request included, has a 30-second deadline that
+covers reading the whole answer (decided 2026-12-03). A Keycloak that takes the connection and never
+answers ends the command instead of holding it. A read is retried up to three times after a `503`, a
+`429` or a dropped connection, with jittered waits that honour `Retry-After` up to 5 seconds; a read
+that times out is not retried, and a failed read changed nothing. A change is sent once and never
+retried, because Keycloak's admin API has no idempotency key. A change that times out or loses its
+connection is a lost answer: `invite` reports it as unknown, and `reset` notes the step's outcome as
+unknown in its record and stops there for `resume`.
+
 Neither command is reachable from sign-in. The browser flow still refuses a username with no
 credential.
 
@@ -428,15 +437,27 @@ realms it proves:
 - a create Keycloak refuses throws and leaves nothing behind;
 - a username whose invitation is still waiting on its email is refused by a second `invite`.
 
+`tests/admin.test.ts` runs the admin client against a scripted stand-in. It proves:
+
+- the bootstrap `503` on the token request is waited out, bounded by its own setting;
+- a token request, a read and a change that get no answer each fail within the deadline plus one
+  second, a change as uncertain and a read as failed, and so does an answer whose body never ends;
+- a read is retried after a `503`, a `429` and a dropped connection, never more often than its bound;
+  a `Retry-After` is waited out, one over the cap is not, and the waits are jittered;
+- a `POST`, `PUT` or `DELETE` whose connection drops, or that answers `503`, is sent exactly once.
+
 `tests/reset-coordinator.test.ts` runs the owner reset without Keycloak, against a stand-in
 (`tests/support/stand-in.ts`) that can fail any request before it takes effect, carry it out and drop
-the connection, or answer 404 while leaving the thing in place. In both realms it proves:
+the connection, carry it out and never answer, or answer 404 while leaving the thing in place. In both realms it proves:
 
 - a crash after every journal write, and a failed journal write after every step, are finished by
   `resume` in a fresh process: no old credential, grant or session is left, the account is enabled
   only after the revocation was read back, and at most one link is sent per command;
 - a lost answer on the disable, the logout, a grant or credential removal, the re-enable and the email
   is finished the same way; a lost email answer is reported as unknown and `resume` does not send again;
+- a disable, logout, credential removal or email that Keycloak takes and never answers ends the
+  command within the deadline, was sent once, and is noted as unknown; `resume` finishes it without
+  sending the disable, the removal or the email again;
 - `resend` sends one more email and removes nothing; after re-enrolment it completes instead, and it
   stops on a partial enrolment, a changed address, or an account suspended after the reset;
 - an account re-enabled during the revocation is disabled again and noted; a 404 that left a credential
