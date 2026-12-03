@@ -139,7 +139,10 @@ export function buildHttpSurface(
           return respondError(contract, "malformed_payload" as WireErrorCode, correlation);
         }
 
-        const outcome = await dispatcher.invoke(row.operation as OperationId, validated.value);
+        // `Idempotency-Key` is read on `create-session` and nowhere else (G4 invariant 152); the
+        // start gate judges its shape, so an empty header arrives as the empty string it was.
+        const idempotencyKey = row.storeMethod === "createSession" ? (request.headers.get("idempotency-key") ?? undefined) : undefined;
+        const outcome = await dispatcher.invoke(row.operation as OperationId, validated.value, idempotencyKey);
 
         if (outcome.kind === "refused") {
           // The start gate refused (G4 invariants 150, 154): the host's code and status, the

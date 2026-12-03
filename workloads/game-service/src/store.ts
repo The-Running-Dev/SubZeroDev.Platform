@@ -39,6 +39,7 @@ import type {
   GuardedWriteOutcome,
   JsonValue,
   LifecycleProbe,
+  LedgerEntry,
   Limits,
   LifecycleState,
   Outcome,
@@ -931,6 +932,22 @@ export async function guardedSessionInsert(
     client = await pool.connect();
     await client.query("begin");
     await client.query("select pg_advisory_xact_lock(hashtext($1))", [ownerLockKey(owner)]);
+    // The key's re-read under the owner's lock (invariant 152): a concurrent retry that committed
+    // first is replayed, not counted again. The unique index is the backstop, never the answer.
+    if (guard.idempotencyKey !== undefined) {
+      const held = await client.query<{ session_id: string; campaign_id: string }>(
+        "select session_id, campaign_id from session_start " +
+          "where tenant_id = $1 and owner_issuer = $2 and owner_subject = $3 and idempotency_key = $4",
+        [tenantId, owner.issuer, owner.subject, guard.idempotencyKey],
+      );
+      const taken = held.rows[0];
+      if (taken !== undefined) {
+        checked = true;
+        guard.refusal = { kind: "duplicate", sessionId: taken.session_id, campaignId: taken.campaign_id };
+        await client.query("rollback").catch(() => {});
+        return err({ code: "StatementFailed", statement: "idempotency_key_taken" });
+      }
+    }
     const clock = await client.query<{ month: string; resets_at: Date }>(START_MONTH_SQL);
     const { month, resets_at: resetsAt } = clock.rows[0] as { month: string; resets_at: Date };
     const limits = await readLimits(client, tenantId, defaults, owner);
@@ -1123,6 +1140,20 @@ export function createDurableCatalogueStore(pool: Pool, tenantId: TenantId, defa
           [tenantId, publisher.issuer, publisher.subject],
         );
         return ok(rows[0]?.n ?? 0);
+      } catch (error) {
+        return err(classifyStoreError(error, "other"));
+      }
+    },
+
+    async findStart(owner: OwnerKey, idempotencyKey: string): Promise<Outcome<LedgerEntry | undefined, StoreError>> {
+      try {
+        const { rows } = await pool.query<{ session_id: string; campaign_id: string; month: string; started_at: Date }>(
+          "select session_id, campaign_id, month::text as month, started_at from session_start " +
+            "where tenant_id = $1 and owner_issuer = $2 and owner_subject = $3 and idempotency_key = $4",
+          [tenantId, owner.issuer, owner.subject, idempotencyKey],
+        );
+        const row = rows[0];
+        return ok(row === undefined ? undefined : { sessionId: row.session_id, campaignId: row.campaign_id, month: row.month, startedAt: row.started_at });
       } catch (error) {
         return err(classifyStoreError(error, "other"));
       }

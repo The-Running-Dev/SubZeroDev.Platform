@@ -60,6 +60,22 @@ public abstract class HeaderPolicyContract
         Assert.DoesNotContain("Proxy-Authorization", seen.Request.Headers.Keys);
     }
 
+    /// <summary>G4 S5 — a start's <c>Idempotency-Key</c> reaches the workload verbatim in both modes: it
+    /// names a request, not a caller, and a retry the edge dropped it from would count twice.</summary>
+    [Theory]
+    [InlineData(Buffered)]
+    [InlineData(Streamed)]
+    public async Task An_idempotency_key_crosses_verbatim(string path)
+    {
+        var seen = await ExchangeAsync(path, request =>
+        {
+            Authenticate(request);
+            request.Headers.TryAddWithoutValidation("Idempotency-Key", "start-0001 ~retry");
+        });
+
+        Assert.Equal(["start-0001 ~retry"], seen.Request.Headers["Idempotency-Key"]);
+    }
+
     [Theory]
     [InlineData(Buffered)]
     [InlineData(Streamed)]

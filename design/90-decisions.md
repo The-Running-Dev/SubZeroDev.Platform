@@ -32,6 +32,35 @@ leave Adventures' client failing instead of waiting. **Removing the limit** (`in
 drops the abuse bound the edge exists to hold.
 Reversibility: cheap — one deploy setting.
 
+### 2026-12-04 — The edge forwards `Idempotency-Key` in both credential modes
+
+Context: S5's Touches list names the HTTP surface only, but every member start reaches game-service
+through game-edge, and the edge's header policy drops every caller header it does not name. Without
+a change the key never arrives, and a retried start through the edge counts twice (invariant 152
+holds only for callers that bypass the edge).
+Chosen: the edge forwards a caller's `Idempotency-Key` verbatim in pass-through and terminate mode
+alike. It names a request, not a caller, so it carries no credential; game-service validates it.
+The edge test contract pins it on the buffered and streamed paths.
+Rejected: **forwarding it in pass-through mode only**, beside `Cookie` and `Origin`, which leaves
+terminate mode — the mode game-service's edge runs in — metering a retry twice. **Validating the key
+at the edge**, a second copy of the start gate's rule.
+Reversibility: cheap — one entry in the edge's header policy.
+
+### 2026-12-04 — A start key is looked up before the limit, and a lookup that fails writes nothing
+
+Context: invariant 152 answers a retry with the first session; the contract does not say where the
+lookup sits against the pause and limit checks, nor what a lookup that cannot read the ledger
+answers.
+Chosen: a malformed key is refused first, then a paused campaign, then the key is looked up before
+the engine is called; the durable adapter re-reads it under the owner's advisory lock, so a retry
+racing its original replays, and the unique index is only the backstop. A held key replays even at
+the month's limit, because the start it names was already counted. A lookup that fails answers
+`503 quota_unavailable` with nothing written. The replay reads the scene through `resumeSession`,
+so a retry whose session has since been deleted answers that session's engine code.
+Rejected: **checking the limit first**, which refuses a client's retry of a start it was already
+charged for. **Starting a fresh session when the lookup fails**, which can count one start twice.
+Reversibility: cheap — the order is one function.
+
 ### 2026-12-04 — Ownership is checked before the replay, and a replay answers from the version row
 
 Context: invariant 133 says the same digest returns "the original receipt" and writes nothing, and
