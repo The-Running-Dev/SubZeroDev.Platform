@@ -43,6 +43,8 @@ import { renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { canonicalEncode } from "./canonical.js";
 import { bootActivation, startGate } from "./catalogue.js";
 import { createInMemoryCatalogueStore } from "./catalogue-store.js";
+import { acquireInstanceLock, instanceLockWaitMs, tryInstanceLock } from "./instance-lock.js";
+import type { InstanceLock } from "./instance-lock.js";
 import type { InMemoryCatalogueStore } from "./catalogue-store.js";
 import { migrateToHead } from "./migrations.js";
 import { corruptProfileResult, openDurableStore, profileWriteFailedResult } from "./store.js";
@@ -623,6 +625,63 @@ export async function compose(
   // healthy, unrelated schema's own migration attempt can otherwise queue behind it and time out.
   let migrationFailureStreak = 0;
   const MAX_RECONNECT_INTERVAL_MS = 60_000;
+  // G4 invariant 161. `null` while not held: before the first ask, after a loss, or when waived.
+  const lockEnforced = storeConfig.instanceLock?.kind !== "waived";
+  const lockWaitMs = instanceLockWaitMs(storeConfig.instanceLock);
+  let instanceLock: InstanceLock | null = null;
+  // The first, awaited attempt found the lock held for the whole wait: composition fails.
+  let lockRefused = false;
+  let retakeHandle: ReturnType<typeof setTimeout> | null = null;
+  let retakeDelayMs = DURABLE_RECONNECT_INTERVAL_MS;
+
+  /** The lock's connection ended: every campaign pauses, and the lock is asked for again with
+   *  backoff. Once it is held, a reload in the lane makes the campaigns live again (invariant 161). */
+  function lockLost(): void {
+    if (closed) return;
+    instanceLock = null;
+    console.error("[game-service] the single-instance lock's connection ended; every campaign is paused");
+    activation?.suspend();
+    retakeDelayMs = DURABLE_RECONNECT_INTERVAL_MS;
+    scheduleRetake();
+  }
+
+  async function releaseLock(): Promise<void> {
+    const held = instanceLock;
+    instanceLock = null;
+    await held?.release();
+  }
+
+  function holdLock(lock: InstanceLock): void {
+    instanceLock = lock;
+    lock.onLost(lockLost);
+  }
+
+  function scheduleRetake(): void {
+    if (closed || retakeHandle !== null) return;
+    const delayMs = retakeDelayMs;
+    retakeDelayMs = Math.min(retakeDelayMs * 2, MAX_RECONNECT_INTERVAL_MS);
+    retakeHandle = setTimeout(() => {
+      retakeHandle = null;
+      void (async () => {
+        if (closed || instanceLock !== null) return;
+        const taken = await tryInstanceLock(storeConfig.connection);
+        if (closed) {
+          if (taken.ok) await taken.value.release();
+          return;
+        }
+        if (!taken.ok) {
+          scheduleRetake();
+          return;
+        }
+        holdLock(taken.value);
+        console.error("[game-service] the single-instance lock is held again; reloading the catalogue");
+        const resumed = await activation?.resume();
+        if (resumed !== undefined && !resumed.ok) {
+          console.error("[game-service] the reload after retaking the lock failed; campaigns stay paused and the reload retries", resumed.error);
+        }
+      })();
+    }, delayMs);
+  }
 
   function scheduleReconnect(delayMs: number): void {
     reconnectHandle = setTimeout(() => {
@@ -637,7 +696,32 @@ export async function compose(
    *  command is run first". A migration failure and a connection failure share one backoff loop,
    *  the same way `compose()` already retried a bare connection failure before this — the two are
    *  just two reasons the same retry exists for. */
-  async function attemptConnect(): Promise<void> {
+  async function attemptConnect(first = false): Promise<void> {
+    // Startup takes the single-instance lock before anything else touches the schema (G4 boot step 1).
+    if (lockEnforced && instanceLock === null && activation === undefined) {
+      const taken = await acquireInstanceLock(storeConfig.connection, lockWaitMs, () => closed);
+      if (closed) {
+        if (taken.ok) await taken.value.release();
+        return;
+      }
+      if (!taken.ok) {
+        if (taken.error.kind === "busy") {
+          if (first) {
+            lockRefused = true;
+            console.error(`[game-service] another process held the single-instance lock for ${String(lockWaitMs)} ms; not starting`);
+            return;
+          }
+          notReadyDetail = "instance_lock_held";
+          console.error("[game-service] another process holds the single-instance lock; retrying");
+        } else {
+          notReadyDetail = storeNotReadyDetail({ code: "Unreachable" });
+          console.error("[game-service] the single-instance lock could not be asked for", taken.error.detail);
+        }
+        scheduleReconnect(DURABLE_RECONNECT_INTERVAL_MS);
+        return;
+      }
+      holdLock(taken.value);
+    }
     if (!migratedOnce) {
       const migrated = await migrateToHead(storeConfig.connection);
       if (closed) return;
@@ -695,6 +779,8 @@ export async function compose(
         return;
       }
       activation = booted.value;
+      // The lock was lost between being taken and the boot finishing: serve nothing until retaken.
+      if (lockEnforced && instanceLock === null) activation.suspend();
       durableStore = opened.value;
       notReadyDetail = null;
       return;
@@ -727,10 +813,17 @@ export async function compose(
     }, storeConfig.bounds.sweepIntervalSeconds * 1000);
   }
 
-  await attemptConnect();
+  await attemptConnect(true);
+  if (lockRefused) {
+    closed = true;
+    if (reconnectHandle !== null) clearTimeout(reconnectHandle);
+    return err({ code: "InstanceLockNotAcquired", waitedMs: lockWaitMs });
+  }
   if (bootIntegrity !== null) {
     closed = true;
     if (reconnectHandle !== null) clearTimeout(reconnectHandle);
+    if (retakeHandle !== null) clearTimeout(retakeHandle);
+    await releaseLock();
     return err(bootCompositionError(bootIntegrity));
   }
   scheduleSweep();
@@ -793,6 +886,9 @@ export async function compose(
         // (S12.6/S12.7); omitted rather than `null` when there is none yet to report.
         return notReadyDetail ? { status: "unhealthy", detail: notReadyDetail } : { status: "unhealthy" };
       }
+      // Every campaign is paused while the lock is not held (invariant 161): a process serving
+      // nothing does not answer ready, so a deploy gate never takes it for the serving instance.
+      if (lockEnforced && instanceLock === null) return { status: "unhealthy", detail: "instance_lock_lost" };
       const checked = await durableStore.check();
       if (checked.ok) return { status: "healthy" };
       // A store that connected and has since degraded names its condition through the same mapping
@@ -812,8 +908,11 @@ export async function compose(
       // it, so shutdown never returns while a stray `attemptConnect()` (and its own cleanup) is
       // still in flight underneath it.
       if (connecting) await connecting;
+      if (retakeHandle !== null) clearTimeout(retakeHandle);
       activation?.close();
       if (durableStore) await durableStore.close();
+      // Released last, so no other process takes the catalogue while this one still serves it.
+      await releaseLock();
     },
   });
 }

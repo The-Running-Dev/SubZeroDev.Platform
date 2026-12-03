@@ -388,6 +388,18 @@ function pausedOver(previous: Snapshot, touched: ReadonlySet<string>, generation
   };
 }
 
+/** `previous` with every campaign it knows paused: the swap the single-instance lock's loss needs.
+ *  Like `pausedOver`, it reads nothing from the archive (invariant 161). */
+function pausedEverywhere(previous: Snapshot): Snapshot {
+  const registry: ContentRegistry = { ...previous.registry, campaigns: new Map() };
+  return {
+    generation: previous.generation,
+    registry,
+    status: (campaignId) => (previous.status(campaignId) === undefined ? undefined : { state: "paused" }),
+    pointed: () => undefined,
+  };
+}
+
 function createActivation(context: ActivationContext, initial: LoadedState, backoff: ReloadBackoff): Activation {
   let state = initial;
   let snapshot = buildSnapshot(context, state);
@@ -399,6 +411,9 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
   let reloadTimer: ReturnType<typeof setTimeout> | undefined;
   let reloadDelay = backoff.initialMs;
   let closed = false;
+  // Set while the single-instance lock is lost (invariant 161): every campaign is paused, no change
+  // is taken, and no reload swaps a snapshot in, until `resume()`.
+  let suspended = false;
 
   function inLane<T>(work: () => Promise<T>): Promise<T> {
     const run = lane.then(work);
@@ -416,7 +431,7 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     reloadDelay = Math.min(reloadDelay * 2, backoff.maxMs);
     reloadTimer = setTimeout(() => {
       reloadTimer = undefined;
-      if (reloadOwed && !closed) void inLane(reloadNow);
+      if (reloadOwed && !closed && !suspended) void inLane(reloadNow);
     }, delay);
     reloadTimer.unref?.();
   }
@@ -430,12 +445,15 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
   /** Restores every stored epoch the archive lacks and rebuilds the state from the pointer rows.
    *  A success clears every pause a fault set (invariant 142, S2.4). */
   async function reloadNow(): Promise<Outcome<void, StoreError>> {
+    // Without the lock another process may be changing the catalogue: nothing is swapped in.
+    if (suspended) return err({ code: "Unreachable" });
     try {
       const rows = await context.store.loadAll();
       if (!rows.ok) return reloadFailed(rows.error, rows.error);
       const next = loadState(rows.value, context.builtIn, context.archive);
       if (!next.ok) return reloadFailed({ code: "RowUndeserializable", column: "content_epoch.stored" }, next.error);
       const built = buildSnapshot(context, next.value);
+      if (suspended) return err({ code: "Unreachable" });
       state = next.value;
       snapshot = built;
       reloadOwed = false;
@@ -459,6 +477,8 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
   }
 
   async function publishNow(submission: PackSubmission): Promise<Outcome<PublishReceipt, CatalogueRefusal>> {
+    // A change committed without the lock could race another process's lane.
+    if (suspended) return err({ code: "storage_failure" });
     if (reloadOwed) {
       const reloaded = await reloadNow();
       if (!reloaded.ok) return err({ code: "storage_failure" });
@@ -614,13 +634,15 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
       }
       const built = buildSnapshot(context, next);
       state = next;
-      snapshot = built;
+      // The lock was lost while this change was in flight: it is committed and activated, but the
+      // snapshot stays paused everywhere until the lock is retaken and a reload succeeds.
+      if (!suspended) snapshot = built;
     } catch (thrown) {
       pauseAfterFault(touched, changeSeq, { packId: pack.id, version: pack.version, cause: thrown });
       return ok(receipt(pack, changeSeq, false, touched));
     }
 
-    return ok(receipt(pack, changeSeq, true, touched));
+    return ok(receipt(pack, changeSeq, !suspended, touched));
   }
 
   return {
@@ -633,6 +655,20 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
       closed = true;
       if (reloadTimer !== undefined) clearTimeout(reloadTimer);
       reloadTimer = undefined;
+    },
+    suspend(): void {
+      if (suspended) return;
+      console.error("[game-service] the single-instance lock was lost; every campaign is paused until it is retaken and a reload succeeds");
+      suspended = true;
+      snapshot = pausedEverywhere(snapshot);
+      reloadOwed = true;
+      if (reloadTimer !== undefined) clearTimeout(reloadTimer);
+      reloadTimer = undefined;
+    },
+    resume(): Promise<Outcome<void, StoreError>> {
+      suspended = false;
+      reloadDelay = backoff.initialMs;
+      return inLane(reloadNow);
     },
   };
 }

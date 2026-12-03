@@ -132,6 +132,9 @@ async function spawnOne(
   env["GAME_SERVICE_DB_CONNECTION_STRING"] = options.connectionString;
   env["GAME_SERVICE_DB_SCHEMA"] = String(options.schema);
   env["GAME_SERVICE_READ_WRITE_PAUSE_MS"] = String(readWritePauseMs);
+  // Two processes over one store is this proof's point, and G4's single-instance lock (invariant
+  // 161) would leave the second never ready: the entry point waives it for these two alone.
+  env["GAME_SERVICE_HARNESS_SHARED_STORE"] = "1";
   Object.assign(env, options.handoffEnvironment);
 
   let child: ChildProcessWithoutNullStreams;
