@@ -827,7 +827,7 @@ export type HostStatus = HttpStatus | 201 | 403 | 410 | 413 | 422;
 /** A refusal the host answers on the game surface in the two-member `{code, correlation}` envelope,
  *  as `assertion_refused` is (invariant 162). */
 export interface HostRefusal {
-  readonly code: "session_limit_reached" | "quota_unavailable";
+  readonly code: "session_limit_reached" | "quota_unavailable" | "content_paused";
   readonly status: HostStatus;
   /** Whole seconds; written as `Retry-After`. */
   readonly retryAfterSeconds?: number;
@@ -1036,6 +1036,11 @@ export interface Activation {
   readonly channel: import("@the-running-dev/game-engine").ContentChannel;
   readonly archive: import("@the-running-dev/game-engine").ResolutionArchive;
   publish(submission: PackSubmission): Promise<Outcome<PublishReceipt, CatalogueRefusal>>;
+  /** Restores every stored epoch the archive lacks and rebuilds from the pointer rows, in the lane.
+   *  A success clears every pause (invariant 142). */
+  reload(): Promise<Outcome<void, StoreError>>;
+  /** Stops a scheduled reload; composition's `close()` calls it. */
+  close(): void;
 }
 
 export type BootFailure =

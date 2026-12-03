@@ -124,8 +124,7 @@ Out of scope: refusing an upload on version, ownership or the pack limit (S4). P
 after commit (S2). Idempotency keys (S5). Attachments and dependencies (S6). Any owner route (S7).
 
 ## S2 — A failure after commit pauses instead of serving a stale pointer
-**Status:** in progress
-Status: todo
+**Status:** shipped
 
 Delivers: when the runtime cannot activate what Postgres committed, new games on the affected
 campaigns are refused until a reload succeeds, instead of starting on content the store no longer
@@ -161,7 +160,7 @@ Acceptance:
 Out of scope: losing the single-instance lock (S3).
 
 ## S3 — One game-service instance serves the catalogue
-**Status:** queued
+**Status:** in progress
 Status: todo
 
 Delivers: a deployment that briefly overlaps two game-service processes still serves from exactly

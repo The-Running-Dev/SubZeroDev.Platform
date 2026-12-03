@@ -17,6 +17,53 @@ belongs in `docs/docs/adr/`.
 
 ---
 
+### 2026-12-04 — A fault after commit pauses through the snapshot, and the reload backs off
+
+Context: invariant 142 says a change that committed but was not activated pauses what it touched
+until a reload succeeds. It does not say how the pause reaches the snapshot when building a new
+snapshot is itself what failed, what the lane does with the next change, or how often the reload
+retries.
+Chosen: a commit whose outcome is unknown (refused as `outcome_unknown`, or one that threw), a
+restore that answers anything but `restored`, and a snapshot build that throws all pause every
+campaign the change touched by swapping in the previous snapshot with those campaigns removed and
+answering `paused` — a swap that reads nothing from the archive, so it cannot fail in turn. A
+reload is then owed: scheduled after 1 s, doubling to a 30 s ceiling, back to 1 s after a success,
+and the lane runs it before it takes another change. If that reload fails, the change answers
+`storage_failure`. A commit the store refused outright pauses nothing: nothing was written.
+`bootActivation` takes the backoff as an option so a test can shorten it, and `Activation.close()`
+stops the timer when composition closes.
+Rejected: **pausing by rebuilding the snapshot from the stored rows**, which needs the store that
+may just have failed. **Pausing every campaign**, which takes down content the change never
+touched. **A fixed retry interval**, which either hammers a store that is down or leaves a pause
+long after it recovers. **Taking the next change while a reload is owed**, which validates it
+against state the store may already have moved past.
+Reversibility: cheap — the lane and the backoff are internal to the activation.
+
+### 2026-12-04 — Same-body replay arrives in S2, ahead of S4's full rule
+
+Context: S2.2 needs an upload retried after `outcome_unknown` to answer the committed receipt.
+Invariant 136's replay rule is S4.1's slice.
+Chosen: S2 answers a submission whose `(packId, version)` is the pack's live version with the
+same `canonicalDigest` as a replay: the stored `publishSeq`, `replayed: true`, and `live` from the
+snapshot. Anything else is validated and committed as before. S4.1 extends it to the rest of
+invariant 136.
+Rejected: **leaving the retry to commit again**, which the store refuses as a duplicate version and
+the member sees as a failure of an upload that succeeded. **Building all of S4.1 now**, which
+widens S2 past its acceptance.
+Reversibility: cheap — S4.1 replaces it.
+
+### 2026-12-04 — The channel answers from the snapshot's pointers, and the in-memory request layer follows the snapshot
+
+Context: the channel must never offer a version the live archive lacks (S2.5), and a pause swaps
+the snapshot without a new change sequence, so the in-memory profile's per-owner request layer,
+cached by generation, would keep serving the campaign a pause removed.
+Chosen: `channel.current` answers from the pointers captured with the current snapshot, `undefined`
+for a paused campaign. The in-memory request layer is cached against the snapshot object itself.
+Rejected: **answering from the activation's working state**, which a publish moves before its
+snapshot is swapped in. **Bumping the generation on a pause**, which would give a pause a change
+sequence the store never issued.
+Reversibility: cheap.
+
 ### 2026-12-04 — A stored epoch's version is the engine's content address
 
 Context: S1 found that the engine's archive keys an epoch by a digest of its resolved content, not by

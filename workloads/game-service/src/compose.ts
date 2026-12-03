@@ -51,6 +51,7 @@ import type {
   AccountSaveEntry,
   AccountStore,
   Activation,
+  CatalogueSnapshot,
   BootFailure,
   CatalogueStore,
   ComposedWorkload,
@@ -538,17 +539,18 @@ export async function compose(
 
     // S13.9: the in-memory configuration's no-op probe is composed behind the same seam as its
     // persistence and profiles, so invariant 74 is not a durable-only property. One long-lived layer
-    // per owner, as G1 had one for everybody (S4.2) — rebuilt when the catalogue's generation
-    // moves, so a publish reaches the next request without a restart (G4 S1.2).
-    const layers = new Map<string, { readonly generation: number; readonly ports: RequestPorts }>();
+    // per owner, as G1 had one for everybody (S4.2) — rebuilt when the catalogue's snapshot
+    // is swapped, so a publish reaches the next request without a restart (G4 S1.2).
+    const layers = new Map<string, { readonly snapshot: CatalogueSnapshot; readonly ports: RequestPorts }>();
     const stores: StoreProvider = {
       forRequest(owner: OwnerKey): RequestPorts {
         const key = ownerCacheKey(owner);
-        const generation = activation.snapshot().generation;
+        // Keyed by the snapshot itself: a pause swaps the snapshot without a new change sequence.
+        const snapshot = activation.snapshot();
         const existing = layers.get(key);
-        if (existing !== undefined && existing.generation === generation) return existing.ports;
+        if (existing !== undefined && existing.snapshot === snapshot) return existing.ports;
         const created = requestPorts(memory.storage, owner, activation, catalogueStore);
-        layers.set(key, { generation, ports: created });
+        layers.set(key, { snapshot, ports: created });
         return created;
       },
       // The session layer caches live sessions, so a deleted account's layer goes with its rows;
@@ -585,7 +587,8 @@ export async function compose(
         return { status: "healthy" };
       },
       async close(): Promise<void> {
-        // Nothing owns a connection or a timer under this profile.
+        // The only timer under this profile is a reload a fault scheduled.
+        activation.close();
       },
     });
   }
@@ -809,6 +812,7 @@ export async function compose(
       // it, so shutdown never returns while a stray `attemptConnect()` (and its own cleanup) is
       // still in flight underneath it.
       if (connecting) await connecting;
+      activation?.close();
       if (durableStore) await durableStore.close();
     },
   });
