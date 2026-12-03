@@ -8,7 +8,9 @@
  * a response is written: a timeout, a dropped connection, a crash after submission), or answer a
  * server error after taking effect, or answer 404 while leaving the thing in place, or answer success
  * without taking effect (what a read-back sees when something changed between the request and it),
- * or take effect and never answer at all (a Keycloak that stops responding mid-request).
+ * or take effect and never answer at all (a Keycloak that stops responding mid-request), or refuse
+ * it (400) with nothing done. A create (`POST /users`) can also succeed without a Location, or with one
+ * that names another realm's user.
  */
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
@@ -30,9 +32,12 @@ export interface Account {
 
 export interface Fault {
   method: string;
-  /** Matched against the path after `/admin/realms/REALM/users/ID` (e.g. `/logout`, `/credentials/`, or `` for the account itself). */
+  /**
+   * Matched against the path after `/admin/realms/REALM/users/ID` (e.g. `/logout`, `/credentials/`, or
+   * `` for the account itself); a create (`POST /users`) is matched as ``.
+   */
   path: RegExp;
-  kind: "error-before" | "lost-after" | "hang-after" | "error-after" | "not-found-kept" | "ignored";
+  kind: "error-before" | "refused" | "lost-after" | "hang-after" | "error-after" | "not-found-kept" | "ignored" | "no-location" | "foreign-location";
   /** Narrows the match to requests whose logged line passes (e.g. a user update with `enabled=true`). */
   when?: (line: string) => boolean;
   /** How many matching requests it fires on; default 1. */
@@ -85,15 +90,30 @@ export async function standIn(): Promise<StandIn> {
     if (req.method === "PUT" && id && rest === "") line += ` enabled=${(JSON.parse(text) as { enabled?: boolean }).enabled}`;
     requests.push(line);
 
-    if (!id) {
-      if (req.method !== "GET") return void res.writeHead(405).end();
-      const username = url.searchParams.get("username");
-      return json(res, 200, list.filter((u) => u.username === username).map(({ id, username, email, enabled }) => ({ id, username, email, enabled })));
-    }
-
     const fault = faults.find((f) => f.method === req.method && f.path.test(rest) && (f.when?.(line) ?? true) && (f.times ?? 1) > 0);
     if (fault) fault.times = (fault.times ?? 1) - 1;
     if (fault?.kind === "error-before") return json(res, 500, { error: "stand-in failure before the request took effect" });
+    if (fault?.kind === "refused") return json(res, 400, { errorMessage: "stand-in refusal, nothing done" });
+
+    if (!id) {
+      if (req.method === "GET") {
+        const username = url.searchParams.get("username");
+        return json(res, 200, list.filter((u) => u.username === username).map(({ id, username, email, enabled }) => ({ id, username, email, enabled })));
+      }
+      if (req.method !== "POST") return void res.writeHead(405).end();
+      const rep = JSON.parse(text) as { username: string; email: string; enabled?: boolean };
+      if (list.some((u) => u.username === rep.username)) return json(res, 409, { errorMessage: "User exists with same username" });
+      // Keycloak keeps an address in lower case.
+      const created: Account = { id: randomUUID(), username: rep.username, email: rep.email.toLowerCase(), enabled: rep.enabled ?? false, credentials: [], consents: [], sessions: 0 };
+      list.push(created);
+      if (fault?.kind === "lost-after") return void res.socket?.destroy();
+      if (fault?.kind === "hang-after") return;
+      if (fault?.kind === "error-after") return void res.writeHead(502).end("bad gateway");
+      const host = `http://${req.headers.host}/admin/realms`;
+      if (fault?.kind === "no-location") return void res.writeHead(201).end();
+      if (fault?.kind === "foreign-location") return void res.writeHead(201, { location: `${host}/elsewhere/users/${created.id}` }).end();
+      return void res.writeHead(201, { location: `${host}/${encodeURIComponent(realm)}/users/${created.id}` }).end();
+    }
 
     const user = list.find((u) => u.id === id);
     if (!user) return json(res, 404, { error: "User not found" });

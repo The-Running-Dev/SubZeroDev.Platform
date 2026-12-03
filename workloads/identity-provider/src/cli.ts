@@ -9,10 +9,12 @@
  *                               any); every realm when --realm is not given
  *   node src/cli.ts jwks [--realm NAME]
  *                               print a realm's published key set, for pinning at the edge
- *   node src/cli.ts invite USERNAME --email ADDRESS [--realm NAME]
- *                               create an account and email it a link that registers a passkey and
- *                               recovery codes; when the email fails, the account is kept and the
- *                               exit is 1 with how far it got
+ *   node src/cli.ts invite USERNAME --email ADDRESS [--realm NAME] --state DIR
+ *                               a journalled operation: create an account and email it a link that
+ *                               registers a passkey and recovery codes. Prints the operation id; the
+ *                               record is written before the create, and an account it made is never
+ *                               deleted. When it is interrupted, the exit is 1 and `resume ID`
+ *                               continues it
  *   node src/cli.ts reset USERNAME [--realm NAME] --state DIR
  *                               a journalled operation: disable the account, remove every credential,
  *                               client grant and session, enable it again and email a new link; the
@@ -21,16 +23,18 @@
  *   node src/cli.ts status [ID] --state DIR
  *                               an operation's record and what the account looks like now (changes
  *                               nothing); every operation in the journal when no ID is given
- *   node src/cli.ts resume ID [--realm NAME] --state DIR
+ *   node src/cli.ts resume ID [--realm NAME] [--username USERNAME --email ADDRESS | --account UUID] --state DIR
  *                               continue an unfinished operation from its record; never sends a
- *                               second email
+ *                               second email. An invitation interrupted before Keycloak named its
+ *                               account needs its username and address again (checked against the
+ *                               record), or the account the owner confirmed is its own
  *   node src/cli.ts resend ID [--realm NAME] --state DIR
  *                               for an operation waiting on enrolment: look at the account and, if
  *                               nothing has been enrolled, ask for one more email; removes nothing
  *
  * jwks, invite and reset act on the members realm unless --realm names another; resume and resend
- * act on the realm the operation's record names, and refuse when --realm names another. reset,
- * status, resume and resend exit 0 when nothing waits on the owner (the email was accepted, or the
+ * act on the realm the operation's record names, and refuse when --realm names another. invite,
+ * reset, status, resume and resend exit 0 when nothing waits on the owner (the email was accepted, or the
  * member enrolled) and 1 when something does. Their state directory (`--state DIR`, or
  * IDP_STATE_DIR) holds the operation journal and must be outside the repository.
  *   node src/cli.ts end-sessions [--realm NAME]
@@ -60,8 +64,8 @@ import { pathToFileURL } from "node:url";
 import { KeycloakAdmin } from "./admin.ts";
 import { backup, composeClock, composeDb, composeDumpCommand, dockerTarget, metaPath } from "./backup.ts";
 import { Journal } from "./journal.ts";
-import { invite } from "./members.ts";
-import { describe, exitCode, reset, resend, resume, status } from "./reset.ts";
+import { describe, exitCode, invite, reset, resend, resume, status } from "./reset.ts";
+import type { Continue } from "./reset.ts";
 import { composeRestoreCommand, restore, running } from "./restore.ts";
 import { endSessions } from "./sessions.ts";
 import { REALMS, check, configure, isRealmName, loadDefinition, publishedKeys } from "./realm.ts";
@@ -132,7 +136,15 @@ function realmOption(args: readonly string[]): { realms: RealmName[]; named: boo
   return { realms: [name], named: true, rest: [...args.slice(0, at), ...args.slice(at + 2)] };
 }
 
-const JOURNALLED = new Set(["reset", "status", "resume", "resend"]);
+const JOURNALLED = new Set(["invite", "reset", "status", "resume", "resend"]);
+
+/** Takes `FLAG VALUE` out of the arguments. */
+function option(args: readonly string[], flag: string): { value: string | undefined; given: boolean; rest: string[] } {
+  const at = args.indexOf(flag);
+  if (at < 0) return { value: undefined, given: false, rest: [...args] };
+  const value = args[at + 1];
+  return { value: value && !value.startsWith("--") ? value : undefined, given: true, rest: [...args.slice(0, at), ...args.slice(at + 2)] };
+}
 
 /** Takes `--state DIR` out of the arguments; IDP_STATE_DIR when absent. */
 function stateOption(args: readonly string[]): { state: string | undefined; rest: string[] } {
@@ -185,50 +197,25 @@ async function main(command: string | undefined, argv: readonly string[]): Promi
     case "jwks":
       console.log(JSON.stringify({ keys: await publishedKeys(kc.baseUrl, one.realm.realm) }));
       return 0;
-    case "invite": {
-      const at = args.indexOf("--email");
-      const [username] = args;
-      const email = at >= 0 ? args[at + 1] : undefined;
-      if (!username || username.startsWith("--") || !email) {
-        console.error("usage: node src/cli.ts invite USERNAME --email ADDRESS [--realm NAME]");
-        return 2;
-      }
-      const realm = one.realm.realm;
-      const result = await invite(kc, one, username, email);
-      if (result.phase === "create") {
-        console.error(`whether ${username} was created in ${realm} is not known: ${result.cause}`);
-        console.error(`nothing was emailed and nothing was deleted; look ${username} up in ${realm} before inviting again (invite refuses a username that exists)`);
-        return 1;
-      }
-      if (result.submission === "acknowledged") {
-        console.log(`invited ${username} to ${realm} (${result.id}); Keycloak accepted the enrolment email for sending, which does not confirm it reached the inbox`);
-        return 0;
-      }
-      console.error(`${username} is in ${realm} (${result.id}) and the account is kept, but the enrolment email ${result.submission === "unknown" ? "may or may not have gone out" : "did not go out"}: ${result.cause}`);
-      console.error(
-        result.submission === "unknown"
-          ? `a link may already be on its way to the member; find out before acting, because \`reset ${username}\` would remove anything they have registered through it`
-          : `no link is out and the account holds no credential; once the cause is fixed, \`reset ${username}\` sends the link`,
-      );
-      return 1;
-    }
+    case "invite":
     case "reset": {
-      const [username] = args;
-      if (!username || username.startsWith("--")) {
-        console.error("usage: node src/cli.ts reset USERNAME [--realm NAME] --state DIR");
+      const mail = option(args, "--email");
+      const [username] = mail.rest;
+      if (!username || username.startsWith("--") || (command === "invite") !== mail.given || (mail.given && !mail.value)) {
+        console.error(`usage: node src/cli.ts ${command === "invite" ? "invite USERNAME --email ADDRESS" : "reset USERNAME"} [--realm NAME] --state DIR`);
         return 2;
       }
       const journal = new Journal(state!);
       let id: string | undefined;
+      const hooks = { started: (r: { id: string; realm: string }) => void ((id = r.id), console.log(`operation ${r.id}: ${command === "invite" ? "inviting" : "resetting"} ${username} in ${r.realm}`)) };
       try {
-        const done = await reset(kc, journal, one, username, { started: (r) => void (id = r.id, console.log(`operation ${r.id}: resetting ${username} in ${r.realm}`)) });
+        const done = command === "invite" ? await invite(kc, journal, one, username, mail.value!, hooks) : await reset(kc, journal, one, username, hooks);
         print(describe(done));
         return exitCode(done);
       } catch (e) {
         if (id === undefined) throw e;
         console.error(`operation ${id} was interrupted: ${e instanceof Error ? e.message : String(e)}`);
         print(describe(journal.read(id)));
-        console.error(`\`resume ${id}\` continues it from its record`);
         return 1;
       }
     }
@@ -238,7 +225,7 @@ async function main(command: string | undefined, argv: readonly string[]): Promi
       if (!id) {
         const all = journal.list();
         if (!all.length) console.log(`no operations in ${journal.dir}`);
-        for (const r of all) console.log(`${r.id} ${r.phase} ${r.realm} ${r.user} started ${r.started}`);
+        for (const r of all) console.log(`${r.id} ${r.kind} ${r.phase} ${r.realm} ${r.user || "(account not yet known)"} started ${r.started}`);
         return 0;
       }
       const seen = await status(kc, journal, id);
@@ -248,13 +235,17 @@ async function main(command: string | undefined, argv: readonly string[]): Promi
     }
     case "resume":
     case "resend": {
-      const [id] = args;
-      if (!id || id.startsWith("--")) {
-        console.error(`usage: node src/cli.ts ${command} ID [--realm NAME] --state DIR`);
+      const user = option(args, "--username");
+      const mail = option(user.rest, "--email");
+      const account = option(mail.rest, "--account");
+      const [id] = account.rest;
+      const usage = `usage: node src/cli.ts ${command} ID [--realm NAME]${command === "resume" ? " [--username USERNAME --email ADDRESS | --account UUID]" : ""} --state DIR`;
+      if (!id || id.startsWith("--") || [user, mail, account].some((o) => o.given && (!o.value || command === "resend"))) {
+        console.error(usage);
         return 2;
       }
       const journal = new Journal(state!);
-      const opts = named ? { realm: one.realm.realm } : {};
+      const opts: Continue = { ...(named ? { realm: one.realm.realm } : {}), username: user.value, email: mail.value, account: account.value };
       try {
         const done = await (command === "resume" ? resume : resend)(kc, journal, id, opts);
         print(describe(done));
@@ -267,7 +258,7 @@ async function main(command: string | undefined, argv: readonly string[]): Promi
       }
     }
     default:
-      console.error("usage: node src/cli.ts configure | check | end-sessions | jwks | invite USERNAME --email ADDRESS | reset USERNAME | status [ID] | resume ID | resend ID | backup --out FILE [--docker-host URL] | restore --from FILE [--docker-host URL]  (add --realm NAME for one realm; --state DIR for reset, status, resume and resend)");
+      console.error("usage: node src/cli.ts configure | check | end-sessions | jwks | invite USERNAME --email ADDRESS | reset USERNAME | status [ID] | resume ID [--username USERNAME --email ADDRESS | --account UUID] | resend ID | backup --out FILE [--docker-host URL] | restore --from FILE [--docker-host URL]  (add --realm NAME for one realm; --state DIR for invite, reset, status, resume and resend)");
       return 2;
   }
 }

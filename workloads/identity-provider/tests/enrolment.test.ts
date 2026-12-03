@@ -1,6 +1,6 @@
 /**
- * Enrolment and the owner reset (decided 2026-11-27): `invite` creates the account and Keycloak
- * emails it a link that registers a passkey and recovery codes; `reset` (the journalled operation in
+ * Enrolment and the owner reset (decided 2026-11-27): `invite` (the journalled operation in `reset.ts`,
+ * S16) creates the account and Keycloak emails it a link that registers a passkey and recovery codes; `reset` (the journalled operation in
  * `reset.ts`) removes every credential, ends every session and offline token, and sends a new link to
  * the same account, and `resume` completes it once the member has enrolled again. The links arrive at
  * the compose mail catcher. Synthetic members only; test secrets only.
@@ -11,8 +11,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { Journal } from "../src/journal.ts";
-import { invite } from "../src/members.ts";
-import { reset, resume } from "../src/reset.ts";
+import { invite, reset, resume } from "../src/reset.ts";
 import { check, configure } from "../src/realm.ts";
 import { Authenticator } from "./support/authenticator.ts";
 import { addressOf, credentials, decode, describeWalk, enrol, environment, followLink, removeMembers, takeLink, walk } from "./support/members.ts";
@@ -32,6 +31,8 @@ const refresh = async (env: Environment, token: string): Promise<number> =>
 
 const types = async (env: Environment, id: string): Promise<string[]> => (await credentials(env, id)).map((c) => c.type).sort();
 
+const freshJournal = (): Journal => new Journal(mkdtempSync(join(tmpdir(), "idp-invite-")));
+
 describe.skipIf(!e)("enrolment and the owner reset", () => {
   const env = e as Environment;
 
@@ -41,9 +42,10 @@ describe.skipIf(!e)("enrolment and the owner reset", () => {
 
   it("an invited member follows the emailed link to a passkey and recovery codes, and signs in", async () => {
     const username = `${PREFIX}-new`;
-    const invited = await invite(env.kc, env.def, username, addressOf(username));
-    expect(invited).toMatchObject({ phase: "mail", submission: "acknowledged" });
-    const id = invited.phase === "mail" ? invited.id : "";
+    const invited = await invite(env.kc, freshJournal(), env.def, username, addressOf(username));
+    expect(invited).toMatchObject({ kind: "invite", phase: "mail" });
+    expect(invited.mail.at(-1)?.submission).toBe("acknowledged");
+    const id = invited.user;
     expect(await credentials(env, id)).toEqual([]);
     const link = await takeLink(addressOf(username));
     const passkey = new Authenticator(env.base);
@@ -66,9 +68,11 @@ describe.skipIf(!e)("enrolment and the owner reset", () => {
 
   it("invite refuses an existing username, a malformed username and a malformed address", async () => {
     const member = await enrol(env, `${PREFIX}-dup`);
-    await expect(invite(env.kc, env.def, member.username, addressOf(member.username))).rejects.toThrow(/already exists/);
-    await expect(invite(env.kc, env.def, `${PREFIX}-Upper`, addressOf(`${PREFIX}-x`))).rejects.toThrow(/username/);
-    await expect(invite(env.kc, env.def, `${PREFIX}-addr`, "not-an-address")).rejects.toThrow(/not an email address/);
+    const j = freshJournal();
+    await expect(invite(env.kc, j, env.def, member.username, addressOf(member.username))).rejects.toThrow(/already exists/);
+    await expect(invite(env.kc, j, env.def, `${PREFIX}-Upper`, addressOf(`${PREFIX}-x`))).rejects.toThrow(/username/);
+    await expect(invite(env.kc, j, env.def, `${PREFIX}-addr`, "not-an-address")).rejects.toThrow(/not an email address/);
+    expect(j.list()).toEqual([]);
   });
 
   it("reset keeps the account and its subject, removes every credential, ends sessions and offline tokens, and re-enrols by link", async () => {

@@ -584,7 +584,7 @@ Out of scope: retrying a change (Keycloak's admin API has no idempotency key). D
 backup and restore commands, which run on Docker rather than the admin API.
 
 ## S16 — `invite` is a journalled operation like the owner reset
-**Status:** in progress
+**Status:** shipped
 
 Delivers: if an invitation is interrupted anywhere (before Keycloak answers the create, after it,
 or while the email is sent), the owner continues it from its record. They do not have to work out
@@ -624,11 +624,32 @@ Acceptance:
 - **S16.8** Removing the pre-create write makes the "after the create with no answer" case of S16.3
   fail.
 
+Proved by `workloads/identity-provider/tests/invite-coordinator.test.ts`, against the stand-in in both
+realms. S16.1 is the no-state test in `tests/reset-coordinator.test.ts`, which now runs `invite` too,
+and the suite's own CLI test: exit `2` and no request. S16.2 reads the checkpoint files: the record is
+written before the create request, holds no username, address, token or link, and is 0600 outside
+Windows; a failing first write sends nothing. S16.3 stops the process after each of the four journal
+writes and fails each write after its effect, and `resume` in a fresh process ends with one account,
+one create and the same id. Before Keycloak names the account the record holds neither username nor
+address, so `resume` at `create` needs `--username` and `--email` again, checked against the
+fingerprints. `resume` never sends a second email, so where the cut fell at the sending boundary the
+test finishes with `resend`, as an owner would. The create's lost, hung and 5xx answers are run
+separately. S16.4: `resume` names the account a lost create made and adopts nothing; `--account` is
+refused for a missing account, another member's, and one with the username and another address, and
+accepted for the invitation's own; an account found with another address stops the operation, and no
+path sends a `DELETE`. S16.5 and the reverse case: `invite` is refused while an invitation or a reset
+of the username is pending, and `reset` while an invitation at `create` may have made the account,
+each naming the operation. S16.6: `resend` sends a second email to the same id, and after
+re-enrolment completes; `status` lists both kinds. S16.7 strips `kind` from a reset record, and
+`status`, `resume` and `resend` read it as a reset. S16.8: writing the record after the create, with
+the account it named, failed the five lost- and hung-create tests across both realms and the CLI. The
+decision is the 2026-12-03 entry in `design/90-decisions.md`.
+
 Out of scope: more than one writer, and whether `resend` may run while an earlier link may still
 be valid. Both are open with the owner. The link lifetime (S19).
 
 ## S17 — Email failures are proved against a real SMTP conversation
-**Status:** queued
+**Status:** in progress
 
 Delivers: the owner can trust the email outcome `invite` and `reset` report (`rejected` or
 `unknown`), because it was proved against an SMTP server that really failed. A stand-in that only

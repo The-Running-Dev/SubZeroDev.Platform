@@ -2,15 +2,20 @@
  * Accounts and sign-ins against a running Keycloak configured from realm/<name>.json (the members
  * realm unless a suite asks for another).
  *
- * Tests enrol their synthetic members the way the owner does (decided 2026-11-27): `invite` creates
+ * Tests enrol their synthetic members the way the owner does (decided 2026-11-27): `invite` (journalled
+ * in a throwaway state directory) creates
  * the account and Keycloak emails it an action link, which the test reads from the compose mail
  * catcher and follows to register a passkey and recovery codes. No member ever holds a password.
  */
 import { createHash, randomBytes } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { KeycloakAdmin } from "../../src/admin.ts";
-import { invite } from "../../src/members.ts";
+import { Journal } from "../../src/journal.ts";
 import { loadDefinition } from "../../src/realm.ts";
+import { invite } from "../../src/reset.ts";
 import type { RealmDefinition, RealmName } from "../../src/realm.ts";
 import { Authenticator } from "./authenticator.ts";
 import { UserAgent, authenticateAction, credentialOptions, feedback, formById, hiddenFields, pageId, scriptField } from "./user-agent.ts";
@@ -326,9 +331,9 @@ export async function enrol(e: Environment, prefix: string, want: { passkey?: bo
   const actions = [...(want.passkey ? ["webauthn-register-passwordless"] : []), ...(want.codes ? ["CONFIGURE_RECOVERY_AUTHN_CODES"] : [])];
   let id: string;
   if (actions.length === 2) {
-    const invited = await invite(e.kc, e.def, username, email);
-    if (invited.phase !== "mail" || invited.submission !== "acknowledged") throw new Error(`inviting ${username} stopped: ${JSON.stringify(invited)}`);
-    id = invited.id;
+    const invited = await invite(e.kc, new Journal(mkdtempSync(join(tmpdir(), "idp-enrol-"))), e.def, username, email);
+    if (invited.phase !== "mail" || invited.mail.at(-1)?.submission !== "acknowledged") throw new Error(`inviting ${username} stopped: ${JSON.stringify(invited)}`);
+    id = invited.user;
   } else {
     id = KeycloakAdmin.createdId((await e.kc.call("POST", users(e), { username, email, enabled: true })).location);
     if (!actions.length) return { id, username, passkey, codes: [] };

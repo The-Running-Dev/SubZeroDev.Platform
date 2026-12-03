@@ -493,8 +493,8 @@ describe("the commands, in a new process each", () => {
     }
   };
 
-  it("refuses reset, status, resume and resend without a state directory", async () => {
-    for (const args of [["reset", "member"], ["status"], ["resume", "r-0"], ["resend", "r-0"]]) {
+  it("refuses invite, reset, status, resume and resend without a state directory", async () => {
+    for (const args of [["invite", "member", "--email", "member@identity-provider.test"], ["reset", "member"], ["status"], ["resume", "r-0"], ["resend", "r-0"]]) {
       const r = await cli(args, { KC_BOOTSTRAP_ADMIN_PASSWORD: randomBytes(12).toString("hex") });
       expect(r.code, args.join(" ")).toBe(2);
       expect(r.out).toMatch(/--state DIR|IDP_STATE_DIR/);
