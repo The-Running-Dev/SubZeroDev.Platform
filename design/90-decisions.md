@@ -17,6 +17,69 @@ belongs in `docs/docs/adr/`.
 
 ---
 
+### 2026-12-04 — S6 attachments are shown on a story-graph host
+
+Context: S6.1 asks for a pack attaching to `world-graph-mvp` to reach the next start. Engine 0.15.0
+composes attachments only for kinds that implement `composeContent`, and only story-graph does; a
+world-graph host answers `compose_unsupported`, and a story-graph module into a world-graph host
+`include_kind_mismatch`.
+Chosen: S6.1 is demonstrated on a story-graph host campaign a member pack provides. An attachment to
+`world-graph-mvp` is refused `422 pack_invalid` naming `compose_unsupported`, and a test pins that
+refusal so the day the engine composes world-graph shows up as a failing test, not a silent change.
+Rejected: **composing world-graph in game-service**, which would put content semantics in the
+workload that the engine owns; **leaving the attachment unvalidated**, which would publish an epoch
+no start could play.
+Reversibility: easy — once the engine composes world-graph, the refusal test flips to the S6.1 form.
+
+### 2026-12-04 — A built-in host is composed as a pack of its own
+
+Context: the resolver's ordered list names packs by ref, and the built-in is no pack: an attachment
+to a campaign only the built-in provides would have nothing to compose onto.
+Chosen: when the provider is the built-in and the list is not empty, the built-in campaign is given
+to the engine as a synthetic pack `built-in:<campaign>` at the campaign's version, with its
+provenance strings, placed after the dependencies and before the attachments. It is never a ref in
+any stored resolution; the epoch's pack refs stay dependencies, then attachments.
+Rejected: **refusing every attachment to a built-in campaign**, which the design does not do.
+Reversibility: easy — internal to the publish path.
+
+### 2026-12-04 — A campaign resolves with only the attachments it hosts
+
+Context: a pack can carry a campaign and attach to another. Resolving the carried campaign with the
+pack whole hands the engine an attachment whose host is not in that campaign's list, and the engine
+refuses it `attachment_host_missing`.
+Chosen: each pack in a campaign's ordered list is given to the engine with only its attachments to
+that campaign (invariant 137). A pack resolved alone is also cut to that one campaign, as S1 did; in
+a longer list every campaign is kept, since a module or a dependency may be what the host composes.
+Rejected: **validating each pack whole**, which refuses every attachment pack that carries its own
+module.
+Reversibility: easy — internal to the publish path; the resolution id is over refs and unchanged.
+
+### 2026-12-04 — An unchanged resolution writes neither an epoch nor a pointer
+
+Context: invariant 137's touched set reaches campaigns whose resolution a publish may leave as it
+was — a dependent pinning the old version of a dependency, or a campaign the previous version
+reached as well. S6.3 asks for a new epoch only where the resolution changed.
+Chosen: an epoch whose key is already persisted is not written again, and a pointer whose state and
+version are unchanged is not rewritten, so its change sequence stays. The receipt still names every
+touched campaign.
+Rejected: **rewriting the pointer with the new change sequence**, which would report a change to a
+campaign whose players see none.
+Reversibility: easy.
+
+### 2026-12-04 — The live archive is checked before commit, and a pack carries `attachments` on the wire
+
+Context: S6.5 asks that content colliding with a held epoch leaves the live archive unchanged. The
+scratch archive holds every stored epoch, so it already refuses a held key with other content; the
+live archive is the last word on what a key means. Attachments also need a wire field: the pack's
+wire form had none.
+Chosen: after the scratch publish, a key the live archive holds with a different digest is refused
+`pack_invalid` naming `content_version_conflict` before anything is written. The wire form gains an
+optional `attachments` array in the engine's `CampaignAttachment` shape, decoded structurally like
+the rest; the engine validates its content. The resolver takes an optional lookup for stored pack
+versions, so a dependency on a version that is no longer the latest still resolves.
+Rejected: **a separate attachments upload**, which would let a campaign be half-published.
+Reversibility: the wire field is additive; removing it would refuse packs that carry it.
+
 ### 2026-12-04 — The Adventures edge admits 300 requests a minute per caller
 
 Context: outside G4's slices. Players on Adventures were refused `429 RateLimited` after about ten

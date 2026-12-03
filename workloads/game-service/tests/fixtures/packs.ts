@@ -72,3 +72,101 @@ export function newCampaignPack(
   const campaign = { ...base.campaigns[0], id: options.campaignId ?? "member-campaign" };
   return { ...base, campaigns: [campaign] };
 }
+
+// ------------------------------------------------------------------------------------ S6: attachments
+
+/** The story-graph host every S6 attachment lands on. The world-graph kind composes nothing
+ *  (`compose_unsupported`), so an attachment needs a host of a kind that does. */
+export const STORY_HOST = "story-host";
+
+function storyCampaign(
+  id: string,
+  version: string,
+  options: { readonly module?: boolean; readonly endingId?: string } = {},
+): { readonly campaign: Record<string, unknown>; readonly strings: Record<string, string> } {
+  const key = (suffix: string): string => `${id}.${suffix}`;
+  const endingId = options.endingId ?? "done";
+  const content: Record<string, unknown> = {
+    descriptionKey: key("description"),
+    variables: {},
+    nodes: {
+      start: { id: "start", kind: "choice", textKey: key("start"), choices: [{ id: "leave", labelKey: key("leave"), goto: "end" }] },
+      end: { id: "end", kind: "ending", textKey: key("end"), endingId, outcome: "neutral" },
+    },
+    startNodeId: "start",
+    achievements: [],
+    ...(options.module ? { module: { inputs: [], outputs: [] } } : {}),
+  };
+  return {
+    campaign: { id, kindId: "story-graph", version, titleKey: key("title"), content },
+    strings: {
+      [key("title")]: `${id} title`,
+      [key("description")]: `${id} description`,
+      [key("start")]: `${id} opening`,
+      [key("leave")]: `${id} leave`,
+      [key("end")]: `${id} ending`,
+    },
+  };
+}
+
+/** A pack providing the story-graph host campaign. */
+export function storyHostPack(options: { readonly id?: string; readonly version?: string; readonly dependsOn?: PackBody["dependsOn"] } = {}): PackBody {
+  const host = storyCampaign(STORY_HOST, "1.0.0");
+  return {
+    id: options.id ?? "story-host-pack",
+    version: options.version ?? "1.0.0",
+    kindId: "story-graph",
+    dependsOn: options.dependsOn ?? [],
+    campaigns: [host.campaign],
+    strings: host.strings,
+  };
+}
+
+/** A pack attaching one choice, `choiceId`, to the host's opening node; the choice enters a module
+ *  campaign the pack carries itself. */
+export function attachmentPack(options: {
+  readonly id: string;
+  readonly version?: string;
+  readonly choiceId: string;
+  readonly hostCampaignId?: string;
+  readonly hostNodeId?: string;
+  readonly hostExitNodeId?: string;
+  readonly dependsOn?: PackBody["dependsOn"];
+}): PackAttachmentBody {
+  const moduleId = `${options.id}-module`;
+  const module = storyCampaign(moduleId, "1.0.0", { module: true });
+  const label = `${options.id}.choice`;
+  return {
+    id: options.id,
+    version: options.version ?? "1.0.0",
+    kindId: "story-graph",
+    dependsOn: options.dependsOn ?? [],
+    campaigns: [module.campaign],
+    strings: { ...module.strings, [label]: `${options.choiceId} label` },
+    attachments: [
+      {
+        kindId: "story-graph",
+        hostCampaignId: options.hostCampaignId ?? STORY_HOST,
+        include: { alias: options.choiceId, ref: { id: moduleId, version: "1.0.0" }, binding: { exits: { done: options.hostExitNodeId ?? "end" } } },
+        payload: { hostNodeId: options.hostNodeId ?? "start", choice: { id: options.choiceId, labelKey: label } },
+      },
+    ],
+  };
+}
+
+export interface PackAttachmentBody extends PackBody {
+  readonly attachments: readonly Record<string, unknown>[];
+}
+
+/** A pack carrying a module campaign and nothing else: what another pack's `dependsOn` names. */
+export function libraryPack(options: { readonly id: string; readonly version?: string; readonly campaignId?: string }): PackBody {
+  const library = storyCampaign(options.campaignId ?? `${options.id}-campaign`, "1.0.0", { module: true });
+  return {
+    id: options.id,
+    version: options.version ?? "1.0.0",
+    kindId: "story-graph",
+    dependsOn: [],
+    campaigns: [library.campaign],
+    strings: library.strings,
+  };
+}

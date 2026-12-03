@@ -21,6 +21,7 @@ import {
 } from "@the-running-dev/game-engine";
 import type {
   BuiltCampaign,
+  CampaignAttachment,
   Campaign,
   ContentArchive,
   ContentChannel,
@@ -85,9 +86,16 @@ function nonEmptyString(value: unknown): value is string {
  *  is valid is the engine's question, asked by `publish` (`pack_invalid`, S1.5). */
 export function decodePack(body: unknown): DecodedPack | undefined {
   if (!isRecord(body)) return undefined;
-  const { id, version, kindId, dependsOn, campaigns, strings } = body;
+  const { id, version, kindId, dependsOn, campaigns, strings, attachments } = body;
   if (!nonEmptyString(id) || !nonEmptyString(version) || !nonEmptyString(kindId)) return undefined;
   if (!Array.isArray(dependsOn) || !Array.isArray(campaigns) || !isRecord(strings)) return undefined;
+  if (attachments !== undefined && !Array.isArray(attachments)) return undefined;
+  const attached: CampaignAttachment[] = [];
+  for (const attachment of attachments ?? []) {
+    const decoded = decodeAttachment(attachment);
+    if (decoded === undefined) return undefined;
+    attached.push(decoded);
+  }
   const refs: PackRef[] = [];
   for (const ref of dependsOn) {
     if (!isRecord(ref) || !nonEmptyString(ref["id"]) || !nonEmptyString(ref["version"])) return undefined;
@@ -116,8 +124,21 @@ export function decodePack(body: unknown): DecodedPack | undefined {
     dependsOn: refs,
     campaigns: built,
     strings: new Map(Object.entries(strings as Record<string, string>)) as ReadonlyMap<LocKey, string>,
+    ...(attached.length > 0 ? { attachments: attached } : {}),
   } as ContentPack;
   return { pack, body: body as JsonValue, digest: canonicalDigest(body) };
+}
+
+/** An attachment's envelope (engine content-pack spec §3a): a host id, and an include naming its
+ *  module by id and authored version. The binding and payload are the kind's, checked by validation. */
+function decodeAttachment(value: unknown): CampaignAttachment | undefined {
+  if (!isRecord(value) || !nonEmptyString(value["hostCampaignId"]) || !isRecord(value["include"])) return undefined;
+  const include = value["include"];
+  const ref = include["ref"];
+  if (!nonEmptyString(include["alias"]) || !isRecord(ref) || !nonEmptyString(ref["id"]) || !nonEmptyString(ref["version"])) {
+    return undefined;
+  }
+  return value as unknown as CampaignAttachment;
 }
 
 // ------------------------------------------------------------------------------------ the resolver
@@ -126,31 +147,96 @@ function campaignIds(pack: ContentPack): readonly string[] {
   return pack.campaigns.map((built) => built.campaign.id);
 }
 
+/** The campaigns a pack attaches to: hosts it does not have to carry. */
+function attachedTo(pack: ContentPack): readonly string[] {
+  return (pack.attachments ?? []).map((attachment) => attachment.hostCampaignId);
+}
+
+/** Every campaign a pack's resolution can change: those it carries and those it attaches to. */
+function reachedBy(pack: ContentPack): readonly string[] {
+  return [...campaignIds(pack), ...attachedTo(pack)];
+}
+
+function refKey(ref: PackRef): string {
+  return JSON.stringify([ref.id, ref.version]);
+}
+
+/** Finds a stored pack version by exact `{ id, version }`. */
+export type PackLookup = (ref: PackRef) => ContentPack | undefined;
+
 /**
- * S1's resolver: providers only. A campaign is provided by the live pack version with the highest
- * publish sequence that carries it; failing that, by the built-in (invariant 146); failing both, it
- * is withdrawn. Dependencies and attachments arrive with S6.
+ * The `dependsOn` closure of `pack`, by exact version (invariant 137): each dependency after its
+ * own dependencies, each once. A ref `lookup` cannot find is `missing`, and its own dependencies
+ * are unknown.
+ */
+export function dependencyClosure(
+  pack: ContentPack,
+  lookup: PackLookup,
+): { readonly packs: readonly PackRef[]; readonly missing: readonly PackRef[] } {
+  const packs: PackRef[] = [];
+  const missing: PackRef[] = [];
+  const seen = new Set<string>([refKey({ id: pack.id, version: pack.version })]);
+  const visit = (from: ContentPack): void => {
+    for (const dependency of from.dependsOn) {
+      const ref = { id: dependency.id, version: dependency.version };
+      if (seen.has(refKey(ref))) continue;
+      seen.add(refKey(ref));
+      const found = lookup(ref);
+      if (found === undefined) {
+        missing.push(ref);
+        continue;
+      }
+      visit(found);
+      packs.push(ref);
+    }
+  };
+  visit(pack);
+  return { packs, missing };
+}
+
+/**
+ * Each touched campaign, resolved on its own (invariant 137). The provider is the live pack version
+ * with the highest publish sequence that carries the campaign; failing that, the built-in
+ * (invariant 146); failing both, the campaign is withdrawn. The attachments are every other live
+ * pack attaching to it, in publish order. The ordered list is the `dependsOn` closure of the
+ * provider and the attachments, then the provider, then the attachments, each ref once. A pack whose
+ * closure `lookup` cannot complete is in no resolution, as if it were not live. Without `lookup`,
+ * only the live versions are found.
  */
 export function resolveCatalogue(
   live: readonly LivePackVersion[],
   builtIn: ContentRegistry,
   touched: ReadonlySet<string>,
+  lookup: PackLookup = (ref) => live.find((entry) => entry.packId === ref.id && entry.version === ref.version)?.pack,
 ): ReadonlyMap<string, CampaignResolution | "withdrawn"> {
+  const closures = new Map<LivePackVersion, readonly PackRef[]>();
+  for (const entry of live) {
+    const closure = dependencyClosure(entry.pack, lookup);
+    if (closure.missing.length === 0) closures.set(entry, closure.packs);
+  }
+  const usable = [...closures.keys()].sort((a, b) => a.publishSeq - b.publishSeq);
   const resolved = new Map<string, CampaignResolution | "withdrawn">();
   for (const campaignId of touched) {
-    let provider: LivePackVersion | undefined;
-    for (const candidate of live) {
-      if (!campaignIds(candidate.pack).includes(campaignId)) continue;
-      if (provider === undefined || candidate.publishSeq > provider.publishSeq) provider = candidate;
-    }
-    if (provider !== undefined) {
-      const ref = { id: provider.packId, version: provider.version };
-      resolved.set(campaignId, { campaignId, packs: [ref], provider: ref });
-    } else if (builtIn.campaigns.has(campaignId)) {
-      resolved.set(campaignId, { campaignId, packs: [], provider: "built-in" });
-    } else {
+    const provider = usable.filter((entry) => campaignIds(entry.pack).includes(campaignId)).at(-1);
+    if (provider === undefined && !builtIn.campaigns.has(campaignId)) {
       resolved.set(campaignId, "withdrawn");
+      continue;
     }
+    const attachments = usable.filter((entry) => entry !== provider && attachedTo(entry.pack).includes(campaignId));
+    const packs: PackRef[] = [];
+    const listed = new Set<string>();
+    const add = (ref: PackRef): void => {
+      if (listed.has(refKey(ref))) return;
+      listed.add(refKey(ref));
+      packs.push(ref);
+    };
+    for (const entry of provider === undefined ? attachments : [provider, ...attachments]) {
+      for (const dependency of closures.get(entry) ?? []) add(dependency);
+    }
+    const providerRef = provider === undefined ? undefined : { id: provider.packId, version: provider.version };
+    if (providerRef !== undefined) add(providerRef);
+    for (const entry of attachments) add({ id: entry.packId, version: entry.version });
+    resolved.set(campaignId, { campaignId, packs, provider: providerRef ?? "built-in" });
   }
   return resolved;
 }
@@ -178,7 +264,64 @@ function toJson(stored: StoredEpoch): JsonValue {
 /** The pack with only `campaignId` among its campaigns: each campaign is validated and published on
  *  its own, so one campaign's epoch never carries another's. */
 function packFor(pack: ContentPack, campaignId: string): ContentPack {
-  return { ...pack, campaigns: pack.campaigns.filter((built) => built.campaign.id === campaignId) };
+  return attachingTo({ ...pack, campaigns: pack.campaigns.filter((built) => built.campaign.id === campaignId) }, campaignId);
+}
+
+/** The pack with only its attachments to `campaignId`: a campaign resolves on its own (invariant
+ *  137), so an attachment to another campaign is that campaign's to compose, and its host is not in
+ *  this list. */
+function attachingTo(pack: ContentPack, campaignId: string): ContentPack {
+  if (pack.attachments === undefined) return pack;
+  const { attachments, ...rest } = pack;
+  const kept = attachments.filter((attachment) => attachment.hostCampaignId === campaignId);
+  return kept.length > 0 ? { ...rest, attachments: kept } : rest;
+}
+
+/**
+ * The packs a resolution names, in its order, for `buildValidatedPackRegistry`. A provider resolved
+ * alone is cut to the one campaign (`packFor`), as S1 published it; in a longer list every pack
+ * keeps its campaigns, since an attachment's module or a dependency's campaign may be what the host
+ * composes. Every pack keeps only its attachments to this campaign (`attachingTo`). A
+ * built-in host with attachments is given as a pack of its own, so the engine composes onto it.
+ * Undefined when a named pack is not found.
+ */
+function orderedPacks(
+  resolution: CampaignResolution,
+  liveAfter: readonly LivePackVersion[],
+  lookup: PackLookup,
+  builtIn: ContentRegistry,
+): readonly ContentPack[] | undefined {
+  const packs: ContentPack[] = [];
+  for (const ref of resolution.packs) {
+    const found = liveAfter.find((entry) => entry.packId === ref.id && entry.version === ref.version)?.pack ?? lookup(ref);
+    if (found === undefined) return undefined;
+    packs.push(attachingTo(found, resolution.campaignId));
+  }
+  if (resolution.provider === "built-in") {
+    const host = builtInPack(builtIn, resolution.campaignId);
+    if (host === undefined) return undefined;
+    const dependencies = resolution.packs.length - packs.filter((p) => attachedTo(p).includes(resolution.campaignId)).length;
+    packs.splice(dependencies, 0, host);
+    return packs;
+  }
+  if (packs.length === 1) return [packFor(packs[0]!, resolution.campaignId)];
+  return packs;
+}
+
+/** The built-in campaign as a pack, so attachments to it can be composed (`design/90-decisions.md`,
+ *  "A built-in host is composed as a pack of its own"). It is never a ref in any resolution. */
+function builtInPack(builtIn: ContentRegistry, campaignId: string): ContentPack | undefined {
+  const campaign = builtIn.campaigns.get(campaignId);
+  if (campaign === undefined) return undefined;
+  const strings = builtIn.provenance?.get(campaignId)?.strings ?? new Map<LocKey, string>();
+  return {
+    id: `built-in:${campaignId}`,
+    version: campaign.version,
+    kindId: campaign.kindId,
+    dependsOn: [],
+    campaigns: [{ campaign, strings }],
+    strings,
+  };
 }
 
 /** How long the lane waits before it retries a reload a fault scheduled (invariant 142): the first
@@ -202,6 +345,9 @@ interface LoadedState {
   /** Every stored pack version's digest and publish sequence, keyed `[packId, version]`: what a
    *  retried upload is compared with (invariant 133). */
   readonly versions: Map<string, StoredVersion>;
+  /** Every stored pack version that decodes, keyed `[packId, version]`: what a `dependsOn` closure
+   *  reads, since a dependency is pinned to an exact version that need not be current. */
+  readonly packs: Map<string, ContentPack>;
   /** Every pack id's first publisher, taken down or not (invariant 134). */
   readonly owners: Map<string, OwnerKey>;
   readonly pointers: Map<string, Pointer>;
@@ -233,6 +379,7 @@ type IntegrityFailure = Extract<BootFailure, { readonly kind: "integrity_failure
 function loadState(rows: CatalogueRows, builtIn: ContentRegistry, archive: ContentArchive): Outcome<LoadedState, IntegrityFailure> {
   const live = new Map<string, LivePackVersion>();
   const versions = new Map<string, StoredVersion>();
+  const packs = new Map<string, ContentPack>();
   const pointers = new Map<string, Pointer>();
   const paused = new Set<string>();
   const persisted = new Set<string>();
@@ -245,18 +392,20 @@ function loadState(rows: CatalogueRows, builtIn: ContentRegistry, archive: Conte
   for (const version of rows.versions) {
     generation = Math.max(generation, version.changeSeq);
     versions.set(epochKey(version.packId, version.version), { digest: version.digest, publishSeq: version.changeSeq });
+    const decoded = decodePack(version.body);
+    if (decoded !== undefined) packs.set(epochKey(version.packId, version.version), decoded.pack);
     const current = latest.get(version.packId);
     if (current === undefined || version.changeSeq > current.changeSeq) latest.set(version.packId, version);
   }
   for (const [packId, version] of latest) {
     const owner = owners.get(packId);
     if (owner === undefined || owner.takenDownSeq !== null) continue;
-    const decoded = decodePack(version.body);
+    const decoded = packs.get(epochKey(packId, version.version));
     if (decoded === undefined) {
       console.error("[game-service] a stored pack version no longer decodes; it is not live", { packId, version: version.version });
       continue;
     }
-    live.set(packId, { packId, version: version.version, publishSeq: version.changeSeq, pack: decoded.pack, owner: owner.owner });
+    live.set(packId, { packId, version: version.version, publishSeq: version.changeSeq, pack: decoded, owner: owner.owner });
   }
 
   const epochs = [...rows.epochs].sort((a, b) => a.changeSeq - b.changeSeq);
@@ -298,7 +447,7 @@ function loadState(rows: CatalogueRows, builtIn: ContentRegistry, archive: Conte
   }
 
   const packOwners = new Map(rows.packs.map((row) => [row.packId, row.owner] as const));
-  return ok({ live, versions, owners: packOwners, pointers, paused, persisted, held, generation });
+  return ok({ live, versions, packs, owners: packOwners, pointers, paused, persisted, held, generation });
 }
 
 /**
@@ -531,7 +680,22 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
       if (!live.ok) return err({ code: "storage_failure" });
       if (live.value >= limits.value.packsLive) return err({ code: "pack_limit_reached", limit: limits.value.packsLive });
     }
-    const touched = new Set<string>([...campaignIds(pack), ...(previous ? campaignIds(previous.pack) : [])]);
+    // A dependency is pinned to an exact version, current or not; the candidate finds itself.
+    const lookup: PackLookup = (ref) =>
+      ref.id === pack.id && ref.version === pack.version ? pack : state.packs.get(epochKey(ref.id, ref.version));
+    const closure = dependencyClosure(pack, lookup);
+    if (closure.missing.length > 0) return err({ code: "dependency_unavailable", missing: closure.missing });
+
+    // The touched set (control flow §1, 4.4): the campaigns the pack carries and attaches to, those
+    // its previous version reached, and those of every live pack whose closure includes it.
+    const touched = new Set<string>([...reachedBy(pack), ...(previous ? reachedBy(previous.pack) : [])]);
+    for (const entry of state.live.values()) {
+      if (entry.packId === pack.id) continue;
+      const reached = dependencyClosure(entry.pack, lookup);
+      if ([...reached.packs, ...reached.missing].some((ref) => ref.id === pack.id)) {
+        for (const campaignId of reachedBy(entry.pack)) touched.add(campaignId);
+      }
+    }
     const candidate: LivePackVersion = {
       packId: pack.id,
       version: pack.version,
@@ -540,7 +704,7 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
       owner: submission.publisher,
     };
     const liveAfter = [...[...state.live.values()].filter((entry) => entry.packId !== pack.id), candidate];
-    const resolved = resolveCatalogue(liveAfter, context.builtIn, touched);
+    const resolved = resolveCatalogue(liveAfter, context.builtIn, touched, lookup);
 
     // Validated in a scratch archive holding everything the live one does (invariant 135): a held
     // key republished with other content is refused here, before anything is written (invariant 133).
@@ -556,18 +720,24 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
       if (epochs.some((e) => e.campaignId === epoch.campaignId && e.campaignVersion === epoch.campaignVersion)) return;
       epochs.push(epoch);
     };
+    // A campaign whose resolution did not change keeps its pointer row, and its change sequence.
+    const point = (pointer: NewPointer): void => {
+      const existing = state.pointers.get(pointer.campaignId);
+      if (existing !== undefined && existing.state === pointer.state && existing.campaignVersion === pointer.campaignVersion) return;
+      pointers.push(pointer);
+    };
 
     for (const campaignId of [...touched].sort()) {
       const resolution = resolved.get(campaignId);
       if (resolution === undefined || resolution === "withdrawn") {
-        pointers.push({ campaignId, state: "withdrawn", campaignVersion: null });
+        point({ campaignId, state: "withdrawn", campaignVersion: null });
         continue;
       }
-      if (resolution.provider === "built-in") {
+      if (resolution.provider === "built-in" && resolution.packs.length === 0) {
         const version = context.builtIn.campaigns.get(campaignId)?.version;
         const builtInEpoch = version === undefined ? undefined : context.archive.stored(campaignId, version);
         if (version === undefined || builtInEpoch === undefined) {
-          pointers.push({ campaignId, state: "withdrawn", campaignVersion: null });
+          point({ campaignId, state: "withdrawn", campaignVersion: null });
           continue;
         }
         addEpoch({
@@ -578,17 +748,15 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
           resolutionId: context.builtIn.resolution ?? computeResolutionId([]),
           packs: [],
         });
-        pointers.push({ campaignId, state: "live", campaignVersion: version });
+        point({ campaignId, state: "live", campaignVersion: version });
         continue;
       }
-      const provider = resolution.provider;
-      const source = liveAfter.find((entry) => entry.packId === provider.id && entry.version === provider.version);
-      if (source === undefined) {
-        pointers.push({ campaignId, state: "withdrawn", campaignVersion: null });
+      const ordered = orderedPacks(resolution, liveAfter, lookup, context.builtIn);
+      if (ordered === undefined) {
+        point({ campaignId, state: "withdrawn", campaignVersion: null });
         continue;
       }
-      const single = packFor(source.pack, campaignId);
-      const built = buildValidatedPackRegistry([single], context.kinds);
+      const built = buildValidatedPackRegistry(ordered, context.kinds);
       if (!built.ok || built.value === undefined) return err({ code: "pack_invalid", errors: errorsOf(built.errors) });
       const published = scratch.publish(built.value);
       if (!published.ok) return err({ code: "pack_invalid", errors: errorsOf(published.errors) });
@@ -597,15 +765,24 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
       if (version === undefined || epoch === undefined) {
         return err({ code: "pack_invalid", errors: [{ code: "campaign_missing", messageKey: "campaign_missing", path: campaignId } as ValidationError] });
       }
+      // The live archive is the last word on what a key means (invariant 133): one it holds with
+      // other content is refused before anything is written, so it never changes.
+      const live = context.archive.stored(campaignId, version);
+      if (live !== undefined && live.digest !== epoch.digest) {
+        return err({
+          code: "pack_invalid",
+          errors: [{ code: "content_version_conflict", messageKey: "core.reason.content_version_conflict", path: campaignId } as ValidationError],
+        });
+      }
       addEpoch({
         campaignId,
         campaignVersion: version,
         digest: epoch.digest,
         stored: toJson(epoch),
-        resolutionId: built.value.resolution ?? computeResolutionId([single]),
+        resolutionId: built.value.resolution ?? computeResolutionId(ordered),
         packs: resolution.packs,
       });
-      pointers.push({ campaignId, state: "live", campaignVersion: version });
+      point({ campaignId, state: "live", campaignVersion: version });
     }
 
     let committed: Awaited<ReturnType<CatalogueStore["commit"]>>;
@@ -650,6 +827,7 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
       const next: LoadedState = {
         live: new Map(state.live).set(pack.id, { ...candidate, publishSeq: changeSeq }),
         versions: new Map(state.versions).set(epochKey(pack.id, pack.version), { digest, publishSeq: changeSeq }),
+        packs: new Map(state.packs).set(epochKey(pack.id, pack.version), pack),
         owners: new Map(state.owners).set(pack.id, owner ?? submission.publisher),
         pointers: new Map(state.pointers),
         paused: new Set(state.paused),
