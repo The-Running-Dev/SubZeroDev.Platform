@@ -79,11 +79,11 @@ The production values, which differ from the test defaults in `workloads/identit
 | `IDP_SMTP_AUTH`, `IDP_SMTP_USER` | `true`, `resend` |
 | `IDP_SMTP_PASSWORD` | a Resend API key with sending access, restricted to `id-mail.subzerodev.com` |
 | `IDP_SMTP_FROM` | `no-reply@id-mail.subzerodev.com` |
-| `IDP_GAME_AUDIENCE` | `https://game-api.subzerodev.com/`, which `GAME_API_TOKEN_AUDIENCE` in `deploy/game-api`'s var-file must equal |
+| `IDP_GAME_AUDIENCE` | `https://game-api.subzerodev.com/`, which `GAME_API_TOKEN_AUDIENCE` in `deploy/game-api`'s var-file must equal; both realms use it (members' `game-cli`, operators' `game-owner`) |
 | `IDP_ADVENTURES_REDIRECT` | `https://adventures-api.subzerodev.com/api/auth/members/callback` |
 | `IDP_ADVENTURES_AUDIENCE` | `https://adventures-api.subzerodev.com/` |
 
-`IDP_GAME_CLI_REDIRECT` keeps its loopback default. The event expiries keep their test values while
+`IDP_GAME_CLI_REDIRECT` keeps its loopback default in both realms. The event expiries keep their test values while
 event retention is undecided.
 
 Every `configure` writes the mail settings, so set the SMTP values on every run; `configure` refuses to

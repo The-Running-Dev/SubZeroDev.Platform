@@ -375,3 +375,21 @@ Three facts every proof in this effort depends on:
   a session read continuously for its whole TTL still expires (`20-contract.md`, Open question 8;
   invariant 59). Refreshing on read was rejected because it would put every query operation inside
   the compare-and-swap's blast radius.
+
+## Handover notes (G4)
+
+What the catalogue, the quota and the import depend on, as shipped in slices S1–S12
+([`design/90-decisions.md`](../../design/90-decisions.md)):
+
+- **The owner is one account, named in configuration.** `GAME_SERVICE_OWNER_ISSUER` and
+  `GAME_SERVICE_OWNER_SUBJECT` name it; production's issuer is the operators realm, and the owner
+  signs in through its `game-owner` client, the only operators client whose token carries the game
+  audience. The owner routes answer anyone else exactly as an unrouted path does.
+- **A start counts in the transaction that writes the session.** The month is the database clock's
+  UTC month, and the defaults (`GAME_SERVICE_DEFAULT_PACKS_LIVE`,
+  `GAME_SERVICE_DEFAULT_SESSIONS_PER_MONTH`) apply until the owner overrides an account's limits.
+- **The import is the owner publishing.** Each campaign in the source's manifest is verified against
+  its digest and published as the owner with source `import`, through the same validation an upload
+  takes; a taken-down pack is skipped. A run happens at boot and every interval, only once the
+  store is open and the instance lock (where enforced) is held, and a run that leaves an entry to retry keeps the previous manifest digest
+  so the next interval tries again.

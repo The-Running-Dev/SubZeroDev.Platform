@@ -62,13 +62,13 @@ main scheduling error available here.
 
 ```text
 Track A — Platform     D3 ✓ → D5        D4 is gated on evidence, not on its turn
-Track B — GEaaS        G1 ✓ → G2 ✓ → G3 → G4
+Track B — GEaaS        G1 ✓ → G2 ✓ → G3 ✓ → G4 ✓
 ```
 
 Track A sits **off the ecosystem critical path** and can proceed in parallel with plugin and
 Automator work. Track B's old block on the engine's packaging is long gone — 0.4.0 is published, and
-**G1 and G2 have both since shipped in full.** What remains open on either track is D4, D5, G3 and
-G4.
+**G1, G2, G3 and G4 have all since shipped in full.** What remains open on either track is D4 and
+D5.
 
 **D4 is not a position in a queue.** Its own done-criterion is evidence — two named consumers,
 one of which actually runs on the package — so it fires when that evidence exists rather than when
@@ -292,7 +292,7 @@ points. "Deferred" means G2's binding non-goals sent it to G3 or G4, not that it
 | Once-per-deploy sweep | Adapted: startup migration plus a timer sweep with a retention tombstone | design, "Control flow 1", "Expiry" |
 | Hand-written REST routes; replay endpoints | Rejected | G1 decisions, 2026-08-09; brief non-goals |
 | Cookie identity, ownership decorator, per-player save list | Deferred to G3; the storage seam is declared | `compose.ts` `StorageSeam`; G2 decisions, 2026-08-20 |
-| Disk catalogue, admin publishing | Deferred to G4 | — |
+| Disk catalogue, admin publishing | Adapted in G4: a durable catalogue of content packs, published by members and the owner and imported from Adventures | G4 design and decisions |
 
 **For G3.** Read `principal.ts`, `store/ownedStore.ts` and `persistence.ts` `sessionOwner` in the POC. Decide on purpose
 whether an unknown id and someone else's id look the same: the POC's decorator lets unknown ids through to a 404 and
@@ -325,7 +325,11 @@ working.
 Content packs as the hosted artifact, resolution identity stamped into campaign versions,
 and an event-derived metering feed that billing consumes.
 
-**Blocked on:** content-pack resolution existing in engine code. Specified, unbuilt.
+**Shipped.** Content-pack resolution landed in the engine (0.15.0 exports it), and G4 shipped in
+game-service through slices S1–S12: members and the owner publish packs that play without a
+rebuild, a start counts against the owner's monthly quota in the same transaction as the session's
+first write, the owner pauses, takes down and reviews reported packs, and Adventures' campaigns
+arrive by scheduled import. Its slices and decisions are in the repository's G4 design set.
 
 ### Still deferred
 

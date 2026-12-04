@@ -34,8 +34,8 @@ configuration before that slice **merges**, not merely before G4 is called done.
 |---|---|---|
 | S1 merges | **The default limit values**: `packs_live` 25, `sessions_per_month` 300 (`90-decisions.md`, owner ruling) | Decided |
 | S1 merges | **The owner principal**: issuer `https://id.subzerodev.com/realms/operators`, and the owner's subject in it, held in the stack's var-file rather than the repository (`90-decisions.md`, owner ruling) | Supplied |
-| S12 starts | **An operators-realm client** issuing the game-service audience, and that realm's JWKS to pin | The owner's to register |
-| S12 starts | **The import source's manifest address and interval** (contract, *Unresolved*). The address is the Pages root of `SubZeroDev.Adventures.Content` | The owner's to confirm |
+| S12 starts | **An operators-realm client** issuing the game-service audience, and that realm's JWKS to pin | Defined as `game-owner` in `realm/operators.json` (`90-decisions.md`); registered in production by `configure` |
+| S12 starts | **The import source's manifest address and interval** (contract, *Unresolved*). The address is the Pages root of `SubZeroDev.Adventures.Content` | Decided: `adventures`, the Pages `manifest.json`, hourly (`90-decisions.md`) |
 
 S1 adds the settings to `deploy/game-api/compose.yaml` and its README. The owner puts the values in
 the stack's var-file and applies it before S1 merges; a value set before the compose file reads it
