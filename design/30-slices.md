@@ -450,3 +450,31 @@ Acceptance:
 - **S12.5** The documentation build passes.
 
 Out of scope: a second instance, eviction from the archive, and billing.
+
+## S13 — The public roadmap states G4's non-goals, not D5's
+**Status:** in progress
+Status: todo
+
+Delivers: someone reading the public roadmap while G4's ledger is active sees what G4 rules out,
+instead of the closed D5 brief's list (issue #442).
+
+Touches:
+- **Site**: `site/src/roadmap/roadmapData.ts` (`briefNonGoals` and its comment) and
+  `site/src/roadmap/roadmapData.test.ts`
+
+Depends on: none.
+
+Acceptance:
+- **S13.1** While `design/30-slices.md` exists, the exported `nonGoals` has one entry per bullet
+  under `design/00-brief.md` § *Non-goals*, in the brief's order. Each title is that bullet's bold
+  lead without its closing full stop. For G4 that makes 9 entries, the first being "An approval step
+  before a member's pack goes live".
+- **S13.2** A test reads `design/00-brief.md` and fails if the list and the brief's *Non-goals*
+  bold leads differ in count, order or text. Replacing the brief with another effort's, without
+  replacing the list, fails it.
+- **S13.3** Between efforts (`design/30-slices.md` absent) `nonGoals` is still empty; the existing
+  between-efforts test passes unchanged.
+- **S13.4** The site's tests and build pass.
+
+Out of scope: generating the list from the brief at build time, changing how the roadmap page lays
+out non-goals, and editing the brief.
