@@ -426,8 +426,7 @@ Acceptance:
 Out of scope: changing Adventures' own publishing path or its repositories (brief, Non-goals).
 
 ## S12 — G4 serves in production, and its documentation says so
-**Status:** in progress
-Status: todo
+**Status:** shipped
 
 Delivers: the owner signs in through the operators realm against the live game-api, Adventures'
 campaigns are imported there, and the documents that called G4 blocked say it shipped.
