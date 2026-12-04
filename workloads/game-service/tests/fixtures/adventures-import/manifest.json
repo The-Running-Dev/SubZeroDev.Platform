@@ -1,0 +1,78 @@
+{
+  "formatVersion": 2,
+  "campaigns": [
+    {
+      "file": "what-would-lucifer-do.json",
+      "id": "what-would-lucifer-do",
+      "version": "1.1.0",
+      "digest": "sha-256:335dd8fa8cfd1e9874b2a327a3d6c4f9d0b653f75e118f95b8afe9cbabe6ca64"
+    },
+    {
+      "file": "what-would-lucifer-do-engineers-cut.json",
+      "id": "what-would-lucifer-do-engineers-cut",
+      "version": "1.0.0",
+      "digest": "sha-256:d4e4799a816f27d2170391337c508812dd302c2be06a554456c9268ff2da7cf6"
+    },
+    {
+      "file": "lucifer-chronicles.json",
+      "id": "lucifer-chronicles",
+      "version": "2.0.0",
+      "digest": "sha-256:9f81fd007ec94b8ecdd580d07927950ed6514a3db664010048a031aab0296934"
+    },
+    {
+      "file": "bulgaria-bureaucracy.json",
+      "id": "bulgaria-bureaucracy",
+      "version": "2.0.0",
+      "digest": "sha-256:066094581eb2f83928877f563760e49a25738386027733acf2a766db403bd19d"
+    },
+    {
+      "file": "bulgaria-return.json",
+      "id": "bulgaria-return",
+      "version": "2.0.0",
+      "digest": "sha-256:c2cc877693a46d9354352e43e4ab3fd59a5d0607b840548c01350f366e4ddf45"
+    },
+    {
+      "file": "bulgaria-driving.json",
+      "id": "bulgaria-driving",
+      "version": "2.0.0",
+      "digest": "sha-256:f572c9d5e287571afcc75404e19e3389d59b4a7206657baedb6d6124bd350ca8"
+    },
+    {
+      "file": "bulgaria-inheritance.json",
+      "id": "bulgaria-inheritance",
+      "version": "2.0.0",
+      "digest": "sha-256:e9784857b27cfaf94e9ce9f6b70c252e496834a75142af304310b6fe3ef72b34"
+    },
+    {
+      "file": "bulgaria-enterprise.json",
+      "id": "bulgaria-enterprise",
+      "version": "2.0.0",
+      "digest": "sha-256:aa729f411767d51a611a510e66dec62ab3f18a7dd1d5aeed18d0f755d41ab69e"
+    },
+    {
+      "file": "bulgarian-adventures.json",
+      "id": "bulgarian-adventures",
+      "version": "1.0.0",
+      "digest": "sha-256:42cad6ff9c3d54bfb6eb5c8419d5a021c30d75f6b92940f469f513be13244f7a"
+    },
+    {
+      "file": "bulgarian-adventures-maximum-absurdity.json",
+      "id": "bulgarian-adventures-maximum-absurdity",
+      "version": "1.0.0",
+      "digest": "sha-256:ccd7108b9dd2a032dc2e794624ac13ed1d1260457d5ef6ce249ebdadf6f682ea"
+    },
+    {
+      "file": "saki-quest-for-redemption.json",
+      "id": "saki-quest-for-redemption",
+      "version": "1.0.0",
+      "digest": "sha-256:9b8e4b0cd93e421fd995232e52f36a408725e4a4194d6bc1a18f33b38eac46a3"
+    },
+    {
+      "file": "getting-started.json",
+      "id": "getting-started",
+      "version": "1.0.0",
+      "digest": "sha-256:e94cfb686cb540967edb91b46242f1606fe5e14d53d44305e5cfec76e56d09ec"
+    }
+  ],
+  "resolution": "sha-256:fbcebfed841a6476906a79e4db0989d0c5f8081f3f89725dceb57d027dc8958f"
+}

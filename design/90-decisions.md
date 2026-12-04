@@ -17,6 +17,71 @@ belongs in `docs/docs/adr/`.
 
 ---
 
+### 2026-12-04 — Import outcomes and the import record
+
+Context: the contract names `ImportRecord` and an import outcome per entry without defining either,
+and says the record holds the manifest digest that lets an unchanged run stop early.
+Chosen: an entry's outcome is `published` or `replayed` (with version and publish sequence),
+`digest_mismatch` (expected and actual), `file_unreachable`, `file_malformed`, or the activation's
+own refusal (`pack_taken_down`, `pack_invalid`, `pack_limit_reached`, …). The report adds an
+optional run-level `failure` — `source_unreachable`, `manifest_malformed` or `storage_failure` — for
+a run that stopped before its entries; such a run keeps the previous digest and each entry's last
+outcome. The manifest digest is sha-256 of the manifest's bytes, not its `resolution`, which does not
+cover file names. The record is written last and keeps the previous digest (null on a first run)
+while any entry holds an outcome a later run can clear without the manifest changing —
+`file_unreachable`, `digest_mismatch`, `storage_failure`, `outcome_unknown`, `pack_limit_reached` —
+so the next interval retries them; every entry already published replays.
+Rejected: **recording the new digest whatever happened**, which leaves a transient failure stuck
+until the source changes; **the manifest's `resolution` as the digest**, which a renamed file does
+not change.
+Reversibility: easy — the record is one row per source and the next run rewrites it.
+
+### 2026-12-04 — An imported pack's version is the entry's version qualified by its digest
+
+Context: the slice derives a pack version "from the entry's digest"; an entry whose file changed
+under the same version string would otherwise be refused `version_exists`.
+Chosen: the pack version is `<entry version>+<first 16 hex of its digest>`; the pack id is the
+campaign id, its one campaign keeps the file's own campaign version. The file's campaign id and
+version must equal the entry's, and the file must parse as a pack, or the entry is
+`file_malformed`.
+Rejected: **the digest alone**, which hides the author's version from the owner's listing; **the
+entry's version alone**, which cannot take a corrected file without a version bump.
+Reversibility: moderate — versions already published keep their names.
+
+### 2026-12-04 — An import fetches only from its manifest's origin, over https
+
+Context: S11.9 allows outbound connections only to the store and the configured source; a manifest
+entry's `file` is a relative address that could resolve anywhere.
+Chosen: each file address is resolved against the manifest address and refused as
+`file_malformed`, unfetched, when its origin differs. The transport is https only, takes no
+redirect (anything but `200` fails), caps a body at 16 MiB and a request at 30 s.
+Rejected: **following redirects**, which reaches origins the owner never configured; **an
+allow-list setting**, a second address to keep in step with the first.
+Reversibility: easy.
+
+### 2026-12-04 — Import settings: a source, an https manifest address and an interval, as a set
+
+Context: S11.1 refuses a source with no manifest address or interval, and an `http` address.
+Chosen: `GAME_SERVICE_IMPORT_SOURCE`, `GAME_SERVICE_IMPORT_MANIFEST_URL` and
+`GAME_SERVICE_IMPORT_INTERVAL_SECONDS` (an integer, at least 1); an empty value counts as unset. No
+source and neither other setting is no import. A source missing either other setting, an address
+that is not https, or an address or interval without a source stops startup naming the setting.
+The deployed stack passes them from optional `GAME_API_IMPORT_*` values. The first run starts once
+the catalogue is booted (and, durable, the instance lock is held); a tick with no catalogue is
+skipped; runs never overlap; shutdown waits for a run in flight.
+Rejected: **ignoring an address without a source**, which hides a half-configured import.
+Reversibility: easy.
+
+### 2026-12-04 — A taken-down pack's entry is skipped before it is published
+
+Context: invariant 147: a taken-down pack accepts no version by import. Publishing an unchanged
+entry of a taken-down pack would answer as a replay of its last version rather than a refusal.
+Chosen: each run reads the owner's listing once and records `pack_taken_down` for an entry naming
+a taken-down pack, after the file is verified and before it is published. The store's own refusal
+still stands behind it.
+Rejected: **relying on the publish refusal alone**, which reports an unchanged entry as replayed.
+Reversibility: easy.
+
 ### 2026-12-04 — A report names a pack, and a version, that exist; the caller mints its id
 
 Context: S10.3 makes an unknown pack `unknown_pack`, and says nothing of a version the pack never

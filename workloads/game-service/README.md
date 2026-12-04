@@ -39,6 +39,14 @@ principal is the one account that may act on the whole catalogue. `GAME_SERVICE_
 (default `4194304`) caps a `POST /account/packs` body, which is refused with `413 pack_too_large`
 before it is parsed.
 
+The scheduled content import (G4 S11) is optional. `GAME_SERVICE_IMPORT_SOURCE` names the source,
+`GAME_SERVICE_IMPORT_MANIFEST_URL` is its manifest's address (https only) and
+`GAME_SERVICE_IMPORT_INTERVAL_SECONDS` (an integer, at least 1) how often it is checked; the first
+run starts once the catalogue is booted. Each campaign in the manifest is published as the owner
+with source `import`, through the same validation and limits an upload meets, and only files on
+the manifest's own origin are fetched. With no source there is no import; an address or interval
+without a source, or a source without both, stops the workload at startup naming the setting.
+
 Listens on `127.0.0.1:8080` by default (`GAME_SERVICE_HOST` overrides the host; an unset host
 is loopback). `Ctrl+C` (`SIGINT`/`SIGTERM`) triggers a graceful shutdown. Liveness is
 `GET /livez`; readiness, which only turns healthy once the surface is built and the listener is

@@ -126,6 +126,8 @@ async function rig(): Promise<Rig> {
     setSuspended: (account, suspended) => inner.setSuspended(account, suspended),
     addReport: (report) => inner.addReport(report),
     listReports: () => inner.listReports(),
+    importRecord: (source) => inner.importRecord(source),
+    writeImportRecord: (record) => inner.writeImportRecord(record),
     async commit(change: CatalogueChange): Promise<Outcome<CommittedChange, CommitFailure>> {
       const fault = faults.commit;
       if (fault === "unknown_before_commit") return err({ kind: "outcome_unknown" });

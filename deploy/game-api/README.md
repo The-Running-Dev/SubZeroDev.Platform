@@ -102,7 +102,11 @@ Two kinds, neither ever in the repository:
 whose audience differs is refused. `GAME_API_DEFAULT_PACKS_LIVE` and `GAME_API_DEFAULT_SESSIONS_PER_MONTH`
 are the per-account limits game-service applies where no override is stored; `GAME_API_OWNER_ISSUER` and
 `GAME_API_OWNER_SUBJECT` name the catalogue owner. None has a default: game-service stops at startup naming
-a missing one. `GAME_API_HANDOFF_LIFETIME` (default `00:00:30`) is optional in `env`. Both `initial_images` come from one
+a missing one. `GAME_API_HANDOFF_LIFETIME` (default `00:00:30`) is optional in `env`. So is the scheduled
+content import (G4 S11), as a set: `GAME_API_IMPORT_SOURCE` names it, `GAME_API_IMPORT_MANIFEST_URL` is the
+manifest's https address and `GAME_API_IMPORT_INTERVAL_SECONDS` how often it is checked; with no source
+there is no import, and a source without both of the others stops game-service at startup naming the
+missing one. Both `initial_images` come from one
 `main` run of `.github/workflows/container.yml` (the `edge` and `service` jobs' digests); they are used only
 when the stacks are created. The plan refuses a missing value, a tag in place of a digest, and a key id that
 could name a path.

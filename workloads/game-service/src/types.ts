@@ -1035,6 +1035,10 @@ export interface CatalogueStore {
   addReport(report: NewReport): Promise<Outcome<ReportEntry, StoreError>>;
   /** Every report, oldest first; reports in the same instant in report-id order. */
   listReports(): Promise<Outcome<readonly ReportEntry[], StoreError>>;
+  /** G4 S11: the source's import record, if an import has run against it. */
+  importRecord(source: string): Promise<Outcome<ImportRecord | undefined, StoreError>>;
+  /** Replaces the source's import record (one row per source). */
+  writeImportRecord(record: ImportRecord): Promise<Outcome<void, StoreError>>;
 }
 
 /** One live pack version as the resolver reads it. */
@@ -1180,8 +1184,40 @@ export type BootFailure =
 
 export interface ImportSettings {
   readonly source: string;
+  /** https only (invariant 164). */
   readonly manifestUrl: URL;
   readonly intervalSeconds: number;
+}
+
+/** One manifest entry's outcome (G4 S11; `design/90-decisions.md`, "Import outcomes and the import
+ *  record"): what the lane answered, or why the entry never reached it. */
+export type ImportOutcome =
+  | { readonly code: "published" | "replayed"; readonly version: string; readonly publishSeq: number }
+  | { readonly code: "digest_mismatch"; readonly expected: string; readonly actual: string }
+  | { readonly code: "file_unreachable" | "file_malformed" }
+  | CatalogueRefusal;
+
+export interface ImportEntryOutcome {
+  readonly packId: string;
+  readonly outcome: ImportOutcome;
+}
+
+export interface ImportReport {
+  /** The manifest's digest matched the record: nothing was fetched past it or published. */
+  readonly unchanged: boolean;
+  readonly entries: readonly ImportEntryOutcome[];
+  /** Why the run stopped before any entry, if it did. Absent on a run that reached its entries. */
+  readonly failure?: "source_unreachable" | "manifest_malformed" | "storage_failure";
+}
+
+/** The `content_import` row: one per source. `manifestDigest` is the digest last imported in full —
+ *  kept at its previous value while an entry still has a retryable outcome, so the next interval
+ *  tries again. `outcome` is the last run's report, with each entry's last outcome. */
+export interface ImportRecord {
+  readonly source: string;
+  readonly manifestDigest: string | null;
+  readonly checkedAt: Date;
+  readonly outcome: ImportReport;
 }
 
 export interface CatalogueSettings {
@@ -1218,10 +1254,42 @@ export function catalogueSettingsFromEnv(
     if (parsed === undefined || parsed === 0) return err({ setting: "GAME_SERVICE_UPLOAD_MAX_BYTES" });
     uploadMaxBytes = parsed;
   }
+  const imported = importSettingsFromEnv(env);
+  if (!imported.ok) return imported;
   return ok({
     defaults: { packsLive, sessionsPerMonth },
     owner: { issuer, subject },
     uploadMaxBytes,
-    import: undefined,
+    import: imported.value,
   });
+}
+
+/** G4 S11, invariant 164: the import is off unless `GAME_SERVICE_IMPORT_SOURCE` names a source;
+ *  with one named, the manifest address (https only) and the interval are required. An address or
+ *  interval with no source is refused too, rather than silently importing nothing. An empty value
+ *  is unset, as the deployment's optional mappings pass one. */
+function importSettingsFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): Outcome<ImportSettings | undefined, { readonly setting: string }> {
+  const read = (setting: string): string | undefined => {
+    const value = env[setting]?.trim();
+    return value ? value : undefined;
+  };
+  const source = read("GAME_SERVICE_IMPORT_SOURCE");
+  const address = read("GAME_SERVICE_IMPORT_MANIFEST_URL");
+  const interval = read("GAME_SERVICE_IMPORT_INTERVAL_SECONDS");
+  if (source === undefined) {
+    return address === undefined && interval === undefined ? ok(undefined) : err({ setting: "GAME_SERVICE_IMPORT_SOURCE" });
+  }
+  let manifestUrl: URL;
+  try {
+    if (address === undefined) return err({ setting: "GAME_SERVICE_IMPORT_MANIFEST_URL" });
+    manifestUrl = new URL(address);
+  } catch {
+    return err({ setting: "GAME_SERVICE_IMPORT_MANIFEST_URL" });
+  }
+  if (manifestUrl.protocol !== "https:") return err({ setting: "GAME_SERVICE_IMPORT_MANIFEST_URL" });
+  const intervalSeconds = interval !== undefined && /^\d+$/.test(interval) ? Number(interval) : 0;
+  if (!Number.isSafeInteger(intervalSeconds) || intervalSeconds < 1) return err({ setting: "GAME_SERVICE_IMPORT_INTERVAL_SECONDS" });
+  return ok({ source, manifestUrl, intervalSeconds });
 }
