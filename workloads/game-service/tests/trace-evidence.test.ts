@@ -30,24 +30,11 @@ import { CAMPAIGN_ID } from "./support/real-workload.js";
 
 /** `edge.target.shutdown()` signals the edge (`SIGTERM`) without waiting for it to actually exit —
  *  every other caller only needs the workload's dump written, which it does wait for. This test
- *  needs the edge's own OTel provider to have flushed, which happens on process exit, so it polls
- *  liveness until the connection is refused rather than racing `collector.stop()` against it. */
-async function waitForEdgeToExit(baseAddress: string, timeoutMs = 10_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      await fetch(`${baseAddress}/health/live`, { signal: AbortSignal.timeout(500) });
-    } catch (thrown) {
-      // A slow-but-alive edge (GC pause, CI contention, still draining its own OTel exporter)
-      // can trip the 500ms abort before the connection is ever refused — only a genuine refusal
-      // is evidence the process actually exited, so a mere timeout keeps polling instead.
-      const isTimeout = thrown instanceof DOMException && thrown.name === "TimeoutError";
-      if (!isTimeout) return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`edge did not exit within ${timeoutMs}ms`);
-}
+ *  needs the edge's own OTel provider to have flushed, which happens while the process is shutting
+ *  down *after* its listener has closed, so it waits for the process's own exit. Polling liveness
+ *  until the connection is refused is not enough: that window is real (tens of milliseconds), and
+ *  `forceKill` landing inside it is a SIGKILL mid-flush that loses the edge's spans. */
+const EDGE_EXIT_TIMEOUT_MS = 10_000;
 
 async function requestThroughEdge(baseAddress: string, traceparent: string | null): Promise<void> {
   const headers: Record<string, string> = { "content-type": "application/json" };
@@ -140,7 +127,9 @@ describe.skipIf(!process.env["OTEL_COLLECTOR_BIN"])(
 
         const shutdown = await edge.target.shutdown();
         expect(shutdown.ok).toBe(true);
-        await waitForEdgeToExit(edge.target.baseAddress);
+        // A clean exit (code 0, no signal) is the edge having run its shutdown — and with it, the
+        // OTel providers' final export — to completion.
+        expect(await edge.waitForExit(EDGE_EXIT_TIMEOUT_MS)).toEqual({ code: 0, signal: null });
       } finally {
         edge.forceKill();
         await collector.stop();
