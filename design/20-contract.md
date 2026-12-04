@@ -126,6 +126,23 @@ export interface CatalogueStore {                // implemented by the durable a
   writeImportRecord(record: ImportRecord): Promise<Outcome<void, StoreError>>;
 }
 
+export interface NewReport {                     // the route mints reportId and reportedAt; a repeat is
+  readonly reportId: string;                     // told apart by the id addReport answers with (90-decisions, S10)
+  readonly packId: string;
+  readonly version: string | null;
+  readonly reporter: OwnerKey;
+  readonly text: string;
+  readonly reportedAt: Date;
+}
+
+export interface ImportRecord {                  // the content_import row, one per source (90-decisions, S11)
+  readonly source: string;
+  readonly manifestDigest: string | null;        // sha-256 of the manifest's bytes; kept at its previous value
+                                                 // while an entry holds a retryable outcome
+  readonly checkedAt: Date;
+  readonly outcome: ImportReport;                // the last run's report, with each entry's last outcome
+}
+
 export type CommitFailure =
   | { readonly kind: "refused"; readonly error: StoreError }      // known not committed
   | { readonly kind: "outcome_unknown" };
@@ -183,6 +200,11 @@ export interface TakeDownReceipt {
   readonly withdrawn: readonly string[];
 }
 
+export interface OwnerListing {                  // the body of GET /account/owner/packs
+  readonly packs: readonly OwnerPackEntry[];     // each pack's latest version, by id
+  readonly campaigns: readonly OwnerCampaignEntry[];   // built-in and pointer ids; status from the snapshot
+}
+
 export type CatalogueRefusal =
   | { readonly code: "pack_invalid"; readonly errors: readonly ValidationError[] }
   | { readonly code: "dependency_unavailable"; readonly missing: readonly PackRef[] }
@@ -197,6 +219,8 @@ export interface Activation {
   publish(submission: PackSubmission): Promise<Outcome<PublishReceipt, CatalogueRefusal>>;
   takeDown(packId: string, actor: OwnerKey): Promise<Outcome<TakeDownReceipt, CatalogueRefusal>>;
   reload(): Promise<Outcome<void, StoreError>>;
+  ownerListing(): Promise<Outcome<OwnerListing, StoreError>>;   // reads the store's rows and the snapshot
+  knows(packId: string, version: string | null): boolean;       // a pack row, taken down or not, and that version
   close(): void;                                 // stops a reload a fault scheduled; composition's close() calls it
   suspend(): void;                               // invariant 161: the lock was lost; every campaign paused, no change taken
   resume(): Promise<Outcome<void, StoreError>>;  // the lock is held again; reloads in the lane
@@ -239,16 +263,23 @@ export function startGate(
 
 export function isOwner(principal: OwnerKey, owner: OwnerKey): boolean;   // exact equality only
 
-export interface ImportSettings {
-  readonly source: string;                        // the import record's key
-  readonly manifestUrl: URL;                      // https only
-  readonly intervalSeconds: number;
+export interface ImportSettings {                 // GAME_SERVICE_IMPORT_SOURCE, _MANIFEST_URL, _INTERVAL_SECONDS:
+  readonly source: string;                        // the import record's key; all three or none
+  readonly manifestUrl: URL;                      // https only; files are fetched from its origin only
+  readonly intervalSeconds: number;               // an integer, at least 1
 }
+
+export type ImportOutcome =                       // per entry (90-decisions, S11)
+  | { readonly code: "published" | "replayed"; readonly version: string; readonly publishSeq: number }
+  | { readonly code: "digest_mismatch"; readonly expected: string; readonly actual: string }
+  | { readonly code: "file_unreachable" | "file_malformed" }
+  | CatalogueRefusal;
 
 export interface ImportReport {
   readonly unchanged: boolean;
   readonly entries: readonly { readonly packId: string; readonly outcome: ImportOutcome }[];
-}
+  readonly failure?: "source_unreachable" | "manifest_malformed" | "storage_failure";   // a run that
+}                                                 // stopped before its entries; the record keeps its digest
 
 export function runImport(
   settings: ImportSettings, activation: Activation, store: CatalogueStore, owner: OwnerKey,
@@ -267,6 +298,13 @@ export interface CatalogueSettings {
 `create-session` accepts an optional `Idempotency-Key` request header on HTTP: 1 to 200 printable
 ASCII characters. The MCP tool table and the operation table are unchanged. An MCP
 `create-session` carries no key, so each call is a fresh start. No other operation reads the header.
+game-edge forwards it verbatim in both credential modes and does not validate it (`90-decisions.md`,
+*The edge forwards `Idempotency-Key` in both credential modes*). The gate refuses a malformed key
+first, then a paused campaign, then looks the key up, then checks the limit, so a held key replays
+even at the month's limit.
+
+An imported pack's id is its campaign id, and its version is `<entry version>+<first 16 hex of the
+file's digest>` (`90-decisions.md`, S11).
 
 ### Account surface (HTTP, on game-service, reached through the edge)
 
@@ -326,9 +364,12 @@ No code. A second named provider under the existing `Platform:Identity:Bearer` s
 
 ```text
 Platform:Identity:Bearer:operators:Issuer
-Platform:Identity:Bearer:operators:Audience        the game-service audience
+Platform:Identity:Bearer:operators:Audiences:0     the game-service audience
 Platform:Identity:Bearer:operators:SigningKeys     pinned (G3 invariant 125)
 ```
+
+The audience is the first entry of Platform's `Audiences` list, as the members provider binds it
+(`90-decisions.md`, *The bearer audience key is `Audiences:0`*).
 
 ## Persisted schemas
 
@@ -429,12 +470,12 @@ Account-surface refusals use that envelope and add the members named below.
 | Version held with another digest | Activation | 409 | `version_exists` | No | — |
 | Pack id owned by another account | Activation | 409 | `pack_id_taken` | No | — |
 | Pack id taken down | Activation | 409 | `pack_taken_down` | No | — |
-| Publisher suspended | Account surface | 403 | `publishing_suspended` | No | — |
+| Publisher suspended, checked before the body is read | Account surface | 403 | `publishing_suspended` | No | — |
 | Live-pack limit reached | Activation | 403 | `pack_limit_reached`, with `limit` | No | — |
 | Committed, activation pending | Activation | 201 | — (`live: false`) | — | — |
 | Commit outcome unknown | Activation | 503 | `outcome_unknown` | Yes | — |
 | Store unreachable, publish or owner route | Account surface | 503 | `storage_failure` | Yes | — |
-| Unknown pack on report or take-down | Account surface | 404 | `unknown_pack` | No | — |
+| Unknown pack on report or take-down, or a reported version the pack never had | Account surface | 404 | `unknown_pack` | No | — |
 | Report body invalid | Account surface | 400 | `report_malformed` | No | — |
 | Owner-route body invalid | Account surface | 400 | `request_malformed` | No | — |
 | Any principal not the owner, on an owner route | Account surface | As an unrouted path | As an unrouted path | — | — |
@@ -464,9 +505,8 @@ to name and is `unknown_pack`.
 
 ## Unresolved
 
-- **The Adventures manifest's address and shape.** The import reads what
-  `SubZeroDev.Adventures.Content` publishes. Its manifest format is read from that repository at
-  `/plan`, and the address is configuration.
-- **The operators-realm client.** A client in the operators realm issuing the game-service audience
-  is a deployment value. The owner principal is settled (`90-decisions.md`, owner ruling).
+Settled since this contract was written: the manifest address and interval (`90-decisions.md`, *The
+production import*), and the operators-realm client, `game-owner` (`90-decisions.md`, *The owner
+signs in through an operators client of its own*).
+
 - **Whether a take-down can be lifted** (design, *Open questions* 2). Nothing above declares a lift.

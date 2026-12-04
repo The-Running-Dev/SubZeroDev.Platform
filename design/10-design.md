@@ -296,12 +296,13 @@ manifest together with the content it references.
 3. It fetches every file the manifest references, and verifies each digest the manifest states.
 4. It maps each manifest entry to a pack, published as the owner with source `import`. The pack's
    version derives from the entry's digest, so a manifest-only change, such as a new attachment, is
-   a new version.
+   a new version. Built as `<entry version>+<first 16 hex of the digest>` (`90-decisions.md`, S11).
 5. Each pack goes through the same lane and the same validation as an upload, and counts against
    the owner's limit.
    - A pack already taken down is skipped and recorded. **The import never reverts a take-down.**
    - A refused entry is recorded and leaves its previous version serving.
-6. The import record is written last.
+6. The import record is written last. While an entry holds an outcome a later run can clear, it keeps
+   the previous manifest digest, so the next interval retries (`90-decisions.md`, S11).
 7. An unreachable source logs, records the failure, and changes nothing.
 
 ### 7. Activation fails after commit
@@ -449,9 +450,8 @@ take-down that the import cannot undo has to hold the pack id *(Owner ruling, P5
 
 ## Open questions
 
-1. **The default limit values** for `packs_live` and `sessions_per_month`. Carried from the brief.
-   They are needed to deploy, not to design or build. Until they are set, startup refuses for want
-   of them.
+1. **The default limit values** for `packs_live` and `sessions_per_month`. Settled: 25 live packs
+   and 300 starts a month (`90-decisions.md`, 2026-12-03 owner ruling).
 2. **Owner question: can a take-down be lifted?** The brief gives the owner take-down and nothing
    that reverses it. This design builds no lift route. A taken-down pack id stays down, and its
    publisher would need a new id. If the owner wants a lift, it is one route and one column in a
