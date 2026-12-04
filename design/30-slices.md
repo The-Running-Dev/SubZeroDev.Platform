@@ -366,8 +366,7 @@ Acceptance:
 Out of scope: plans, tiers and any usage page (brief, Non-goals).
 
 ## S10 — A member reports a pack to the owner
-**Status:** in progress
-Status: todo
+**Status:** shipped
 
 Delivers: a member flags a pack, and the owner sees the report. Nothing is taken down
 automatically.
@@ -391,7 +390,7 @@ Acceptance:
 Out of scope: notifying the owner outside the route.
 
 ## S11 — Adventures' campaigns arrive by scheduled import
-**Status:** queued
+**Status:** in progress
 Status: todo
 
 Delivers: game-service keeps Adventures' published campaigns in its catalogue without a hand-made

@@ -17,6 +17,25 @@ belongs in `docs/docs/adr/`.
 
 ---
 
+### 2026-12-04 — A report names a pack, and a version, that exist; the caller mints its id
+
+Context: S10.3 makes an unknown pack `unknown_pack`, and says nothing of a version the pack never
+had, of a taken-down pack, or of how the route tells a first report (`201`) from a repeat (`200`)
+when `addReport` answers a `ReportEntry` either way.
+Chosen: the activation gains `knows(packId, version)`, read from its loaded pack rows: a pack with a
+row — taken down or not — is known, and a given version must be one of its versions; anything else
+is `404 unknown_pack`. The body is checked first, so a malformed body is `report_malformed` whatever
+it names. `NewReport` carries a `reportId` and `reportedAt` the route mints; the store answers the
+first entry for the same reporter, pack and version, and an id other than the one minted is the
+repeat. `text` is refused when blank after trimming or past 2000 characters counted as code points,
+and stored as sent; `version`, when present, is a string. The list is oldest first, same-instant
+reports in id order.
+Rejected: **accepting any version string**, which lets one member write unbounded rows against a
+pack by varying it; **refusing taken-down packs**, which hides a report about what was served;
+**a `repeated` flag on `addReport`**, which changes the contract's signature for what the id
+already says.
+Reversibility: easy — loosening the version check later breaks no client that sent a valid report.
+
 ### 2026-12-04 — A suspended upload is refused before its body is read
 
 Context: invariant 156 refuses a suspended account's uploads with `publishing_suspended`; the

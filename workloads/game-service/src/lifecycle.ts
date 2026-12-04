@@ -12,6 +12,7 @@
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { loadPublishedContract } from "@subzerodev/service-contract";
 import type { ContractPackage } from "@subzerodev/service-contract";
 
@@ -491,8 +492,89 @@ async function handleLimits(catalogue: ComposedCatalogue, message: IncomingMessa
   return { status: 204, body: "", correlation };
 }
 
+const OWNER_REPORTS = "/account/owner/reports";
+
+/** `GET /account/owner/reports` (G4 S10): every member report, oldest first. */
+async function handleOwnerReports(catalogue: ComposedCatalogue, correlation: CorrelationId): Promise<AccountResponse> {
+  const store = catalogue.store();
+  if (store === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const listed = await store.listReports();
+  if (!listed.ok) return accountRefusal(503, "storage_failure", correlation);
+  const encoded = canonicalEncode({ reports: listed.value } as unknown as JsonValue);
+  if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
+  return { status: 200, body: encoded.value as string, correlation };
+}
+
+/** `POST /account/packs/{packId}/reports`'s path; the id is one path segment. */
+const PACK_REPORTS = /^\/account\/packs\/([^/]+)\/reports$/;
+
+/** The pack id a report path names, or undefined for any other path. */
+function reportTarget(path: string): string | undefined {
+  const matched = PACK_REPORTS.exec(path);
+  if (matched === null) return undefined;
+  try {
+    return decodeURIComponent(matched[1]!);
+  } catch {
+    return undefined;
+  }
+}
+
+/** `NewReportBody.text`'s bound, in characters (code points). */
+const REPORT_TEXT_MAX = 2000;
+
+/** The body as `NewReportBody`, or `undefined` (`report_malformed`): an object with `text` and at
+ *  most `version` besides; `text` not blank and at most 2000 characters; `version`, when present, a
+ *  string. */
+async function readReportBody(message: IncomingMessage): Promise<{ version: string | null; text: string } | undefined> {
+  const raw = await readCappedBody(message, OWNER_BODY_CAP);
+  if (raw === PACK_TOO_LARGE) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(raw).toString("utf8"));
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+  const body = parsed as Record<string, unknown>;
+  if (!Object.keys(body).every((member) => member === "text" || member === "version")) return undefined;
+  const { text, version } = body;
+  if (typeof text !== "string" || text.trim().length === 0 || [...text].length > REPORT_TEXT_MAX) return undefined;
+  if (Object.hasOwn(body, "version") && typeof version !== "string") return undefined;
+  return { version: typeof version === "string" ? version : null, text };
+}
+
+/**
+ * `POST /account/packs/{packId}/reports` (G4 S10): any verified principal reports a pack to the
+ * owner. The report is recorded and nothing else changes (invariant 159). A pack with no row, or a
+ * version the pack never had, is `unknown_pack`; a repeat answers the first report's id at `200`.
+ */
+async function handleReport(
+  catalogue: ComposedCatalogue,
+  reporter: OwnerKey,
+  packId: string,
+  message: IncomingMessage,
+  correlation: CorrelationId,
+): Promise<AccountResponse> {
+  const body = await readReportBody(message);
+  if (body === undefined) return accountRefusal(400, "report_malformed", correlation);
+  const activation = catalogue.activation();
+  const store = catalogue.store();
+  if (activation === undefined || store === undefined) return accountRefusal(503, "storage_failure", correlation);
+  if (!activation.knows(packId, body.version)) return accountRefusal(404, "unknown_pack", correlation);
+  const reportId = randomUUID();
+  const added = await store.addReport({ reportId, packId, version: body.version, reporter, text: body.text, reportedAt: new Date() });
+  if (!added.ok) return accountRefusal(503, "storage_failure", correlation);
+  const encoded = canonicalEncode({ reportId: added.value.reportId });
+  if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
+  return { status: added.value.reportId === reportId ? 201 : 200, body: encoded.value as string, correlation };
+}
+
 const isOwnerRoute = (path: string): boolean =>
-  path === OWNER_PACKS || path === OWNER_SUSPENSION || path === OWNER_LIMITS || takeDownTarget(path) !== undefined;
+  path === OWNER_PACKS ||
+  path === OWNER_SUSPENSION ||
+  path === OWNER_LIMITS ||
+  path === OWNER_REPORTS ||
+  takeDownTarget(path) !== undefined;
 
 /** One owner route by path and method; any other method on an owner path is `unknown_operation`. */
 async function handleOwnerRoute(
@@ -510,6 +592,7 @@ async function handleOwnerRoute(
   if (takeDownPack !== undefined && verb === "POST") return handleTakeDown(catalogue, owner, takeDownPack, correlation);
   if (path === OWNER_SUSPENSION && verb === "PUT") return handleSuspension(catalogue, message, correlation);
   if (path === OWNER_LIMITS && verb === "PUT") return handleLimits(catalogue, message, correlation);
+  if (path === OWNER_REPORTS && verb === "GET") return handleOwnerReports(catalogue, correlation);
   return errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
 }
 
@@ -603,6 +686,27 @@ function serve(
         const result =
           (message.method ?? "").toUpperCase() === "POST"
             ? await handlePackUpload(catalogue, verified.value, message, correlation)
+            : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
+        // A refused or oversized body is not waited for; drained so the socket can be reused.
+        message.resume();
+        tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
+        response.writeHead(result.status, {
+          "content-type": "application/json",
+          "x-correlation-id": result.correlation as string,
+        });
+        response.end(result.body);
+        return;
+      }
+
+      const reportedPack = reportTarget(path);
+      if (reportedPack !== undefined) {
+        const inbound = message.headers["traceparent"];
+        const inboundTraceParent = typeof inbound === "string" ? inbound : null;
+        const requestStartedAt = Date.now();
+        const correlation = correlationFrom(inboundTraceParent);
+        const result =
+          (message.method ?? "").toUpperCase() === "POST"
+            ? await handleReport(catalogue, verified.value, reportedPack, message, correlation)
             : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         // A refused or oversized body is not waited for; drained so the socket can be reused.
         message.resume();
