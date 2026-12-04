@@ -70,8 +70,8 @@ export interface RealmDefinition {
   absentClientScopes?: string[];
   clients: ClientDefinition[];
   /**
-   * The game audience the edge accepts; only clients whose mappers name it may receive it. Only the
-   * members realm has one: no operators client is a game client.
+   * The game audience the edge accepts; only clients whose mappers name it may receive it. Both
+   * realms name it: members for game-cli, operators for the owner's game-owner client alone.
    */
   gameAudience?: string;
 }

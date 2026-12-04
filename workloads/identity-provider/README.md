@@ -17,8 +17,8 @@ What this workload owns:
   (ES256 only), a username-only user profile, the passkey and recovery-code required actions, the
   browser flow, the stored-event settings, the session lifetimes, the mail server, and the clients.
 - `realm/operators.json`: the operators realm as code (see *The operators realm*). It follows
-  `members.json` in everything but its clients (`dashboard` and the assistants' `claude` and
-  `chatgpt`) and its one client scope, `dashboard:read`.
+  `members.json` in everything but its clients (`dashboard`, the assistants' `claude` and
+  `chatgpt`, and the owner's `game-owner`) and its one client scope, `dashboard:read`.
 - `src/cli.ts`: `configure` makes a Keycloak match the definitions, then checks them. `check`
   reports every difference that matters for sign-in safety. Both take every realm, or one with
   `--realm NAME`. `invite` and `reset` enrol a member and start one again (see *Enrolment and
@@ -489,6 +489,13 @@ Its own client is `dashboard`: confidential, standard flow only, PKCE S256, no o
 no game audience. Keycloak generates its secret; the secret is never in the definition and is read
 through the admin API by whoever deploys the Dashboard, which signs in here since S37.
 
+`game-owner` is how the owner reaches game-service (decided 2026-12-04, G4 S12). It is public,
+standard flow only, PKCE S256, asks no consent and holds no offline session, and its redirect is the
+loopback `IDP_GAME_CLI_REDIRECT`, as for members' `game-cli`. It is the only operators client whose
+access tokens carry the game audience, `IDP_GAME_AUDIENCE`, the same value members uses, so
+game-service accepts the owner's token under its one audience and matches the owner by this issuer
+and the operator's subject. `check` fails if any other operators client names that audience.
+
 ```powershell
 npm run cli -- invite USERNAME --email ADDRESS --realm operators --state DIR
 ```
@@ -799,6 +806,10 @@ link asking for that one action.
 - `dashboard` cannot ask for an offline session (`invalid_scope`);
 - nothing crosses between the realms: neither holds the other's accounts or clients, a member cannot
   sign in to `dashboard`, and an operator's passkey does not sign in to `game-cli`.
+- the owner signs in through `game-owner` with the operator's passkey: the ES256 token's `iss` is the
+  operators issuer, its `azp` is `game-owner`, its `sub` is the account's id and its `aud` contains
+  the game audience, which equals the members one; `offline_access` gets `invalid_scope`, and a
+  member's passkey does not sign in to it.
 - the owner reset of an operator (#433): with a Dashboard session live, `reset` leaves no credential,
   session or grant before re-enrolment, and the Dashboard refresh tokens, the old passkey and an old
   recovery code are refused. A member signed in to `game-cli` keeps their credentials, session and

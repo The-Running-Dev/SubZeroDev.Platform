@@ -17,6 +17,45 @@ belongs in `docs/docs/adr/`.
 
 ---
 
+### 2026-12-04 — The owner signs in through an operators client of its own, `game-owner`
+
+Context: S12 needs a live owner token, and no operators client issued the game audience (S7 shipped
+the operators token provider ahead of any such client). The owner signs in with the operator's
+passkey; the game-service matches the owner by issuer and subject.
+Chosen: one new public client in `realm/operators.json`, `game-owner`: standard flow with PKCE S256
+only, no consent, no offline session (the realm has no `offline_access`), the loopback redirect
+`IDP_GAME_CLI_REDIRECT`, and a `game-audience` mapper naming `IDP_GAME_AUDIENCE` — the members
+names, so one deployment value covers both realms and game-service keeps one audience. Defining
+`GAME_AUDIENCE` in the operators realm turns on `check`'s rule that no other client there may carry it.
+Rejected: **adding the game audience to `dashboard`**, which would let every Dashboard token reach
+game-service; **a separate owner audience**, which game-service would have to accept beside the
+members one for no gain, since the owner routes already key on issuer and subject; **reusing the
+name `game-cli`**, which would blur which realm a client belongs to in `check` and the tests.
+Reversibility: easy — delete the client from the definition and run `configure`; `check` then
+reports it as unexpected until it is removed from Keycloak.
+
+### 2026-12-04 — The production import: source `adventures`, the Content Pages manifest, hourly
+
+Context: S12 enables the scheduled import in the deployed stack (*Decisions that must be taken*,
+`30-slices.md`). The address was named at `/plan` as the Pages root of `SubZeroDev.Adventures.Content`;
+the interval was left to S12.
+Chosen: `GAME_API_IMPORT_SOURCE` = `adventures`,
+`GAME_API_IMPORT_MANIFEST_URL` = `https://the-running-dev.github.io/SubZeroDev.Adventures.Content/manifest.json`
+and `GAME_API_IMPORT_INTERVAL_SECONDS` = `3600`, held in the game-api var-file. An unchanged manifest
+costs one small fetch per run, and the content changes by hand-published releases, so an hour is
+well inside how fresh it needs to be.
+Rejected: **minutes**, which only adds fetches against a source that changes a few times a month;
+**daily**, which leaves a fix waiting most of a day for no saving.
+Reversibility: easy — one var-file value and an apply; the import record makes any interval safe.
+
+### 2026-12-04 — The implementation plan marks G3 shipped beside G4
+
+Context: S12.4 corrects the implementation plan's G4 entry; the same page still showed G3 as the
+next open track, though `g3/90-decisions.md` records S1–S20 shipped.
+Chosen: the Track B line and the status sentence say G1–G4 have shipped, in the same edit.
+Rejected: **leaving G3 for its own change**, which would publish a page this slice knows is wrong.
+Reversibility: easy — documentation only.
+
 ### 2026-12-04 — Import outcomes and the import record
 
 Context: the contract names `ImportRecord` and an import outcome per entry without defining either,

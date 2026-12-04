@@ -2,8 +2,9 @@
  * The operators realm (decided 2026-11-27): the people who run the platform are enrolled by
  * invitation into a realm of their own, sign in with a passkey or a recovery code and nothing else,
  * and reach the Dashboard through its own confidential client. Nothing crosses between the realms:
- * an operator is not a member, a member cannot sign in here, and no operators client is a game
- * client. The realm is configured by `npm run cli -- configure` with the members realm. Synthetic
+ * an operator is not a member and a member cannot sign in here. One operators client, game-owner,
+ * carries the game audience (decided 2026-12-04), so the owner signs in to game-service with the
+ * operator's passkey; no other operators client does. The realm is configured by `npm run cli -- configure` with the members realm. Synthetic
  * accounts only; test secrets only.
  */
 import { mkdtempSync } from "node:fs";
@@ -99,9 +100,30 @@ describe.skipIf(!ops || !members)("the operators realm", () => {
     const asMember = await walk(membersEnv, "game-cli", operator.username, { passkey: operator.passkey });
     expect(asMember.tokens, describeWalk(asMember)).toBeUndefined();
 
-    // No game client lives here, and the Dashboard's client does not live in members.
+    // Members' game client does not live here, and the Dashboard's client does not live in members.
     expect(await env.kc.get(`/realms/${env.realm}/clients?clientId=game-cli`)).toEqual([]);
     expect(await membersEnv.kc.get(`/realms/${membersEnv.realm}/clients?clientId=dashboard`)).toEqual([]);
+  });
+
+  it("the owner signs in to game-service through game-owner, the one operators client with the game audience", async () => {
+    const w = await walk(env, "game-owner", operator.username, { passkey: operator.passkey });
+    expect(w.tokens, describeWalk(w)).toBeDefined();
+    const access = decode(w.tokens!.access_token);
+    expect(access.header["alg"]).toBe("ES256");
+    expect(access.payload["iss"]).toBe(env.issuer);
+    expect(access.payload["azp"]).toBe("game-owner");
+    expect(access.payload["sub"]).toBe(operator.id);
+    // The same audience members' game-cli carries: game-service accepts both issuers under one audience.
+    expect(env.def.gameAudience).toBe(membersEnv.def.gameAudience);
+    expect(([] as unknown[]).concat(access.payload["aud"] ?? [])).toContain(env.def.gameAudience);
+
+    // No offline session, and a member's passkey does not sign in here.
+    const offline = await walk(env, "game-owner", operator.username, { passkey: operator.passkey, extra: { scope: "openid offline_access" } });
+    expect(offline.tokens, describeWalk(offline)).toBeUndefined();
+    expect(offline.status).toMatch(/error=invalid_scope/);
+    const member = await enrol(membersEnv, `${PREFIX}-owner-member`);
+    const asOwner = await walk(env, "game-owner", member.username, { passkey: member.passkey });
+    expect(asOwner.tokens, describeWalk(asOwner)).toBeUndefined();
   });
 
   it("a passkey the operator does not hold is refused", async () => {
