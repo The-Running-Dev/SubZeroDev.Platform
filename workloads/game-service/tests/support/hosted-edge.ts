@@ -28,8 +28,19 @@ const DEFAULT_DLL = fileURLToPath(
   ),
 );
 
+/** How the edge process ended, as Node's `exit` event reports it. */
+export interface EdgeExit {
+  readonly code: number | null;
+  readonly signal: NodeJS.Signals | null;
+}
+
 export interface SpawnedHostedEdge {
   readonly target: HostedTarget;
+  /** Resolves once the edge process has actually exited — not merely stopped listening. The edge
+   *  closes its listener first and only then disposes its OpenTelemetry providers, which is when
+   *  their batched spans are exported, so a refused connection is not evidence the flush is done.
+   *  Rejects if the process is still running after `timeoutMs`. */
+  waitForExit(timeoutMs: number): Promise<EdgeExit>;
   /** Only for a test that needs to abandon both processes without a clean shutdown. */
   forceKill(): void;
 }
@@ -126,8 +137,11 @@ export async function spawnHostedEdge(otlpEndpoint?: string): Promise<SpawnedHos
   });
 
   let hasExited = false;
-  child.once("exit", () => {
-    hasExited = true;
+  const exited = new Promise<EdgeExit>((resolve) => {
+    child.once("exit", (code, signal) => {
+      hasExited = true;
+      resolve({ code, signal });
+    });
   });
 
   // Without a listener Node escalates a spawn failure — `dotnet` not on PATH is the likely one — to
@@ -182,6 +196,17 @@ export async function spawnHostedEdge(otlpEndpoint?: string): Promise<SpawnedHos
 
   return {
     target,
+    async waitForExit(timeoutMs: number): Promise<EdgeExit> {
+      let timer: NodeJS.Timeout | undefined;
+      const timedOut = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`edge did not exit within ${timeoutMs}ms`)), timeoutMs);
+      });
+      try {
+        return await Promise.race([exited, timedOut]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     forceKill(): void {
       if (!hasExited) child.kill("SIGKILL");
       void workload.forceKill();
