@@ -237,6 +237,7 @@ const STORED_SESSION_RECORD_KEYS = new Set([
   "revision",
   "profileId",
   "initialization",
+  "checkpoints",
 ]);
 
 async function checkSessionsAndSaves(target: BoundTarget): Promise<Outcome<void, ConformanceError>> {
