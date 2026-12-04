@@ -117,9 +117,17 @@ public static class GameEdgeEndpointExtensions
             }
 
             HeaderPolicy.Apply(context.Response, response.Headers);
-            await context.Response.Body
-                .WriteAsync(response.Body, context.RequestAborted)
-                .ConfigureAwait(false);
+
+            // Kestrel refuses any write to a 204, 205 or 304, even an empty one. The refusal comes after
+            // the status has gone out, so it is unhandled and Kestrel drops the connection: a keep-alive
+            // caller's next request on it, such as the write after a CORS preflight, then hangs up.
+            if (!response.Body.IsEmpty)
+            {
+                await context.Response.Body
+                    .WriteAsync(response.Body, context.RequestAborted)
+                    .ConfigureAwait(false);
+            }
+
             return;
         }
 
