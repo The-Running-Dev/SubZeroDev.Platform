@@ -452,8 +452,8 @@ Acceptance:
 Out of scope: a second instance, eviction from the archive, and billing.
 
 ## S13 — The public roadmap states G4's non-goals, not D5's
-**Status:** in progress
-Status: todo
+**Status:** shipped
+Status: done
 
 Delivers: someone reading the public roadmap while G4's ledger is active sees what G4 rules out,
 instead of the closed D5 brief's list (issue #442).

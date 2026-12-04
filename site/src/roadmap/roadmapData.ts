@@ -231,83 +231,52 @@ export type NonGoal = {
  * The active brief's Non-goals section, hand-authored: the brief's prose is
  * not machine-parseable the way 30-slices.md's headings are, and the list is
  * closed — closing a non-goal is a brief amendment, not something a slice
- * merge changes. These are the archived D5 brief's (design/d5/00-brief.md);
- * whoever writes the next effort's brief replaces them in the same change
- * that adds its ledger.
+ * merge changes. These are G4's (design/00-brief.md § Non-goals), titled by
+ * each bullet's bold lead; whoever writes the next effort's brief replaces
+ * them in the same change that adds its ledger. roadmapData.test.ts fails if
+ * the titles and the active brief's bold leads differ.
  */
 const briefNonGoals: readonly NonGoal[] = [
   {
-    title: "Every capability in the platform specification",
+    title: "An approval step before a member's pack goes live",
+    reason: "Closed. Validation is the only gate.",
+  },
+  {
+    title: "Plans, tiers and billing",
     reason:
-      "Closed by the brief. D5 builds a bounded subset; the rest waits for a later brief.",
+      "Closed. Quota limits are one default plus per-account overrides. No plan or tier is defined, and the billing question stays undecided.",
   },
   {
-    title: "Migrating the Automator, GEaaS, BarStrad or SkyNet HR",
-    reason: "Closed. They supply evidence; the sample supplies the proof.",
-  },
-  {
-    title: "Deploying or operating the sample",
+    title: "Changing Adventures' own publishing path or its repository",
     reason:
-      "Closed. It is a CI proof, not a hosted environment or an endpoint.",
+      "Closed. The game service hosts Adventures' content; Adventures' API keeps its own catalogue.",
   },
   {
-    title: "Real payment-provider integration",
+    title: "A raw-state endpoint, under any name",
+    reason: "Closed, and inherited unchanged from G1–G3.",
+  },
+  {
+    title: "Multiplayer, white-label and AI-assisted authoring",
     reason:
-      "Closed. A provider-neutral seam and a test provider. No checkout, no invoices, no live credentials, and no money moves.",
+      "Still deferred. Community modding is no longer deferred: a member's pack may do whatever validation allows.",
   },
   {
-    title: "Metering, quotas or rate limiting",
+    title: "Per-pack visibility",
     reason:
-      "Closed. Execution minutes and playtime stay rejected; nothing is enforced by usage.",
+      "Closed. No private, unlisted or named-player packs. A live pack reaches everyone on the campaign it touches.",
   },
   {
-    title: "Machine activation, seats, trials or online revocation",
-    reason:
-      "Closed. Licensing exposes claims and an optional revocation seam; the policies are the product's.",
+    title: "A catalogue players browse or search",
+    reason: "Closed by the brief.",
   },
   {
-    title: "Federation or a shared user directory",
-    reason:
-      "Closed. Each product keeps its own identity store; the optional account store links sign-ins within one host only.",
+    title: "A page where members see their own usage or quota",
+    reason: "Closed. A refusal still says which limit was reached.",
   },
   {
-    title: "Choosing or operating an identity provider",
-    reason:
-      "Closed. The seams are provider-neutral; the provider is a deployment's choice.",
-  },
-  {
-    title: "A complete shared administration product",
-    reason:
-      "Closed. The shell is a proof. Settings pages, notifications, API keys, payments, plugins and feature flags stay out of it.",
-  },
-  {
-    title: "Redesigning tenant identifiers or their storage",
-    reason:
-      "Closed. The tenant identifier, primary keys and implicit-tenant storage are settled.",
-  },
-  {
-    title: "Marketplace, event bus or enterprise tenancy",
-    reason: "Deferred by the platform specification, and still deferred.",
-  },
-  {
-    title: "Performance or capacity targets",
-    reason:
-      "Closed. D5 proves correctness under the stated concurrency and sets no SLO.",
-  },
-  {
-    title: "Hardening licensing against piracy",
-    reason:
-      "Closed. The threat is casual over-use, not an operator who controls the clock.",
-  },
-  {
-    title: "Settling module tiers in the brief",
-    reason:
-      "Closed. The design records each capability's tier; none stays Undecided when D5 finishes.",
-  },
-  {
-    title: "Requiring the commercial modules in local mode",
-    reason:
-      "Closed. Identity, Organizations, Billing and Licensing are absent there, not registered checks that always pass.",
+    title:
+      "Members pinning, rolling back or deprecating their own pack versions",
+    reason: "Closed by the brief.",
   },
 ];
 

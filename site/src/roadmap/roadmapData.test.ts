@@ -316,6 +316,33 @@ describe("the last archived ledger the between-efforts page links", () => {
   });
 });
 
+const briefPath = join(siteRoot, "..", "design", "00-brief.md");
+
+/**
+ * The bold lead of each bullet under the brief's `## Non-goals` heading, in
+ * order, without its closing full stop. Read from the brief's text, not from
+ * the list under test, so a brief replaced without its list fails here.
+ */
+function briefNonGoalTitles(brief: string): string[] {
+  const section = /^## Non-goals\s*$([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(brief);
+  if (!section)
+    throw new Error("design/00-brief.md has no '## Non-goals' section");
+  return [...section[1].matchAll(/^- \*\*(.+?)\*\*/gm)].map((m) =>
+    m[1].replace(/\.$/, ""),
+  );
+}
+
+describe("the active brief's non-goals — the list the roadmap shows as won't fix", () => {
+  it.skipIf(!existsSync(activePath))(
+    "names exactly the active brief's non-goals, in its order",
+    () => {
+      const titles = briefNonGoalTitles(readFileSync(briefPath, "utf8"));
+      expect(titles.length).toBeGreaterThan(0);
+      expect(nonGoals.map((goal) => goal.title)).toEqual(titles);
+    },
+  );
+});
+
 describe("the active design/30-slices.md — the ledger the site renders", () => {
   it("is rendered exactly when it exists: absent means the between-efforts state, with no non-goals", () => {
     expect(betweenEfforts).toBe(!existsSync(activePath));
