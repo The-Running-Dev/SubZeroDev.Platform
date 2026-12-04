@@ -193,6 +193,175 @@ public abstract class HeaderPolicyContract
         Assert.Equal(["Accept-Language", "Origin"], seen.Response["Vary"]);
     }
 
+    /// <summary>An answer with no body leaves the caller's connection open for its next request. Kestrel
+    /// refuses any write to a <c>204</c>, <c>205</c> or <c>304</c>, even an empty one, and the edge once
+    /// made that write: the status reached the caller, then the edge dropped the connection, and a
+    /// keep-alive caller's next request on it hung up. Every CORS preflight is a <c>204</c>, so the
+    /// write after one was what failed. HttpClient quietly retries a request a reused connection loses,
+    /// so this speaks HTTP over one socket itself.</summary>
+    [Theory]
+    [InlineData(Buffered, 204)]
+    [InlineData(Buffered, 205)]
+    [InlineData(Buffered, 304)]
+    [InlineData(Streamed, 204)]
+    [InlineData(Streamed, 205)]
+    [InlineData(Streamed, 304)]
+    public async Task A_bodyless_answer_keeps_the_connection_for_the_next_request(string path, int status)
+    {
+        await using var workload = await FakeWorkload.StartAsync();
+        workload.Script = async context =>
+        {
+            if (context.Request.Query.ContainsKey("first"))
+            {
+                context.Response.StatusCode = status;
+                return;
+            }
+
+            await context.Response.WriteAsync("second", context.RequestAborted);
+        };
+
+        await using var edge = StartEdge(workload.BaseAddress, settings: null);
+        var address = new Uri(edge.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First());
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var socket = new System.Net.Sockets.TcpClient();
+        await socket.ConnectAsync(address.Host, address.Port, timeout.Token);
+        var stream = socket.GetStream();
+        var reader = new RawHttpReader(stream);
+
+        await stream.WriteAsync(RawRequest(address, $"{path}?first"), timeout.Token);
+        var (first, _) = await reader.ReadAsync(timeout.Token);
+        Assert.Equal(status, first);
+
+        await stream.WriteAsync(RawRequest(address, $"{path}?second"), timeout.Token);
+        var (second, body) = await reader.ReadAsync(timeout.Token);
+        Assert.Equal(200, second);
+        Assert.Equal("second", body);
+        Assert.Equal(2, workload.Requests.Count);
+    }
+
+    /// <summary>A <c>GET</c> carrying this mode's credential, as HTTP/1.1 bytes on a kept-alive connection.</summary>
+    private byte[] RawRequest(Uri edge, string pathAndQuery)
+    {
+        using var shaped = new HttpRequestMessage(HttpMethod.Get, pathAndQuery);
+        Authenticate(shaped);
+
+        var text = new System.Text.StringBuilder()
+            .Append("GET ").Append(pathAndQuery).Append(" HTTP/1.1\r\n")
+            .Append("Host: ").Append(edge.Authority).Append("\r\n");
+        foreach (var header in shaped.Headers.NonValidated)
+        {
+            foreach (var value in header.Value)
+            {
+                text.Append(header.Key).Append(": ").Append(value).Append("\r\n");
+            }
+        }
+
+        return System.Text.Encoding.ASCII.GetBytes(text.Append("\r\n").ToString());
+    }
+
+    /// <summary>Reads HTTP/1.1 answers off one connection: the status, then a body framed by
+    /// <c>Content-Length</c> or chunked encoding, or none for a status that has none.</summary>
+    private sealed class RawHttpReader(Stream stream)
+    {
+        private readonly List<byte> _buffered = [];
+
+        public async Task<(int Status, string Body)> ReadAsync(CancellationToken cancellation)
+        {
+            var head = System.Text.Encoding.ASCII.GetString(await ReadUntilAsync("\r\n\r\n"u8.ToArray(), cancellation));
+            var lines = head.Split("\r\n");
+            var status = int.Parse(lines[0].Split(' ')[1], System.Globalization.CultureInfo.InvariantCulture);
+            var headers = lines.Skip(1)
+                .Where(line => line.Contains(':', StringComparison.Ordinal))
+                .ToLookup(line => line[..line.IndexOf(':', StringComparison.Ordinal)].Trim(), line => line[(line.IndexOf(':', StringComparison.Ordinal) + 1)..].Trim(), StringComparer.OrdinalIgnoreCase);
+
+            if (status is 204 or 205 or 304 || (status is >= 100 and < 200))
+            {
+                return (status, string.Empty);
+            }
+
+            if (headers["Transfer-Encoding"].Any(value => value.Contains("chunked", StringComparison.OrdinalIgnoreCase)))
+            {
+                var body = new List<byte>();
+                while (true)
+                {
+                    var sizeLine = System.Text.Encoding.ASCII.GetString(await ReadUntilAsync("\r\n"u8.ToArray(), cancellation)).Trim();
+                    var size = Convert.ToInt32(sizeLine.Split(';')[0], 16);
+                    if (size == 0)
+                    {
+                        await ReadUntilAsync("\r\n"u8.ToArray(), cancellation);
+                        return (status, System.Text.Encoding.UTF8.GetString(body.ToArray()));
+                    }
+
+                    body.AddRange(await ReadExactlyAsync(size, cancellation));
+                    await ReadExactlyAsync(2, cancellation);
+                }
+            }
+
+            var length = headers["Content-Length"].Select(value => int.Parse(value, System.Globalization.CultureInfo.InvariantCulture)).FirstOrDefault();
+            return (status, System.Text.Encoding.UTF8.GetString(await ReadExactlyAsync(length, cancellation)));
+        }
+
+        private async Task<byte[]> ReadUntilAsync(byte[] terminator, CancellationToken cancellation)
+        {
+            while (true)
+            {
+                var at = IndexOf(terminator);
+                if (at >= 0)
+                {
+                    var taken = _buffered.GetRange(0, at).ToArray();
+                    _buffered.RemoveRange(0, at + terminator.Length);
+                    return taken;
+                }
+
+                await FillAsync(cancellation);
+            }
+        }
+
+        private async Task<byte[]> ReadExactlyAsync(int count, CancellationToken cancellation)
+        {
+            while (_buffered.Count < count)
+            {
+                await FillAsync(cancellation);
+            }
+
+            var taken = _buffered.GetRange(0, count).ToArray();
+            _buffered.RemoveRange(0, count);
+            return taken;
+        }
+
+        private async Task FillAsync(CancellationToken cancellation)
+        {
+            var chunk = new byte[4096];
+            var read = await stream.ReadAsync(chunk, cancellation);
+            if (read == 0)
+            {
+                throw new IOException("The edge closed the connection before its answer was complete.");
+            }
+
+            _buffered.AddRange(chunk.AsSpan(0, read).ToArray());
+        }
+
+        private int IndexOf(byte[] terminator)
+        {
+            for (var start = 0; start + terminator.Length <= _buffered.Count; start++)
+            {
+                var match = true;
+                for (var offset = 0; offset < terminator.Length && match; offset++)
+                {
+                    match = _buffered[start + offset] == terminator[offset];
+                }
+
+                if (match)
+                {
+                    return start;
+                }
+            }
+
+            return -1;
+        }
+    }
+
     /// <summary>A credentialed request carrying forwarding headers a caller has no business sending.</summary>
     protected void ForgedForwarding(HttpRequestMessage request)
     {
