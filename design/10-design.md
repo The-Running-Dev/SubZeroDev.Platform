@@ -27,7 +27,7 @@ Adventures publishes and changes nothing there. Billing stays undecided in platf
 Five facts shape almost everything below.
 
 1. **The engine's content archive lives in memory, is append-only, and leaves durability to the
-   host.** *(Fact: `core/registry/archive.js` in the vendored 0.15.0.)* A host persists `stored()`
+   host.** *(Fact: `core/registry/archive.js` in the vendored 0.16.0.)* A host persists `stored()`
    and brings it back with `restore`. Nothing published to the archive survives a restart unless
    Platform stored it.
 2. **An undefined channel answer means "the registry's campaign" at a fresh start, and "nothing on

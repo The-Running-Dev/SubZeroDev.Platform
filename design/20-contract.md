@@ -16,7 +16,7 @@ declaration it amends and never restates one.
 [*Amended invariants*](#amended-invariants), not rewritten.
 
 The engine's shapes (`ContentPack`, `PackRef`, `StoredEpoch`, `ContentChannel`, `ContentRegistry`,
-the validation error) are the vendored 0.15.0's and are not restated. Owner rulings and
+the validation error) are the vendored 0.16.0's and are not restated. Owner rulings and
 recommendations are cited from the design; each is logged in [`90-decisions.md`](90-decisions.md).
 
 ## Invariants
