@@ -1063,39 +1063,53 @@ export function createDurableCatalogueStore(pool: Pool, tenantId: TenantId, defa
       let committing = false;
       try {
         client = await pool.connect();
-        await client.query("begin");
-        const seq = await client.query<{ seq: bigint; at: Date }>(
+        const tx = client;
+        await tx.query("begin");
+        const seq = await tx.query<{ seq: bigint; at: Date }>(
           "select nextval('catalogue_change_seq') as seq, now() as at",
         );
         const changeSeq = Number(seq.rows[0]?.seq);
         const committedAt = seq.rows[0]?.at as Date;
-        await client.query(
-          "insert into pack (tenant_id, pack_id, owner_issuer, owner_subject, created_at) " +
-            "values ($1, $2, $3, $4, now()) on conflict do nothing",
-          [tenantId, change.packId, change.actor.issuer, change.actor.subject],
-        );
-        // The activation refuses another account's pack id first (invariant 134); this keeps a
-        // version from ever landing under a pack the actor does not own, as the in-memory store does.
-        const owned = await client.query(
-          "select 1 from pack where tenant_id = $1 and pack_id = $2 and owner_issuer = $3 and owner_subject = $4",
-          [tenantId, change.packId, change.actor.issuer, change.actor.subject],
-        );
-        if (owned.rowCount === 0) {
-          await client.query("rollback");
-          return err({ kind: "refused", error: { code: "IdCollision" } });
+        if (change.kind === "take_down") {
+          // The owner takes down any member's pack; only a pack row not already taken down is marked.
+          const marked = await tx.query(
+            "update pack set taken_down_seq = $3, taken_down_at = $4 where tenant_id = $1 and pack_id = $2 and taken_down_seq is null",
+            [tenantId, change.packId, changeSeq, committedAt],
+          );
+          if (marked.rowCount === 0) {
+            await tx.query("rollback");
+            return err({ kind: "refused", error: { code: "IdCollision" } });
+          }
+        } else {
+          await tx.query(
+            "insert into pack (tenant_id, pack_id, owner_issuer, owner_subject, created_at) " +
+              "values ($1, $2, $3, $4, now()) on conflict do nothing",
+            [tenantId, change.packId, change.actor.issuer, change.actor.subject],
+          );
+          // The activation refuses another account's pack id first (invariant 134), and a
+          // taken-down one (invariant 147); this keeps a version from ever landing under either, as
+          // the in-memory store does.
+          const owned = await tx.query(
+            "select 1 from pack where tenant_id = $1 and pack_id = $2 and owner_issuer = $3 and owner_subject = $4 and taken_down_seq is null",
+            [tenantId, change.packId, change.actor.issuer, change.actor.subject],
+          );
+          if (owned.rowCount === 0) {
+            await tx.query("rollback");
+            return err({ kind: "refused", error: { code: "IdCollision" } });
+          }
+          await tx.query(
+            "insert into pack_version (tenant_id, pack_id, version, change_seq, digest, body, source, published_at) " +
+              "values ($1, $2, $3, $4, $5, $6::jsonb, $7, now())",
+            [tenantId, change.packId, change.version, changeSeq, change.digest, JSON.stringify(change.body), change.source],
+          );
         }
-        await client.query(
-          "insert into pack_version (tenant_id, pack_id, version, change_seq, digest, body, source, published_at) " +
-            "values ($1, $2, $3, $4, $5, $6::jsonb, $7, now())",
-          [tenantId, change.packId, change.version, changeSeq, change.digest, JSON.stringify(change.body), change.source],
-        );
-        await client.query(
+        await tx.query(
           "insert into catalogue_change (tenant_id, change_seq, kind, pack_id, version, actor_issuer, actor_subject, committed_at) " +
             "values ($1, $2, $3, $4, $5, $6, $7, now())",
-          [tenantId, changeSeq, change.kind, change.packId, change.version, change.actor.issuer, change.actor.subject],
+          [tenantId, changeSeq, change.kind, change.packId, change.kind === "publish" ? change.version : null, change.actor.issuer, change.actor.subject],
         );
         for (const epoch of change.epochs) {
-          await client.query(
+          await tx.query(
             "insert into content_epoch (tenant_id, campaign_id, campaign_version, digest, stored, resolution_id, packs, change_seq, created_at) " +
               "values ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, $8, now())",
             [
@@ -1111,7 +1125,7 @@ export function createDurableCatalogueStore(pool: Pool, tenantId: TenantId, defa
           );
         }
         for (const pointer of change.pointers) {
-          await client.query(
+          await tx.query(
             "insert into campaign_pointer (tenant_id, campaign_id, state, campaign_version, change_seq) values ($1, $2, $3, $4, $5) " +
               "on conflict (tenant_id, campaign_id) do update set state = excluded.state, " +
               "campaign_version = excluded.campaign_version, change_seq = excluded.change_seq",
@@ -1119,7 +1133,7 @@ export function createDurableCatalogueStore(pool: Pool, tenantId: TenantId, defa
           );
         }
         committing = true;
-        await client.query("commit");
+        await tx.query("commit");
         return ok({ changeSeq, committedAt });
       } catch (error) {
         // A commit whose connection dropped may have committed: its outcome is unknown, and only a

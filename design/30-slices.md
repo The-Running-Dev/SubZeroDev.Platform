@@ -302,8 +302,7 @@ Acceptance:
 Out of scope: any owner action (S8–S10).
 
 ## S8 — The owner takes down any pack
-**Status:** in progress
-Status: todo
+**Status:** shipped
 
 Delivers: the owner removes a live pack, whoever published it. New games fall back to the next
 provider or are refused, and games already playing it keep going under the engine's epoch rule
@@ -338,7 +337,7 @@ Acceptance:
 Out of scope: lifting a take-down (owner question, *Decisions* above).
 
 ## S9 — The owner sets limits and suspends publishing
-**Status:** queued
+**Status:** in progress
 Status: todo
 
 Delivers: the owner raises or lowers one account's limits and stops one account publishing, without

@@ -17,6 +17,46 @@ belongs in `docs/docs/adr/`.
 
 ---
 
+### 2026-12-04 — S8's repeat take-down answers from the pointers it wrote
+
+Context: S8.6 says a repeated take-down answers the first receipt, and S8.1 says an unchanged
+resolution writes neither an epoch nor a pointer. The store keeps the take-down's change seq on the
+pack row and on every pointer that change wrote.
+Chosen: the receipt lists only the campaigns whose pointer the take-down wrote, split into
+`fellBack` (live) and `withdrawn`. A repeat rebuilds it from the pointer rows that still carry the
+take-down's change seq, so it survives a restart; `live` is recomputed. The touched set is the
+current version's campaigns plus those of every live pack whose closure, read before the take-down,
+includes it.
+Rejected: **an in-memory receipt map**, which a restart loses; **a receipt column or table**, a
+migration for a value the pointers already hold.
+Reversibility: easy — a stored receipt can be added later without changing the route's answer; a
+campaign a later change moved drops out of the repeat's lists.
+
+### 2026-12-04 — A take-down fallback that fails validation withdraws the campaign
+
+Context: decision A says a take-down goes through whether or not a fallback exists. A fallback
+resolution can still fail engine validation, which on a publish refuses the whole change.
+Chosen: the take-down shares the publish's preparation step in a "withdraw" mode: a fallback that
+does not validate is logged and that campaign is withdrawn; the take-down itself never refuses for
+content. The owner, not the publisher, is the change's actor, and the store's take-down skips the
+owner check that a publish makes.
+Rejected: **refusing the take-down**, which would let a broken fallback keep a pack the owner wants
+gone live; **serving the unvalidated fallback**, which breaks the snapshot's validity rule.
+Reversibility: easy — local to `prepare`'s mode.
+
+### 2026-12-04 — A new version under a taken-down id: owner, then replay, then take-down
+
+Context: invariant 134 gives a pack id to the account that first published it, checked before the
+replay so no other account reads a receipt; control flow §1 puts the replay before the take-down
+check. S8.5 adds `pack_taken_down`.
+Chosen: another account's version is `409 pack_id_taken`; the publisher's byte-identical replay of a
+stored version still answers its receipt; the publisher's new version is `409 pack_taken_down`. The
+store also refuses a version under a taken-down pack at commit. The take-down route's only refusals
+are `404 unknown_pack` (a built-in campaign id, or no such pack) and `503`.
+Rejected: **`pack_taken_down` to every account**, which would tell a stranger an id's history that
+`pack_id_taken` already withholds.
+Reversibility: easy — the order of three checks.
+
 ### 2026-12-04 — S7 ships the operators provider before any client issues its token
 
 Context: S7.1 configures the edge with the operators realm for game-service's audience, and the

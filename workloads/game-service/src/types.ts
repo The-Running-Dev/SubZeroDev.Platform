@@ -851,6 +851,7 @@ export interface HostRefusal {
     | "session_limit_reached"
     | "quota_unavailable"
     | "content_paused"
+    | "campaign_withdrawn"
     | "idempotency_key_malformed"
     | "idempotency_key_reused";
   readonly status: HostStatus;
@@ -974,7 +975,9 @@ export interface NewPointer {
 
 /** One catalogue change: everything it writes commits in one transaction under one sequence
  *  number (invariants 136, 139). */
-export interface CatalogueChange {
+export type CatalogueChange = PublishChange | TakeDownChange;
+
+export interface PublishChange {
   readonly kind: "publish";
   readonly actor: OwnerKey;
   readonly packId: string;
@@ -983,6 +986,17 @@ export interface CatalogueChange {
   readonly body: JsonValue;
   readonly source: "upload" | "import";
   /** Epochs not already held, in the order they are restored. */
+  readonly epochs: readonly NewEpoch[];
+  readonly pointers: readonly NewPointer[];
+}
+
+/** G4 S8: the pack is marked taken down, and the touched campaigns' new epochs and pointers are
+ *  written, under one change sequence (invariants 136, 144). A pack already taken down, or not the
+ *  actor's to take down, is the activation's to refuse before this is built. */
+export interface TakeDownChange {
+  readonly kind: "take_down";
+  readonly actor: OwnerKey;
+  readonly packId: string;
   readonly epochs: readonly NewEpoch[];
   readonly pointers: readonly NewPointer[];
 }
@@ -997,7 +1011,7 @@ export type CommitFailure =
   | { readonly kind: "refused"; readonly error: StoreError }
   | { readonly kind: "outcome_unknown" };
 
-/** S1's, S4's and S5's members. Later slices add `setOverride`, `suspended`, `setSuspended`,
+/** S1's, S4's and S5's members; S8 adds the `take_down` change to `commit`. Later slices add `setOverride`, `suspended`, `setSuspended`,
  *  `addReport`, `listReports`, `importRecord` and `writeImportRecord`. */
 export interface CatalogueStore {
   loadAll(): Promise<Outcome<CatalogueRows, StoreError>>;
@@ -1079,6 +1093,16 @@ export interface PublishReceipt {
   readonly campaigns: readonly string[];
 }
 
+/** G4 S8 (`20-contract.md`, "Owner routes"). `fellBack` names the touched campaigns the take-down
+ *  moved to an earlier provider or the built-in; `withdrawn`, those it left with neither. */
+export interface TakeDownReceipt {
+  readonly packId: string;
+  readonly changeSeq: number;
+  readonly live: boolean;
+  readonly fellBack: readonly string[];
+  readonly withdrawn: readonly string[];
+}
+
 export type CatalogueRefusal =
   | { readonly code: "pack_invalid"; readonly errors: readonly ValidationError[] }
   | { readonly code: "dependency_unavailable"; readonly missing: readonly PackRef[] }
@@ -1086,7 +1110,7 @@ export type CatalogueRefusal =
   | { readonly code: "pack_limit_reached"; readonly limit: number }
   | { readonly code: "storage_failure" | "outcome_unknown" };
 
-/** S1's members, plus `archive` — the live archive the engine is composed over, which the contract
+/** S1's members, S7's `ownerListing` and S8's `takeDown`, plus `archive` — the live archive the engine is composed over, which the contract
  *  leaves implicit (`design/90-decisions.md`, "Activation exposes its live archive"). */
 export interface Activation {
   snapshot(): CatalogueSnapshot;
@@ -1099,6 +1123,9 @@ export interface Activation {
   /** G4 S7: every pack and every campaign, for `GET /account/owner/packs`. Packs are read from the
    *  store; each campaign's status is the snapshot's, so the listing shows what is served. */
   ownerListing(): Promise<Outcome<OwnerListing, StoreError>>;
+  /** G4 S8: takes `packId` down, in the lane. A repeat answers the first receipt; a pack id with no
+   *  pack row — a built-in campaign's included — is `unknown_pack`. */
+  takeDown(packId: string, actor: OwnerKey): Promise<Outcome<TakeDownReceipt, CatalogueRefusal>>;
   /** Stops a scheduled reload; composition's `close()` calls it. */
   close(): void;
   /** The single-instance lock was lost: every campaign is paused, and no change is taken, until
