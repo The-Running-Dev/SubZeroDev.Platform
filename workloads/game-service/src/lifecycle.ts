@@ -327,6 +327,12 @@ async function handlePackUpload(
   message: IncomingMessage,
   correlation: CorrelationId,
 ): Promise<AccountResponse> {
+  // A suspended account publishes nothing (invariant 156); its body is not read.
+  const store = catalogue.store();
+  if (store === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const suspended = await store.suspended(owner);
+  if (!suspended.ok) return accountRefusal(503, "storage_failure", correlation);
+  if (suspended.value) return accountRefusal(403, "publishing_suspended", correlation);
   const raw = await readCappedBody(message, catalogue.settings.uploadMaxBytes);
   if (raw === PACK_TOO_LARGE) return accountRefusal(413, "pack_too_large", correlation);
   let parsed: unknown;
@@ -417,6 +423,94 @@ async function handleTakeDown(
   const encoded = canonicalEncode(taken.value as unknown as JsonValue);
   if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
   return { status: 200, body: encoded.value as string, correlation };
+}
+
+const OWNER_SUSPENSION = "/account/owner/accounts/suspension";
+const OWNER_LIMITS = "/account/owner/accounts/limits";
+
+/** An owner-route body is a few short members; past this it is malformed, and nothing is parsed. */
+const OWNER_BODY_CAP = 16 * 1024;
+/** `account_limit`'s columns are `integer`. */
+const LIMIT_MAX = 2_147_483_647;
+
+/** The body as a JSON object with exactly `members`, or `undefined`: an absent, extra or unparsable
+ *  member is `request_malformed` (S9.5). */
+async function readOwnerBody(message: IncomingMessage, members: readonly string[]): Promise<Record<string, unknown> | undefined> {
+  const raw = await readCappedBody(message, OWNER_BODY_CAP);
+  if (raw === PACK_TOO_LARGE) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(raw).toString("utf8"));
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+  const body = parsed as Record<string, unknown>;
+  const keys = Object.keys(body);
+  if (keys.length !== members.length || !members.every((member) => Object.hasOwn(body, member))) return undefined;
+  return body;
+}
+
+/** The account a body names: both members non-empty strings. */
+function accountIn(body: Record<string, unknown>): OwnerKey | undefined {
+  const { issuer, subject } = body;
+  if (typeof issuer !== "string" || issuer.length === 0 || typeof subject !== "string" || subject.length === 0) return undefined;
+  return { issuer, subject };
+}
+
+const isLimit = (value: unknown): value is number | null =>
+  value === null || (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= LIMIT_MAX);
+
+/** `PUT /account/owner/accounts/suspension` (G4 S9): `suspended: true` writes the row, `false`
+ *  deletes it. Either is idempotent. */
+async function handleSuspension(catalogue: ComposedCatalogue, message: IncomingMessage, correlation: CorrelationId): Promise<AccountResponse> {
+  const body = await readOwnerBody(message, ["issuer", "subject", "suspended"]);
+  const account = body === undefined ? undefined : accountIn(body);
+  if (body === undefined || account === undefined || typeof body.suspended !== "boolean") {
+    return accountRefusal(400, "request_malformed", correlation);
+  }
+  const store = catalogue.store();
+  if (store === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const written = await store.setSuspended(account, body.suspended);
+  if (!written.ok) return accountRefusal(503, "storage_failure", correlation);
+  return { status: 204, body: "", correlation };
+}
+
+/** `PUT /account/owner/accounts/limits` (G4 S9): writes the account's override; both members `null`
+ *  deletes it (S9.3). The next upload or fresh start reads it. */
+async function handleLimits(catalogue: ComposedCatalogue, message: IncomingMessage, correlation: CorrelationId): Promise<AccountResponse> {
+  const body = await readOwnerBody(message, ["issuer", "subject", "packsLive", "sessionsPerMonth"]);
+  const account = body === undefined ? undefined : accountIn(body);
+  if (body === undefined || account === undefined || !isLimit(body.packsLive) || !isLimit(body.sessionsPerMonth)) {
+    return accountRefusal(400, "request_malformed", correlation);
+  }
+  const store = catalogue.store();
+  if (store === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const written = await store.setOverride(account, { packsLive: body.packsLive, sessionsPerMonth: body.sessionsPerMonth });
+  if (!written.ok) return accountRefusal(503, "storage_failure", correlation);
+  return { status: 204, body: "", correlation };
+}
+
+const isOwnerRoute = (path: string): boolean =>
+  path === OWNER_PACKS || path === OWNER_SUSPENSION || path === OWNER_LIMITS || takeDownTarget(path) !== undefined;
+
+/** One owner route by path and method; any other method on an owner path is `unknown_operation`. */
+async function handleOwnerRoute(
+  contract: ContractPackage,
+  catalogue: ComposedCatalogue,
+  owner: OwnerKey,
+  method: string,
+  path: string,
+  message: IncomingMessage,
+  correlation: CorrelationId,
+): Promise<AccountResponse> {
+  const verb = method.toUpperCase();
+  const takeDownPack = takeDownTarget(path);
+  if (path === OWNER_PACKS && verb === "GET") return handleOwnerPacks(catalogue, correlation);
+  if (takeDownPack !== undefined && verb === "POST") return handleTakeDown(catalogue, owner, takeDownPack, correlation);
+  if (path === OWNER_SUSPENSION && verb === "PUT") return handleSuspension(catalogue, message, correlation);
+  if (path === OWNER_LIMITS && verb === "PUT") return handleLimits(catalogue, message, correlation);
+  return errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
 }
 
 interface RequestSurfaces {
@@ -523,22 +617,14 @@ function serve(
 
       // Owner routes answer the configured owner alone. For anyone else this is skipped and the
       // request falls through to the unrouted answer below, byte for byte (invariant 157, S7.3).
-      const takeDownPack = takeDownTarget(path);
-      if ((path === OWNER_PACKS || takeDownPack !== undefined) && isOwner(verified.value, catalogue.settings.owner)) {
+      if (isOwnerRoute(path) && isOwner(verified.value, catalogue.settings.owner)) {
         const inbound = message.headers["traceparent"];
         const inboundTraceParent = typeof inbound === "string" ? inbound : null;
         const requestStartedAt = Date.now();
         const correlation = correlationFrom(inboundTraceParent);
+        const result = await handleOwnerRoute(contract, catalogue, verified.value, message.method ?? "", path, message, correlation);
+        // A body no handler read, or one refused part-way, is drained so the socket can be reused.
         message.resume();
-        const method = (message.method ?? "").toUpperCase();
-        const result =
-          takeDownPack === undefined
-            ? method === "GET"
-              ? await handleOwnerPacks(catalogue, correlation)
-              : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation)
-            : method === "POST"
-              ? await handleTakeDown(catalogue, verified.value, takeDownPack, correlation)
-              : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
         response.writeHead(result.status, {
           "content-type": "application/json",
