@@ -373,6 +373,8 @@ async function activate(faults: { unknown: boolean } = { unknown: false }): Prom
     setOverride: (account, override) => inner.setOverride(account, override),
     suspended: (account) => inner.suspended(account),
     setSuspended: (account, suspended) => inner.setSuspended(account, suspended),
+    addReport: (report) => inner.addReport(report),
+    listReports: () => inner.listReports(),
     async commit(change: CatalogueChange): Promise<Outcome<CommittedChange, CommitFailure>> {
       const committed = await inner.commit(change);
       return faults.unknown && change.kind === "take_down" ? err({ kind: "outcome_unknown" }) : committed;

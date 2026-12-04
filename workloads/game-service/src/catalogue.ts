@@ -1083,6 +1083,8 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     archive: context.archive,
     publish: (submission) => inLane(() => publishNow(submission)),
     takeDown: (packId, actor) => inLane(() => takeDownNow(packId, actor)),
+    knows: (packId, version) =>
+      state.owners.has(packId) && (version === null || state.versions.has(epochKey(packId, version))),
     reload: () => inLane(reloadNow),
     async ownerListing(): Promise<Outcome<OwnerListing, StoreError>> {
       const rows = await context.store.loadAll();

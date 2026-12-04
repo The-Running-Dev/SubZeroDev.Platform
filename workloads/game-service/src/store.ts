@@ -43,11 +43,13 @@ import type {
   LimitOverride,
   Limits,
   LifecycleState,
+  NewReport,
   Outcome,
   OwnedLifecycleProbe,
   OwnerKey,
   OwnerScopedStorage,
   ProfileAchievementRow,
+  ReportEntry,
   ProfileKindDataRow,
   ProfileRow,
   ProfileTerminalRow,
@@ -1230,8 +1232,63 @@ export function createDurableCatalogueStore(pool: Pool, tenantId: TenantId, defa
         return err(classifyStoreError(error, "other"));
       }
     },
+
+    async addReport(report: NewReport): Promise<Outcome<ReportEntry, StoreError>> {
+      try {
+        // A repeat meets `pack_report_once_per_reporter` and inserts nothing; the first row answers.
+        await pool.query(
+          "insert into pack_report (tenant_id, report_id, pack_id, version, reporter_issuer, reporter_subject, text, reported_at) " +
+            "values ($1, $2, $3, $4, $5, $6, $7, $8) " +
+            "on conflict (tenant_id, reporter_issuer, reporter_subject, pack_id, coalesce(version, '')) do nothing",
+          [tenantId, report.reportId, report.packId, report.version, report.reporter.issuer, report.reporter.subject, report.text, report.reportedAt],
+        );
+        const { rows } = await pool.query<ReportRow>(
+          `select ${REPORT_COLUMNS} from pack_report where tenant_id = $1 and reporter_issuer = $2 and reporter_subject = $3 ` +
+            "and pack_id = $4 and coalesce(version, '') = coalesce($5::text, '')",
+          [tenantId, report.reporter.issuer, report.reporter.subject, report.packId, report.version],
+        );
+        const first = rows[0];
+        if (first === undefined) return err({ code: "StatementFailed" });
+        return ok(reportEntry(first));
+      } catch (error) {
+        return err(classifyStoreError(error, "other"));
+      }
+    },
+
+    async listReports(): Promise<Outcome<readonly ReportEntry[], StoreError>> {
+      try {
+        const { rows } = await pool.query<ReportRow>(
+          `select ${REPORT_COLUMNS} from pack_report where tenant_id = $1 order by reported_at, report_id`,
+          [tenantId],
+        );
+        return ok(rows.map(reportEntry));
+      } catch (error) {
+        return err(classifyStoreError(error, "other"));
+      }
+    },
   };
 }
+
+const REPORT_COLUMNS = "report_id, pack_id, version, reporter_issuer, reporter_subject, text, reported_at";
+
+interface ReportRow {
+  readonly report_id: string;
+  readonly pack_id: string;
+  readonly version: string | null;
+  readonly reporter_issuer: string;
+  readonly reporter_subject: string;
+  readonly text: string;
+  readonly reported_at: Date;
+}
+
+const reportEntry = (row: ReportRow): ReportEntry => ({
+  reportId: row.report_id,
+  packId: row.pack_id,
+  version: row.version,
+  reporter: { issuer: row.reporter_issuer, subject: row.reporter_subject },
+  text: row.text,
+  reportedAt: row.reported_at.toISOString(),
+});
 
 // ---------------------------------------------------------------------------- openDurableStore
 

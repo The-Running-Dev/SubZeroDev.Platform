@@ -1014,8 +1014,8 @@ export type CommitFailure =
   | { readonly kind: "refused"; readonly error: StoreError }
   | { readonly kind: "outcome_unknown" };
 
-/** S1's, S4's and S5's members; S8 adds the `take_down` change to `commit`, S9 `setOverride`, `suspended` and `setSuspended`.
- *  Later slices add `addReport`, `listReports`, `importRecord` and `writeImportRecord`. */
+/** S1's, S4's and S5's members; S8 adds the `take_down` change to `commit`, S9 `setOverride`, `suspended` and `setSuspended`,
+ *  S10 `addReport` and `listReports`. Later slices add `importRecord` and `writeImportRecord`. */
 export interface CatalogueStore {
   loadAll(): Promise<Outcome<CatalogueRows, StoreError>>;
   commit(change: CatalogueChange): Promise<Outcome<CommittedChange, CommitFailure>>;
@@ -1030,6 +1030,11 @@ export interface CatalogueStore {
   /** Whether the account may not publish (invariant 156): play, live packs and versions are untouched. */
   suspended(account: OwnerKey): Promise<Outcome<boolean, StoreError>>;
   setSuspended(account: OwnerKey, suspended: boolean): Promise<Outcome<void, StoreError>>;
+  /** Records the report, or answers the reporter's first report on the same pack and version
+   *  (invariant 159): a repeat keeps the first entry's id, text and time. */
+  addReport(report: NewReport): Promise<Outcome<ReportEntry, StoreError>>;
+  /** Every report, oldest first; reports in the same instant in report-id order. */
+  listReports(): Promise<Outcome<readonly ReportEntry[], StoreError>>;
 }
 
 /** One live pack version as the resolver reads it. */
@@ -1084,6 +1089,28 @@ export interface OwnerListing {
   readonly campaigns: readonly OwnerCampaignEntry[];
 }
 
+/** A member's report as the route builds it: the id and time are the caller's, so a repeat is told
+ *  apart by the id the store answers with. */
+export interface NewReport {
+  readonly reportId: string;
+  readonly packId: string;
+  readonly version: string | null;
+  readonly reporter: OwnerKey;
+  readonly text: string;
+  readonly reportedAt: Date;
+}
+
+/** One report, as `GET /account/owner/reports` lists it (`20-contract.md`). */
+export interface ReportEntry {
+  readonly reportId: string;
+  readonly packId: string;
+  readonly version: string | null;
+  readonly reporter: OwnerKey;
+  readonly text: string;
+  /** ISO 8601. */
+  readonly reportedAt: string;
+}
+
 export interface PackSubmission {
   readonly publisher: OwnerKey;
   readonly pack: ContentPack;
@@ -1134,6 +1161,9 @@ export interface Activation {
   /** G4 S8: takes `packId` down, in the lane. A repeat answers the first receipt; a pack id with no
    *  pack row — a built-in campaign's included — is `unknown_pack`. */
   takeDown(packId: string, actor: OwnerKey): Promise<Outcome<TakeDownReceipt, CatalogueRefusal>>;
+  /** G4 S10: whether `packId` has a pack row — taken down or not — and, when `version` is given,
+   *  that version. A report naming anything else is `unknown_pack`. */
+  knows(packId: string, version: string | null): boolean;
   /** Stops a scheduled reload; composition's `close()` calls it. */
   close(): void;
   /** The single-instance lock was lost: every campaign is paused, and no change is taken, until
