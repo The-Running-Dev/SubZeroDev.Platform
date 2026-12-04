@@ -584,7 +584,7 @@ export async function compose(
       stores,
       lifecycle,
       serialization,
-      catalogue: { activation: () => activation, settings: configuration.catalogue },
+      catalogue: { activation: () => activation, store: () => catalogueStore, settings: configuration.catalogue },
       async readiness(): Promise<ProbeResult> {
         return { status: "healthy" };
       },
@@ -875,7 +875,11 @@ export async function compose(
     stores,
     lifecycle,
     serialization,
-    catalogue: { activation: () => (durableStore ? activation : undefined), settings: configuration.catalogue },
+    catalogue: {
+      activation: () => (durableStore ? activation : undefined),
+      store: () => durableStore?.catalogue,
+      settings: configuration.catalogue,
+    },
     async readiness(): Promise<ProbeResult> {
       // Evaluates the store on every call rather than replaying a memoized startup outcome — a
       // latch here would leave the workload reporting ready through the exact outage the readiness

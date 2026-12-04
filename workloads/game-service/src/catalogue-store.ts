@@ -108,6 +108,7 @@ export function createInMemoryCatalogueStore(defaults: Limits): InMemoryCatalogu
   const epochs: EpochRow[] = [];
   const pointers = new Map<string, PointerRow>();
   const overrides = new Map<string, LimitOverride>();
+  const suspensions = new Set<string>();
   let sequence = 0;
 
   const limitsNow = (owner: OwnerKey): Limits => {
@@ -116,6 +117,11 @@ export function createInMemoryCatalogueStore(defaults: Limits): InMemoryCatalogu
       packsLive: override?.packsLive ?? defaults.packsLive,
       sessionsPerMonth: override?.sessionsPerMonth ?? defaults.sessionsPerMonth,
     };
+  };
+
+  const setOverrideNow = (owner: OwnerKey, override: LimitOverride): void => {
+    if (override.packsLive === null && override.sessionsPerMonth === null) overrides.delete(ownerKey(owner));
+    else overrides.set(ownerKey(owner), override);
   };
 
   const ledger = createInMemoryLedger();
@@ -133,8 +139,21 @@ export function createInMemoryCatalogueStore(defaults: Limits): InMemoryCatalogu
   return {
     ledger,
     limitsNow,
-    setOverrideNow(owner, override) {
-      overrides.set(ownerKey(owner), override);
+    setOverrideNow,
+
+    async setOverride(account: OwnerKey, override: LimitOverride): Promise<Outcome<void, StoreError>> {
+      setOverrideNow(account, override);
+      return ok(undefined);
+    },
+
+    async suspended(account: OwnerKey): Promise<Outcome<boolean, StoreError>> {
+      return ok(suspensions.has(ownerKey(account)));
+    },
+
+    async setSuspended(account: OwnerKey, suspended: boolean): Promise<Outcome<void, StoreError>> {
+      if (suspended) suspensions.add(ownerKey(account));
+      else suspensions.delete(ownerKey(account));
+      return ok(undefined);
     },
 
     async loadAll(): Promise<Outcome<CatalogueRows, StoreError>> {

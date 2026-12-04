@@ -17,6 +17,36 @@ belongs in `docs/docs/adr/`.
 
 ---
 
+### 2026-12-04 — A suspended upload is refused before its body is read
+
+Context: invariant 156 refuses a suspended account's uploads with `publishing_suspended`; the
+contract's error table does not order it against `pack_too_large`, `pack_malformed` or the
+activation's refusals.
+Chosen: the upload route asks the store whether the publisher is suspended first, before the body
+is read against the cap, so a suspended account gets `403 publishing_suspended` whatever it sends.
+The check is the route's, not the activation's: the S11 import publishes through the activation and
+is not an upload. A store that cannot answer is `503 storage_failure`. `ComposedCatalogue` gains
+`store()` — the catalogue store, `undefined` while the durable store is down — so the account
+surface reaches `suspended`, `setSuspended` and `setOverride` without a new Activation member.
+Rejected: **checking after validation**, which spends a parse and an engine validation on an upload
+that is refused anyway; **a check inside `publish`**, which would also stop the owner's import.
+Reversibility: easy — the check moves within the route without changing any answer but the order.
+
+### 2026-12-04 — Owner-route bodies: exact members, integer limits, both limit members required
+
+Context: S9.5 makes a negative value, a missing issuer or subject, or an unknown member
+`request_malformed`. `LimitsBody` extends `LimitOverride`, whose members are `number | null`, and
+`account_limit`'s columns are `integer`.
+Chosen: a body must be a JSON object with exactly its contract members — every one present, no
+other. `issuer` and `subject` are non-empty strings; `suspended` a boolean; each limit `null` or an
+integer from 0 to 2,147,483,647. Leaving a limit member out is malformed, not "keep the default":
+`null` says that. A body past 16 KiB, not JSON or not an object is malformed too. Any other method
+on an owner path answers `unknown_operation`, as the listing's does.
+Rejected: **an absent limit member meaning `null`**, which would make a typo'd member name a
+silent reset; **accepting any number**, which a fractional or out-of-range value would turn into a
+`storage_failure` from the column.
+Reversibility: easy — loosening a refusal later breaks no client that sent a valid body.
+
 ### 2026-12-04 — S8's repeat take-down answers from the pointers it wrote
 
 Context: S8.6 says a repeated take-down answers the first receipt, and S8.1 says an unchanged

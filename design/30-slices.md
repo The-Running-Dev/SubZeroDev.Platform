@@ -337,8 +337,7 @@ Acceptance:
 Out of scope: lifting a take-down (owner question, *Decisions* above).
 
 ## S9 — The owner sets limits and suspends publishing
-**Status:** in progress
-Status: todo
+**Status:** shipped
 
 Delivers: the owner raises or lowers one account's limits and stops one account publishing, without
 touching its play or its live packs. Deleting an account leaves what other players depend on.
@@ -367,7 +366,7 @@ Acceptance:
 Out of scope: plans, tiers and any usage page (brief, Non-goals).
 
 ## S10 — A member reports a pack to the owner
-**Status:** queued
+**Status:** in progress
 Status: todo
 
 Delivers: a member flags a pack, and the owner sees the report. Nothing is taken down

@@ -654,6 +654,9 @@ export interface ComposedWorkload {
 
 export interface ComposedCatalogue {
   activation(): Activation | undefined;
+  /** G4 S9: the catalogue store, for suspensions and limit overrides; `undefined` while the durable
+   *  store is unavailable. */
+  store(): CatalogueStore | undefined;
   readonly settings: CatalogueSettings;
 }
 
@@ -1011,8 +1014,8 @@ export type CommitFailure =
   | { readonly kind: "refused"; readonly error: StoreError }
   | { readonly kind: "outcome_unknown" };
 
-/** S1's, S4's and S5's members; S8 adds the `take_down` change to `commit`. Later slices add `setOverride`, `suspended`, `setSuspended`,
- *  `addReport`, `listReports`, `importRecord` and `writeImportRecord`. */
+/** S1's, S4's and S5's members; S8 adds the `take_down` change to `commit`, S9 `setOverride`, `suspended` and `setSuspended`.
+ *  Later slices add `addReport`, `listReports`, `importRecord` and `writeImportRecord`. */
 export interface CatalogueStore {
   loadAll(): Promise<Outcome<CatalogueRows, StoreError>>;
   commit(change: CatalogueChange): Promise<Outcome<CommittedChange, CommitFailure>>;
@@ -1022,6 +1025,11 @@ export interface CatalogueStore {
   limits(account: OwnerKey): Promise<Outcome<Limits, StoreError>>;
   /** The owner's ledger entry under `idempotencyKey`, if a fresh start has taken it (invariant 152). */
   findStart(owner: OwnerKey, idempotencyKey: string): Promise<Outcome<LedgerEntry | undefined, StoreError>>;
+  /** Writes the account's override; both members `null` deletes it, so the defaults apply (S9.3). */
+  setOverride(account: OwnerKey, override: LimitOverride): Promise<Outcome<void, StoreError>>;
+  /** Whether the account may not publish (invariant 156): play, live packs and versions are untouched. */
+  suspended(account: OwnerKey): Promise<Outcome<boolean, StoreError>>;
+  setSuspended(account: OwnerKey, suspended: boolean): Promise<Outcome<void, StoreError>>;
 }
 
 /** One live pack version as the resolver reads it. */

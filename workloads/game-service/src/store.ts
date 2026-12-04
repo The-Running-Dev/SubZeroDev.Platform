@@ -40,6 +40,7 @@ import type {
   JsonValue,
   LifecycleProbe,
   LedgerEntry,
+  LimitOverride,
   Limits,
   LifecycleState,
   Outcome,
@@ -1176,6 +1177,55 @@ export function createDurableCatalogueStore(pool: Pool, tenantId: TenantId, defa
     async limits(account: OwnerKey): Promise<Outcome<Limits, StoreError>> {
       try {
         return ok(await readLimits(pool, tenantId, defaults, account));
+      } catch (error) {
+        return err(classifyStoreError(error, "other"));
+      }
+    },
+
+    async setOverride(account: OwnerKey, override: LimitOverride): Promise<Outcome<void, StoreError>> {
+      try {
+        if (override.packsLive === null && override.sessionsPerMonth === null) {
+          await pool.query(
+            "delete from account_limit where tenant_id = $1 and owner_issuer = $2 and owner_subject = $3",
+            [tenantId, account.issuer, account.subject],
+          );
+        } else {
+          await pool.query(
+            "insert into account_limit (tenant_id, owner_issuer, owner_subject, packs_live, sessions_per_month, set_at) " +
+              "values ($1, $2, $3, $4, $5, now()) " +
+              "on conflict (tenant_id, owner_issuer, owner_subject) do update " +
+              "set packs_live = excluded.packs_live, sessions_per_month = excluded.sessions_per_month, set_at = excluded.set_at",
+            [tenantId, account.issuer, account.subject, override.packsLive, override.sessionsPerMonth],
+          );
+        }
+        return ok(undefined);
+      } catch (error) {
+        return err(classifyStoreError(error, "other"));
+      }
+    },
+
+    async suspended(account: OwnerKey): Promise<Outcome<boolean, StoreError>> {
+      try {
+        const { rows } = await pool.query(
+          "select 1 from publishing_suspension where tenant_id = $1 and owner_issuer = $2 and owner_subject = $3",
+          [tenantId, account.issuer, account.subject],
+        );
+        return ok(rows.length > 0);
+      } catch (error) {
+        return err(classifyStoreError(error, "other"));
+      }
+    },
+
+    async setSuspended(account: OwnerKey, suspended: boolean): Promise<Outcome<void, StoreError>> {
+      try {
+        await pool.query(
+          suspended
+            ? "insert into publishing_suspension (tenant_id, owner_issuer, owner_subject, suspended_at) values ($1, $2, $3, now()) " +
+                "on conflict (tenant_id, owner_issuer, owner_subject) do nothing"
+            : "delete from publishing_suspension where tenant_id = $1 and owner_issuer = $2 and owner_subject = $3",
+          [tenantId, account.issuer, account.subject],
+        );
+        return ok(undefined);
       } catch (error) {
         return err(classifyStoreError(error, "other"));
       }
