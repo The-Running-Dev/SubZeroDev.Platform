@@ -382,6 +382,43 @@ async function handleOwnerPacks(catalogue: ComposedCatalogue, correlation: Corre
   return { status: 200, body: encoded.value as string, correlation };
 }
 
+/** `POST /account/owner/packs/{packId}/take-down`'s path; the id is one path segment. */
+const OWNER_TAKE_DOWN = /^\/account\/owner\/packs\/([^/]+)\/take-down$/;
+
+/** The pack id a take-down path names, or undefined for any other path. */
+function takeDownTarget(path: string): string | undefined {
+  const matched = OWNER_TAKE_DOWN.exec(path);
+  if (matched === null) return undefined;
+  try {
+    return decodeURIComponent(matched[1]!);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `POST /account/owner/packs/{packId}/take-down` (G4 S8), for the configured owner only, as the
+ * listing is. A repeat answers the first receipt at `200`; a pack id with no pack row is
+ * `unknown_pack`.
+ */
+async function handleTakeDown(
+  catalogue: ComposedCatalogue,
+  owner: OwnerKey,
+  packId: string,
+  correlation: CorrelationId,
+): Promise<AccountResponse> {
+  const activation = catalogue.activation();
+  if (activation === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const taken = await activation.takeDown(packId, owner);
+  if (!taken.ok) {
+    const code = taken.error.code;
+    return accountRefusal(code === "unknown_pack" ? 404 : 503, code === "unknown_pack" ? code : code === "outcome_unknown" ? code : "storage_failure", correlation);
+  }
+  const encoded = canonicalEncode(taken.value as unknown as JsonValue);
+  if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
+  return { status: 200, body: encoded.value as string, correlation };
+}
+
 interface RequestSurfaces {
   readonly http: HttpSurface;
   readonly mcp: McpSurface;
@@ -486,16 +523,22 @@ function serve(
 
       // Owner routes answer the configured owner alone. For anyone else this is skipped and the
       // request falls through to the unrouted answer below, byte for byte (invariant 157, S7.3).
-      if (path === OWNER_PACKS && isOwner(verified.value, catalogue.settings.owner)) {
+      const takeDownPack = takeDownTarget(path);
+      if ((path === OWNER_PACKS || takeDownPack !== undefined) && isOwner(verified.value, catalogue.settings.owner)) {
         const inbound = message.headers["traceparent"];
         const inboundTraceParent = typeof inbound === "string" ? inbound : null;
         const requestStartedAt = Date.now();
         const correlation = correlationFrom(inboundTraceParent);
         message.resume();
+        const method = (message.method ?? "").toUpperCase();
         const result =
-          (message.method ?? "").toUpperCase() === "GET"
-            ? await handleOwnerPacks(catalogue, correlation)
-            : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
+          takeDownPack === undefined
+            ? method === "GET"
+              ? await handleOwnerPacks(catalogue, correlation)
+              : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation)
+            : method === "POST"
+              ? await handleTakeDown(catalogue, verified.value, takeDownPack, correlation)
+              : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
         response.writeHead(result.status, {
           "content-type": "application/json",

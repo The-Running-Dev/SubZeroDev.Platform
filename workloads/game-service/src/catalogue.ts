@@ -62,6 +62,7 @@ import type {
   StartGuard,
   StartOutcome,
   StoreError,
+  TakeDownReceipt,
 } from "./types.js";
 
 // ------------------------------------------------------------------------------------ the pack wire form
@@ -353,6 +354,9 @@ interface LoadedState {
   readonly packs: Map<string, ContentPack>;
   /** Every pack id's first publisher, taken down or not (invariant 134). */
   readonly owners: Map<string, OwnerKey>;
+  /** Each taken-down pack id's take-down change sequence (G4 S8). No version of one is found by a
+   *  closure, so a pack depending on it is in no resolution (invariant 137). */
+  readonly takenDown: Map<string, number>;
   readonly pointers: Map<string, Pointer>;
   readonly paused: Set<string>;
   /** Epoch keys with a `content_epoch` row, so a pointer never names one without it. */
@@ -365,6 +369,12 @@ interface LoadedState {
 interface StoredVersion {
   readonly digest: string;
   readonly publishSeq: number;
+}
+
+/** Finds a stored pack version that is not taken down: the lookup every closure and resolution
+ *  reads (invariant 137). */
+function lookupIn(packs: ReadonlyMap<string, ContentPack>, takenDown: ReadonlyMap<string, number>): PackLookup {
+  return (ref) => (takenDown.has(ref.id) ? undefined : packs.get(epochKey(ref.id, ref.version)));
 }
 
 function sameOwner(a: OwnerKey, b: OwnerKey): boolean {
@@ -507,7 +517,13 @@ function loadState(rows: CatalogueRows, builtIn: ContentRegistry, archive: Conte
   }
 
   const packOwners = new Map(rows.packs.map((row) => [row.packId, row.owner] as const));
-  return ok({ live, versions, packs, owners: packOwners, pointers, paused, persisted, held, generation });
+  const takenDown = new Map<string, number>();
+  for (const row of rows.packs) {
+    if (row.takenDownSeq === null) continue;
+    takenDown.set(row.packId, row.takenDownSeq);
+    generation = Math.max(generation, row.takenDownSeq);
+  }
+  return ok({ live, versions, packs, owners: packOwners, takenDown, pointers, paused, persisted, held, generation });
 }
 
 /**
@@ -697,75 +713,19 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     scheduleReload();
   }
 
-  async function publishNow(submission: PackSubmission): Promise<Outcome<PublishReceipt, CatalogueRefusal>> {
-    // A change committed without the lock could race another process's lane.
-    if (suspended) return err({ code: "storage_failure" });
-    if (reloadOwed) {
-      const reloaded = await reloadNow();
-      if (!reloaded.ok) return err({ code: "storage_failure" });
-    }
-    const { pack } = submission;
-    const digest = canonicalDigest(submission.body);
-
-    // A pack id stays with the account that first published it (invariant 134), checked before
-    // the replay so another account never reads this one's receipt.
-    const owner = state.owners.get(pack.id);
-    if (owner !== undefined && !sameOwner(owner, submission.publisher)) return err({ code: "pack_id_taken" });
-
-    // A version names one digest forever (invariant 133): the same bytes answer the original
-    // receipt and write nothing; other bytes are refused.
-    const stored = state.versions.get(epochKey(pack.id, pack.version));
-    if (stored !== undefined) {
-      if (stored.digest !== digest) return err({ code: "version_exists" });
-      const campaigns = [...campaignIds(pack)].sort();
-      return ok({
-        packId: pack.id,
-        version: pack.version,
-        publishSeq: stored.publishSeq,
-        live: !suspended && campaigns.every((campaignId) => snapshot.status(campaignId)?.state === "live"),
-        replayed: true,
-        campaigns,
-      });
-    }
-
-    const previous = state.live.get(pack.id);
-
-    // A new version of a live pack does not raise the count; any other publish does (invariant
-    // 149). Both reads come from the store, so a count it cannot read refuses before anything is
-    // written.
-    if (previous === undefined) {
-      const limits = await context.store.limits(submission.publisher);
-      if (!limits.ok) return err({ code: "storage_failure" });
-      const live = await context.store.liveCount(submission.publisher);
-      if (!live.ok) return err({ code: "storage_failure" });
-      if (live.value >= limits.value.packsLive) return err({ code: "pack_limit_reached", limit: limits.value.packsLive });
-    }
-    // A dependency is pinned to an exact version, current or not; the candidate finds itself.
-    const lookup: PackLookup = (ref) =>
-      ref.id === pack.id && ref.version === pack.version ? pack : state.packs.get(epochKey(ref.id, ref.version));
-    const closure = dependencyClosure(pack, lookup);
-    if (closure.missing.length > 0) return err({ code: "dependency_unavailable", missing: closure.missing });
-
-    // The touched set (control flow §1, 4.4): the campaigns the pack carries and attaches to, those
-    // its previous version reached, and those of every live pack whose closure includes it.
-    const touched = new Set<string>([...reachedBy(pack), ...(previous ? reachedBy(previous.pack) : [])]);
-    for (const entry of state.live.values()) {
-      if (entry.packId === pack.id) continue;
-      const reached = dependencyClosure(entry.pack, lookup);
-      if ([...reached.packs, ...reached.missing].some((ref) => ref.id === pack.id)) {
-        for (const campaignId of reachedBy(entry.pack)) touched.add(campaignId);
-      }
-    }
-    const candidate: LivePackVersion = {
-      packId: pack.id,
-      version: pack.version,
-      publishSeq: Number.MAX_SAFE_INTEGER,
-      pack,
-      owner: submission.publisher,
-    };
-    const liveAfter = [...[...state.live.values()].filter((entry) => entry.packId !== pack.id), candidate];
-    const resolved = resolveCatalogue(liveAfter, context.builtIn, touched, lookup);
-
+  /**
+   * The epochs and pointers a change writes for each touched campaign, validated in a scratch
+   * archive. A resolution the engine refuses refuses a publish (`"refuse"`); a take-down goes
+   * through whether or not a playable fallback exists (decision A), so there the campaign is
+   * withdrawn instead (`"withdraw"`).
+   */
+  function prepare(
+    touched: ReadonlySet<string>,
+    resolved: ReadonlyMap<string, CampaignResolution | "withdrawn">,
+    liveAfter: readonly LivePackVersion[],
+    lookup: PackLookup,
+    onInvalid: "refuse" | "withdraw",
+  ): Outcome<{ readonly epochs: readonly NewEpoch[]; readonly pointers: readonly NewPointer[] }, CatalogueRefusal> {
     // Validated in a scratch archive holding everything the live one does (invariant 135): a held
     // key republished with other content is refused here, before anything is written (invariant 133).
     const scratch = createContentArchive({ kinds: context.kinds, initial: context.builtIn });
@@ -775,6 +735,12 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
 
     const epochs: NewEpoch[] = [];
     const pointers: NewPointer[] = [];
+    const invalid = (campaignId: string, refusal: CatalogueRefusal): Outcome<never, CatalogueRefusal> | undefined => {
+      if (onInvalid === "refuse") return err(refusal);
+      console.error("[game-service] a take-down's fallback did not validate; the campaign is withdrawn", { campaignId, refusal });
+      point({ campaignId, state: "withdrawn", campaignVersion: null });
+      return undefined;
+    };
     const addEpoch = (epoch: NewEpoch): void => {
       if (state.persisted.has(epochKey(epoch.campaignId, epoch.campaignVersion))) return;
       if (epochs.some((e) => e.campaignId === epoch.campaignId && e.campaignVersion === epoch.campaignVersion)) return;
@@ -817,22 +783,37 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
         continue;
       }
       const built = buildValidatedPackRegistry(ordered, context.kinds);
-      if (!built.ok || built.value === undefined) return err({ code: "pack_invalid", errors: errorsOf(built.errors) });
+      if (!built.ok || built.value === undefined) {
+        const refused = invalid(campaignId, { code: "pack_invalid", errors: errorsOf(built.errors) });
+        if (refused !== undefined) return refused;
+        continue;
+      }
       const published = scratch.publish(built.value);
-      if (!published.ok) return err({ code: "pack_invalid", errors: errorsOf(published.errors) });
+      if (!published.ok) {
+        const refused = invalid(campaignId, { code: "pack_invalid", errors: errorsOf(published.errors) });
+        if (refused !== undefined) return refused;
+        continue;
+      }
       const version = built.value.campaigns.get(campaignId)?.version;
       const epoch = version === undefined ? undefined : scratch.stored(campaignId, version);
       if (version === undefined || epoch === undefined) {
-        return err({ code: "pack_invalid", errors: [{ code: "campaign_missing", messageKey: "campaign_missing", path: campaignId } as ValidationError] });
+        const refused = invalid(campaignId, {
+          code: "pack_invalid",
+          errors: [{ code: "campaign_missing", messageKey: "campaign_missing", path: campaignId } as ValidationError],
+        });
+        if (refused !== undefined) return refused;
+        continue;
       }
       // The live archive is the last word on what a key means (invariant 133): one it holds with
       // other content is refused before anything is written, so it never changes.
       const live = context.archive.stored(campaignId, version);
       if (live !== undefined && live.digest !== epoch.digest) {
-        return err({
+        const refused = invalid(campaignId, {
           code: "pack_invalid",
           errors: [{ code: "content_version_conflict", messageKey: "core.reason.content_version_conflict", path: campaignId } as ValidationError],
         });
+        if (refused !== undefined) return refused;
+        continue;
       }
       addEpoch({
         campaignId,
@@ -844,6 +825,85 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
       });
       point({ campaignId, state: "live", campaignVersion: version });
     }
+    return ok({ epochs, pointers });
+  }
+
+  async function publishNow(submission: PackSubmission): Promise<Outcome<PublishReceipt, CatalogueRefusal>> {
+    // A change committed without the lock could race another process's lane.
+    if (suspended) return err({ code: "storage_failure" });
+    if (reloadOwed) {
+      const reloaded = await reloadNow();
+      if (!reloaded.ok) return err({ code: "storage_failure" });
+    }
+    const { pack } = submission;
+    const digest = canonicalDigest(submission.body);
+
+    // A pack id stays with the account that first published it (invariant 134), checked before
+    // the replay so another account never reads this one's receipt.
+    const owner = state.owners.get(pack.id);
+    if (owner !== undefined && !sameOwner(owner, submission.publisher)) return err({ code: "pack_id_taken" });
+
+    // A version names one digest forever (invariant 133): the same bytes answer the original
+    // receipt and write nothing; other bytes are refused.
+    const stored = state.versions.get(epochKey(pack.id, pack.version));
+    if (stored !== undefined) {
+      if (stored.digest !== digest) return err({ code: "version_exists" });
+      const campaigns = [...campaignIds(pack)].sort();
+      return ok({
+        packId: pack.id,
+        version: pack.version,
+        publishSeq: stored.publishSeq,
+        live: !suspended && campaigns.every((campaignId) => snapshot.status(campaignId)?.state === "live"),
+        replayed: true,
+        campaigns,
+      });
+    }
+
+    // A taken-down pack id accepts no version (invariant 147).
+    if (state.takenDown.has(pack.id)) return err({ code: "pack_taken_down" });
+
+    const previous = state.live.get(pack.id);
+
+    // A new version of a live pack does not raise the count; any other publish does (invariant
+    // 149). Both reads come from the store, so a count it cannot read refuses before anything is
+    // written.
+    if (previous === undefined) {
+      const limits = await context.store.limits(submission.publisher);
+      if (!limits.ok) return err({ code: "storage_failure" });
+      const live = await context.store.liveCount(submission.publisher);
+      if (!live.ok) return err({ code: "storage_failure" });
+      if (live.value >= limits.value.packsLive) return err({ code: "pack_limit_reached", limit: limits.value.packsLive });
+    }
+    // A dependency is pinned to an exact version, current or not, and never a taken-down pack's;
+    // the candidate finds itself.
+    const found = lookupIn(state.packs, state.takenDown);
+    const lookup: PackLookup = (ref) => (ref.id === pack.id && ref.version === pack.version ? pack : found(ref));
+    const closure = dependencyClosure(pack, lookup);
+    if (closure.missing.length > 0) return err({ code: "dependency_unavailable", missing: closure.missing });
+
+    // The touched set (control flow §1, 4.4): the campaigns the pack carries and attaches to, those
+    // its previous version reached, and those of every live pack whose closure includes it.
+    const touched = new Set<string>([...reachedBy(pack), ...(previous ? reachedBy(previous.pack) : [])]);
+    for (const entry of state.live.values()) {
+      if (entry.packId === pack.id) continue;
+      const reached = dependencyClosure(entry.pack, lookup);
+      if ([...reached.packs, ...reached.missing].some((ref) => ref.id === pack.id)) {
+        for (const campaignId of reachedBy(entry.pack)) touched.add(campaignId);
+      }
+    }
+    const candidate: LivePackVersion = {
+      packId: pack.id,
+      version: pack.version,
+      publishSeq: Number.MAX_SAFE_INTEGER,
+      pack,
+      owner: submission.publisher,
+    };
+    const liveAfter = [...[...state.live.values()].filter((entry) => entry.packId !== pack.id), candidate];
+    const resolved = resolveCatalogue(liveAfter, context.builtIn, touched, lookup);
+
+    const prepared = prepare(touched, resolved, liveAfter, lookup, "refuse");
+    if (!prepared.ok) return prepared;
+    const { epochs, pointers } = prepared.value;
 
     let committed: Awaited<ReturnType<CatalogueStore["commit"]>>;
     try {
@@ -889,6 +949,7 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
         versions: new Map(state.versions).set(epochKey(pack.id, pack.version), { digest, publishSeq: changeSeq }),
         packs: new Map(state.packs).set(epochKey(pack.id, pack.version), pack),
         owners: new Map(state.owners).set(pack.id, owner ?? submission.publisher),
+        takenDown: state.takenDown,
         pointers: new Map(state.pointers),
         paused: new Set(state.paused),
         persisted: new Set(state.persisted),
@@ -912,11 +973,116 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     return ok(receipt(pack, changeSeq, !suspended, touched));
   }
 
+  /** The receipt a take-down answers: the campaigns whose pointer it wrote, by the state it left
+   *  them in. A repeat reads the same rows, so it answers what the first did while no later change
+   *  has moved one of them. */
+  function takeDownReceipt(packId: string, changeSeq: number, live: boolean): TakeDownReceipt {
+    const fellBack: string[] = [];
+    const withdrawn: string[] = [];
+    for (const [campaignId, pointer] of state.pointers) {
+      if (pointer.changeSeq !== changeSeq) continue;
+      (pointer.state === "live" ? fellBack : withdrawn).push(campaignId);
+    }
+    return { packId, changeSeq, live, fellBack: fellBack.sort(byString), withdrawn: withdrawn.sort(byString) };
+  }
+
+  async function takeDownNow(packId: string, actor: OwnerKey): Promise<Outcome<TakeDownReceipt, CatalogueRefusal>> {
+    if (suspended) return err({ code: "storage_failure" });
+    if (reloadOwed) {
+      const reloaded = await reloadNow();
+      if (!reloaded.ok) return err({ code: "storage_failure" });
+    }
+    // A built-in campaign has no pack row, so no take-down names it (invariant 146).
+    if (!state.owners.has(packId)) return err({ code: "unknown_pack" });
+    const down = state.takenDown.get(packId);
+    if (down !== undefined) {
+      const written = [...state.pointers].filter(([, pointer]) => pointer.changeSeq === down).map(([campaignId]) => campaignId);
+      return ok(takeDownReceipt(packId, down, !suspended && written.every((campaignId) => !state.paused.has(campaignId))));
+    }
+
+    // The touched set (control flow §2): the campaigns the pack's current version carries and
+    // attaches to, and those of every live pack whose closure includes any version of it.
+    const before = lookupIn(state.packs, state.takenDown);
+    const takenDown = new Map(state.takenDown).set(packId, Number.MAX_SAFE_INTEGER);
+    const lookup = lookupIn(state.packs, takenDown);
+    const current = state.live.get(packId);
+    const touched = new Set<string>(current === undefined ? [] : reachedBy(current.pack));
+    for (const entry of state.live.values()) {
+      if (entry.packId === packId) continue;
+      const reached = dependencyClosure(entry.pack, before);
+      if ([...reached.packs, ...reached.missing].some((ref) => ref.id === packId)) {
+        for (const campaignId of reachedBy(entry.pack)) touched.add(campaignId);
+      }
+    }
+    const liveAfter = [...state.live.values()].filter((entry) => entry.packId !== packId);
+    const resolved = resolveCatalogue(liveAfter, context.builtIn, touched, lookup);
+    const prepared = prepare(touched, resolved, liveAfter, lookup, "withdraw");
+    if (!prepared.ok) return prepared;
+    const { epochs, pointers } = prepared.value;
+
+    let committed: Awaited<ReturnType<CatalogueStore["commit"]>>;
+    try {
+      committed = await context.store.commit({ kind: "take_down", actor, packId, epochs, pointers });
+    } catch (thrown) {
+      committed = err({ kind: "outcome_unknown" });
+      console.error("[game-service] a catalogue commit threw", thrown);
+    }
+    if (!committed.ok) {
+      if (committed.error.kind !== "outcome_unknown") return err({ code: "storage_failure" });
+      pauseAfterFault(touched, snapshot.generation, { packId, takeDown: true, cause: "outcome_unknown" });
+      return err({ code: "outcome_unknown" });
+    }
+    const changeSeq = committed.value.changeSeq;
+    const fellBack = pointers.filter((pointer) => pointer.state === "live").map((pointer) => pointer.campaignId).sort(byString);
+    const withdrawn = pointers.filter((pointer) => pointer.state === "withdrawn").map((pointer) => pointer.campaignId).sort(byString);
+    const answer = (live: boolean): TakeDownReceipt => ({ packId, changeSeq, live, fellBack, withdrawn });
+
+    // Activated as a publish is (invariant 141); no epoch leaves the archive or the store (invariant 144).
+    try {
+      const restoredEpochs: StoredEpoch[] = [];
+      for (const epoch of epochs) {
+        if (context.archive.stored(epoch.campaignId, epoch.campaignVersion) !== undefined) continue;
+        const restored = context.archive.restore(asStored(epoch.stored));
+        if (restored.outcome !== "restored") {
+          pauseAfterFault(touched, changeSeq, { packId, takeDown: true, epoch: restored.ref, outcome: restored.outcome });
+          return ok(answer(false));
+        }
+        restoredEpochs.push(asStored(epoch.stored));
+      }
+      const live = new Map(state.live);
+      live.delete(packId);
+      const next: LoadedState = {
+        live,
+        versions: state.versions,
+        packs: state.packs,
+        owners: state.owners,
+        takenDown: new Map(state.takenDown).set(packId, changeSeq),
+        pointers: new Map(state.pointers),
+        paused: new Set(state.paused),
+        persisted: new Set(state.persisted),
+        held: [...state.held, ...restoredEpochs],
+        generation: changeSeq,
+      };
+      for (const epoch of epochs) next.persisted.add(epochKey(epoch.campaignId, epoch.campaignVersion));
+      for (const pointer of pointers) {
+        next.pointers.set(pointer.campaignId, { state: pointer.state, campaignVersion: pointer.campaignVersion, changeSeq });
+      }
+      const built = buildSnapshot(context, next);
+      state = next;
+      if (!suspended) snapshot = built;
+    } catch (thrown) {
+      pauseAfterFault(touched, changeSeq, { packId, takeDown: true, cause: thrown });
+      return ok(answer(false));
+    }
+    return ok(answer(!suspended));
+  }
+
   return {
     snapshot: () => snapshot,
     channel,
     archive: context.archive,
     publish: (submission) => inLane(() => publishNow(submission)),
+    takeDown: (packId, actor) => inLane(() => takeDownNow(packId, actor)),
     reload: () => inLane(reloadNow),
     async ownerListing(): Promise<Outcome<OwnerListing, StoreError>> {
       const rows = await context.store.loadAll();
@@ -981,9 +1147,14 @@ export function startGate(activation: Activation, storage: OwnerScopedStorage, s
       }
       const requested = typeof config === "object" && config !== null && !Array.isArray(config) ? (config as { readonly campaignId?: unknown }).campaignId : undefined;
       const campaignId = typeof requested === "string" ? requested : "";
-      // A paused campaign is refused before the engine is called (invariant 143).
-      if (activation.snapshot().status(campaignId)?.state === "paused") {
+      // A paused campaign is refused, and a withdrawn one (G4 S8), before the engine is called
+      // (invariant 143).
+      const status = activation.snapshot().status(campaignId);
+      if (status?.state === "paused") {
         return { kind: "refused", refusal: { code: "content_paused", status: 503 } };
+      }
+      if (status?.state === "withdrawn") {
+        return { kind: "refused", refusal: { code: "campaign_withdrawn", status: 410 } };
       }
       const replay = async (sessionId: string, heldCampaign: string): Promise<StartOutcome> => {
         if (heldCampaign !== campaignId) {

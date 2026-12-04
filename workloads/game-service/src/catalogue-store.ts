@@ -120,6 +120,16 @@ export function createInMemoryCatalogueStore(defaults: Limits): InMemoryCatalogu
 
   const ledger = createInMemoryLedger();
 
+  /** A change's epochs and pointers, under its sequence. */
+  const record = (change: CatalogueChange, changeSeq: number): void => {
+    for (const epoch of change.epochs) {
+      epochs.push({ ...epoch, stored: structuredClone(epoch.stored), packs: [...epoch.packs], changeSeq });
+    }
+    for (const pointer of change.pointers) {
+      pointers.set(pointer.campaignId, { ...pointer, changeSeq });
+    }
+  };
+
   return {
     ledger,
     limitsNow,
@@ -137,16 +147,27 @@ export function createInMemoryCatalogueStore(defaults: Limits): InMemoryCatalogu
     },
 
     /** Synchronous after its first line, so the change is all-or-nothing as the durable
-     *  transaction is. Only the constraints a publish can meet are checked. */
+     *  transaction is. Only the constraints a publish or a take-down can meet are checked. */
     async commit(change: CatalogueChange): Promise<Outcome<CommittedChange, CommitFailure>> {
       const held = packs.get(change.packId);
-      if (held !== undefined && ownerKey(held.owner) !== ownerKey(change.actor)) {
+      if (change.epochs.some((e) => epochs.some((h) => h.campaignId === e.campaignId && h.campaignVersion === e.campaignVersion))) {
+        return err({ kind: "refused", error: { code: "IdCollision" } });
+      }
+      if (change.kind === "take_down") {
+        // The owner takes down any member's pack; only a pack row not already taken down is marked.
+        if (held === undefined || held.takenDownSeq !== null) return err({ kind: "refused", error: { code: "IdCollision" } });
+        sequence += 1;
+        const changeSeq = sequence;
+        const committedAt = new Date();
+        packs.set(change.packId, { ...held, takenDownSeq: changeSeq, takenDownAt: committedAt });
+        record(change, changeSeq);
+        return ok({ changeSeq, committedAt });
+      }
+      // A taken-down pack accepts no version (invariant 147).
+      if (held !== undefined && (ownerKey(held.owner) !== ownerKey(change.actor) || held.takenDownSeq !== null)) {
         return err({ kind: "refused", error: { code: "IdCollision" } });
       }
       if (versions.some((row) => row.packId === change.packId && row.version === change.version)) {
-        return err({ kind: "refused", error: { code: "IdCollision" } });
-      }
-      if (change.epochs.some((e) => epochs.some((h) => h.campaignId === e.campaignId && h.campaignVersion === e.campaignVersion))) {
         return err({ kind: "refused", error: { code: "IdCollision" } });
       }
       sequence += 1;
@@ -164,12 +185,7 @@ export function createInMemoryCatalogueStore(defaults: Limits): InMemoryCatalogu
         source: change.source,
         publishedAt: committedAt,
       });
-      for (const epoch of change.epochs) {
-        epochs.push({ ...epoch, stored: structuredClone(epoch.stored), packs: [...epoch.packs], changeSeq });
-      }
-      for (const pointer of change.pointers) {
-        pointers.set(pointer.campaignId, { ...pointer, changeSeq });
-      }
+      record(change, changeSeq);
       return ok({ changeSeq, committedAt });
     },
 
