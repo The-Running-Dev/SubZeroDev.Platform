@@ -37,6 +37,8 @@ import type {
   DurableStoreConfiguration,
   EngineInstant,
   GuardedWriteOutcome,
+  ImportRecord,
+  ImportReport,
   JsonValue,
   LifecycleProbe,
   LedgerEntry,
@@ -1262,6 +1264,34 @@ export function createDurableCatalogueStore(pool: Pool, tenantId: TenantId, defa
           [tenantId],
         );
         return ok(rows.map(reportEntry));
+      } catch (error) {
+        return err(classifyStoreError(error, "other"));
+      }
+    },
+
+    async importRecord(source: string): Promise<Outcome<ImportRecord | undefined, StoreError>> {
+      try {
+        const { rows } = await pool.query<{ manifest_digest: string | null; checked_at: Date; outcome: ImportReport }>(
+          "select manifest_digest, checked_at, outcome from content_import where tenant_id = $1 and source = $2",
+          [tenantId, source],
+        );
+        const row = rows[0];
+        if (row === undefined) return ok(undefined);
+        return ok({ source, manifestDigest: row.manifest_digest, checkedAt: row.checked_at, outcome: row.outcome });
+      } catch (error) {
+        return err(classifyStoreError(error, "other"));
+      }
+    },
+
+    async writeImportRecord(record: ImportRecord): Promise<Outcome<void, StoreError>> {
+      try {
+        await pool.query(
+          "insert into content_import (tenant_id, source, manifest_digest, checked_at, outcome) values ($1, $2, $3, $4, $5) " +
+            "on conflict (tenant_id, source) do update set manifest_digest = excluded.manifest_digest, " +
+            "checked_at = excluded.checked_at, outcome = excluded.outcome",
+          [tenantId, record.source, record.manifestDigest, record.checkedAt, JSON.stringify(record.outcome)],
+        );
+        return ok(undefined);
       } catch (error) {
         return err(classifyStoreError(error, "other"));
       }

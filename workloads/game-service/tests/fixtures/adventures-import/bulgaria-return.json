@@ -1,0 +1,1254 @@
+{
+  "formatVersion": 2,
+  "catalog": {
+    "title": "The Return",
+    "description": "Return to Bulgaria through the city, the village, or a very extended hotel stay.",
+    "duration": "8–12 min per route",
+    "contentNotice": "Themes of migration, family pressure, housing, and homesickness.",
+    "featured": false
+  },
+  "campaign": {
+    "id": "bulgaria-return",
+    "version": "2.0.0",
+    "titleKey": "return.campaign.title",
+    "kindId": "story-graph",
+    "content": {
+      "descriptionKey": "return.campaign.description",
+      "variables": {
+        "route": {
+          "type": "enum",
+          "initial": "city_return",
+          "values": [
+            "city_return",
+            "village_return",
+            "temporary_return"
+          ]
+        },
+        "preparation": {
+          "type": "int",
+          "initial": 0,
+          "min": 0,
+          "max": 12,
+          "visible": true,
+          "labelKey": "return.var_preparation.label"
+        },
+        "connections": {
+          "type": "int",
+          "initial": 0,
+          "min": 0,
+          "max": 12,
+          "visible": true,
+          "labelKey": "return.var_connections.label"
+        },
+        "pressure": {
+          "type": "int",
+          "initial": 0,
+          "min": 0,
+          "max": 12,
+          "visible": true,
+          "labelKey": "return.var_pressure.label"
+        },
+        "remembered_city_return": {
+          "type": "bool",
+          "initial": false
+        },
+        "remembered_village_return": {
+          "type": "bool",
+          "initial": false
+        },
+        "remembered_temporary_return": {
+          "type": "bool",
+          "initial": false
+        }
+      },
+      "nodes": {
+        "expat_returns": {
+          "id": "expat_returns",
+          "kind": "choice",
+          "textKey": "return.expat_returns.text",
+          "choices": [
+            {
+              "id": "smile",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "route",
+                  "value": "city_return"
+                }
+              ],
+              "goto": "city_return_1",
+              "labelKey": "return.expat_returns.choice_smile"
+            },
+            {
+              "id": "explain",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "route",
+                  "value": "village_return"
+                }
+              ],
+              "goto": "village_return_1",
+              "labelKey": "return.expat_returns.choice_explain"
+            },
+            {
+              "id": "laugh",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "route",
+                  "value": "temporary_return"
+                }
+              ],
+              "goto": "temporary_return_1",
+              "labelKey": "return.expat_returns.choice_laugh"
+            },
+            {
+              "id": "accept_destiny",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "route",
+                  "value": "city_return"
+                }
+              ],
+              "goto": "city_return_1",
+              "labelKey": "return.expat_returns.choice_accept_destiny"
+            }
+          ]
+        },
+        "city_return_1": {
+          "id": "city_return_1",
+          "kind": "choice",
+          "textKey": "return.city_return_1.text",
+          "choices": [
+            {
+              "id": "city_return_listen",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "remembered_city_return",
+                  "value": true
+                },
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "city_return_event_1",
+              "labelKey": "return.city_return_1.listen"
+            },
+            {
+              "id": "city_return_push",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "remembered_city_return",
+                  "value": true
+                },
+                {
+                  "op": "increment",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "city_return_event_1",
+              "labelKey": "return.city_return_1.push"
+            }
+          ]
+        },
+        "city_return_event_1": {
+          "id": "city_return_event_1",
+          "kind": "random",
+          "textKey": "return.city_return_event_1.text",
+          "transitions": [
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "preparation",
+                  "by": 1
+                }
+              ],
+              "goto": "city_return_event_1a"
+            },
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "city_return_event_1b"
+            }
+          ]
+        },
+        "city_return_event_1a": {
+          "id": "city_return_event_1a",
+          "kind": "choice",
+          "textKey": "return.city_return_event_1a.text",
+          "choices": [
+            {
+              "id": "city_return_event_1a_proceed",
+              "goto": "city_return_2",
+              "labelKey": "return.city_return_event_1a.proceed"
+            }
+          ]
+        },
+        "city_return_event_1b": {
+          "id": "city_return_event_1b",
+          "kind": "choice",
+          "textKey": "return.city_return_event_1b.text",
+          "choices": [
+            {
+              "id": "city_return_event_1b_proceed",
+              "goto": "city_return_2",
+              "labelKey": "return.city_return_event_1b.proceed"
+            }
+          ]
+        },
+        "city_return_2": {
+          "id": "city_return_2",
+          "kind": "choice",
+          "textKey": "return.city_return_2.text",
+          "choices": [
+            {
+              "id": "city_return_prepare",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "preparation",
+                  "by": 1
+                }
+              ],
+              "goto": "city_return_event_2",
+              "labelKey": "return.city_return_2.prepare"
+            },
+            {
+              "id": "city_return_improvise",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "city_return_event_2",
+              "labelKey": "return.city_return_2.improvise"
+            }
+          ]
+        },
+        "city_return_event_2": {
+          "id": "city_return_event_2",
+          "kind": "random",
+          "textKey": "return.city_return_event_2.text",
+          "transitions": [
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "city_return_event_2a"
+            },
+            {
+              "weight": 1,
+              "goto": "city_return_event_2b"
+            }
+          ]
+        },
+        "city_return_event_2a": {
+          "id": "city_return_event_2a",
+          "kind": "choice",
+          "textKey": "return.city_return_event_2a.text",
+          "choices": [
+            {
+              "id": "city_return_event_2a_proceed",
+              "goto": "city_return_3",
+              "labelKey": "return.city_return_event_2a.proceed"
+            }
+          ]
+        },
+        "city_return_event_2b": {
+          "id": "city_return_event_2b",
+          "kind": "choice",
+          "textKey": "return.city_return_event_2b.text",
+          "choices": [
+            {
+              "id": "city_return_event_2b_proceed",
+              "goto": "city_return_3",
+              "labelKey": "return.city_return_event_2b.proceed"
+            }
+          ]
+        },
+        "city_return_3": {
+          "id": "city_return_3",
+          "kind": "choice",
+          "textKey": "return.city_return_3.text",
+          "choices": [
+            {
+              "id": "city_return_steady",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "preparation",
+                  "by": 1
+                }
+              ],
+              "goto": "city_return_4",
+              "labelKey": "return.city_return_3.steady"
+            },
+            {
+              "id": "city_return_call_in_favour",
+              "requirements": {
+                "field": "var.connections",
+                "operator": "greater_or_equal",
+                "value": 1
+              },
+              "effects": [
+                {
+                  "op": "decrement",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "city_return_4",
+              "labelKey": "return.city_return_3.favour",
+              "requirementFailKey": "return.city_return_3.favour_fail"
+            }
+          ]
+        },
+        "city_return_4": {
+          "id": "city_return_4",
+          "kind": "choice",
+          "textKey": "return.city_return_4.text",
+          "choices": [
+            {
+              "id": "choose_optimistic_return",
+              "goto": "ending_optimistic_return",
+              "labelKey": "return.city_return_4.ending_optimistic_return"
+            },
+            {
+              "id": "choose_city_with_open_eyes",
+              "showWhen": {
+                "field": "var.remembered_city_return",
+                "operator": "equals",
+                "value": true
+              },
+              "goto": "ending_city_with_open_eyes",
+              "labelKey": "return.city_return_4.ending_city_with_open_eyes"
+            },
+            {
+              "id": "choose_reverse_culture_shock_wins",
+              "goto": "ending_reverse_culture_shock_wins",
+              "labelKey": "return.city_return_4.ending_reverse_culture_shock_wins"
+            },
+            {
+              "id": "choose_becomes_the_local_expert",
+              "requirements": {
+                "field": "var.preparation",
+                "operator": "greater_or_equal",
+                "value": 2
+              },
+              "goto": "ending_becomes_the_local_expert",
+              "labelKey": "return.city_return_4.ending_becomes_the_local_expert",
+              "requirementFailKey": "return.city_return_4.ending_becomes_the_local_expert_fail"
+            },
+            {
+              "id": "choose_opens_a_business_out_of_spite",
+              "goto": "ending_opens_a_business_out_of_spite",
+              "labelKey": "return.city_return_4.ending_opens_a_business_out_of_spite"
+            }
+          ]
+        },
+        "ending_optimistic_return": {
+          "id": "ending_optimistic_return",
+          "kind": "ending",
+          "textKey": "return.ending_optimistic_return.text",
+          "endingId": "optimistic_return",
+          "outcome": "win"
+        },
+        "ending_city_with_open_eyes": {
+          "id": "ending_city_with_open_eyes",
+          "kind": "ending",
+          "textKey": "return.ending_city_with_open_eyes.text",
+          "endingId": "city_with_open_eyes",
+          "outcome": "neutral"
+        },
+        "ending_reverse_culture_shock_wins": {
+          "id": "ending_reverse_culture_shock_wins",
+          "kind": "ending",
+          "textKey": "return.ending_reverse_culture_shock_wins.text",
+          "endingId": "reverse_culture_shock_wins",
+          "outcome": "loss"
+        },
+        "ending_becomes_the_local_expert": {
+          "id": "ending_becomes_the_local_expert",
+          "kind": "ending",
+          "textKey": "return.ending_becomes_the_local_expert.text",
+          "endingId": "becomes_the_local_expert",
+          "outcome": "win"
+        },
+        "ending_opens_a_business_out_of_spite": {
+          "id": "ending_opens_a_business_out_of_spite",
+          "kind": "ending",
+          "textKey": "return.ending_opens_a_business_out_of_spite.text",
+          "endingId": "opens_a_business_out_of_spite",
+          "outcome": "neutral"
+        },
+        "village_return_1": {
+          "id": "village_return_1",
+          "kind": "choice",
+          "textKey": "return.village_return_1.text",
+          "choices": [
+            {
+              "id": "village_return_listen",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "remembered_village_return",
+                  "value": true
+                },
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "village_return_event_1",
+              "labelKey": "return.village_return_1.listen"
+            },
+            {
+              "id": "village_return_push",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "remembered_village_return",
+                  "value": true
+                },
+                {
+                  "op": "increment",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "village_return_event_1",
+              "labelKey": "return.village_return_1.push"
+            }
+          ]
+        },
+        "village_return_event_1": {
+          "id": "village_return_event_1",
+          "kind": "random",
+          "textKey": "return.village_return_event_1.text",
+          "transitions": [
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "preparation",
+                  "by": 1
+                }
+              ],
+              "goto": "village_return_event_1a"
+            },
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "village_return_event_1b"
+            }
+          ]
+        },
+        "village_return_event_1a": {
+          "id": "village_return_event_1a",
+          "kind": "choice",
+          "textKey": "return.village_return_event_1a.text",
+          "choices": [
+            {
+              "id": "village_return_event_1a_proceed",
+              "goto": "village_return_2",
+              "labelKey": "return.village_return_event_1a.proceed"
+            }
+          ]
+        },
+        "village_return_event_1b": {
+          "id": "village_return_event_1b",
+          "kind": "choice",
+          "textKey": "return.village_return_event_1b.text",
+          "choices": [
+            {
+              "id": "village_return_event_1b_proceed",
+              "goto": "village_return_2",
+              "labelKey": "return.village_return_event_1b.proceed"
+            }
+          ]
+        },
+        "village_return_2": {
+          "id": "village_return_2",
+          "kind": "choice",
+          "textKey": "return.village_return_2.text",
+          "choices": [
+            {
+              "id": "village_return_prepare",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "preparation",
+                  "by": 1
+                }
+              ],
+              "goto": "village_return_event_2",
+              "labelKey": "return.village_return_2.prepare"
+            },
+            {
+              "id": "village_return_improvise",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "village_return_event_2",
+              "labelKey": "return.village_return_2.improvise"
+            }
+          ]
+        },
+        "village_return_event_2": {
+          "id": "village_return_event_2",
+          "kind": "random",
+          "textKey": "return.village_return_event_2.text",
+          "transitions": [
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "village_return_event_2a"
+            },
+            {
+              "weight": 1,
+              "goto": "village_return_event_2b"
+            }
+          ]
+        },
+        "village_return_event_2a": {
+          "id": "village_return_event_2a",
+          "kind": "choice",
+          "textKey": "return.village_return_event_2a.text",
+          "choices": [
+            {
+              "id": "village_return_event_2a_proceed",
+              "goto": "village_return_3",
+              "labelKey": "return.village_return_event_2a.proceed"
+            }
+          ]
+        },
+        "village_return_event_2b": {
+          "id": "village_return_event_2b",
+          "kind": "choice",
+          "textKey": "return.village_return_event_2b.text",
+          "choices": [
+            {
+              "id": "village_return_event_2b_proceed",
+              "goto": "village_return_3",
+              "labelKey": "return.village_return_event_2b.proceed"
+            }
+          ]
+        },
+        "village_return_3": {
+          "id": "village_return_3",
+          "kind": "choice",
+          "textKey": "return.village_return_3.text",
+          "choices": [
+            {
+              "id": "village_return_steady",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "preparation",
+                  "by": 1
+                }
+              ],
+              "goto": "village_return_4",
+              "labelKey": "return.village_return_3.steady"
+            },
+            {
+              "id": "village_return_call_in_favour",
+              "requirements": {
+                "field": "var.connections",
+                "operator": "greater_or_equal",
+                "value": 1
+              },
+              "effects": [
+                {
+                  "op": "decrement",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "village_return_4",
+              "labelKey": "return.village_return_3.favour",
+              "requirementFailKey": "return.village_return_3.favour_fail"
+            }
+          ]
+        },
+        "village_return_4": {
+          "id": "village_return_4",
+          "kind": "choice",
+          "textKey": "return.village_return_4.text",
+          "choices": [
+            {
+              "id": "choose_settled_in_the_village",
+              "showWhen": {
+                "field": "var.remembered_village_return",
+                "operator": "equals",
+                "value": true
+              },
+              "goto": "ending_settled_in_the_village",
+              "labelKey": "return.village_return_4.ending_settled_in_the_village"
+            },
+            {
+              "id": "choose_rakia_diplomacy",
+              "goto": "ending_rakia_diplomacy",
+              "labelKey": "return.village_return_4.ending_rakia_diplomacy"
+            },
+            {
+              "id": "choose_village_adopts_you_as_project",
+              "requirements": {
+                "field": "var.preparation",
+                "operator": "greater_or_equal",
+                "value": 2
+              },
+              "goto": "ending_village_adopts_you_as_project",
+              "labelKey": "return.village_return_4.ending_village_adopts_you_as_project",
+              "requirementFailKey": "return.village_return_4.ending_village_adopts_you_as_project_fail"
+            },
+            {
+              "id": "choose_winter_defeats_you",
+              "goto": "ending_winter_defeats_you",
+              "labelKey": "return.village_return_4.ending_winter_defeats_you"
+            },
+            {
+              "id": "choose_becomes_the_new_elder",
+              "goto": "ending_becomes_the_new_elder",
+              "labelKey": "return.village_return_4.ending_becomes_the_new_elder"
+            }
+          ]
+        },
+        "ending_settled_in_the_village": {
+          "id": "ending_settled_in_the_village",
+          "kind": "ending",
+          "textKey": "return.ending_settled_in_the_village.text",
+          "endingId": "settled_in_the_village",
+          "outcome": "win"
+        },
+        "ending_rakia_diplomacy": {
+          "id": "ending_rakia_diplomacy",
+          "kind": "ending",
+          "textKey": "return.ending_rakia_diplomacy.text",
+          "endingId": "rakia_diplomacy",
+          "outcome": "win"
+        },
+        "ending_village_adopts_you_as_project": {
+          "id": "ending_village_adopts_you_as_project",
+          "kind": "ending",
+          "textKey": "return.ending_village_adopts_you_as_project.text",
+          "endingId": "village_adopts_you_as_project",
+          "outcome": "win"
+        },
+        "ending_winter_defeats_you": {
+          "id": "ending_winter_defeats_you",
+          "kind": "ending",
+          "textKey": "return.ending_winter_defeats_you.text",
+          "endingId": "winter_defeats_you",
+          "outcome": "loss"
+        },
+        "ending_becomes_the_new_elder": {
+          "id": "ending_becomes_the_new_elder",
+          "kind": "ending",
+          "textKey": "return.ending_becomes_the_new_elder.text",
+          "endingId": "becomes_the_new_elder",
+          "outcome": "win"
+        },
+        "temporary_return_1": {
+          "id": "temporary_return_1",
+          "kind": "choice",
+          "textKey": "return.temporary_return_1.text",
+          "choices": [
+            {
+              "id": "temporary_return_listen",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "remembered_temporary_return",
+                  "value": true
+                },
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "temporary_return_event_1",
+              "labelKey": "return.temporary_return_1.listen"
+            },
+            {
+              "id": "temporary_return_push",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "remembered_temporary_return",
+                  "value": true
+                },
+                {
+                  "op": "increment",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "temporary_return_event_1",
+              "labelKey": "return.temporary_return_1.push"
+            }
+          ]
+        },
+        "temporary_return_event_1": {
+          "id": "temporary_return_event_1",
+          "kind": "random",
+          "textKey": "return.temporary_return_event_1.text",
+          "transitions": [
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "preparation",
+                  "by": 1
+                }
+              ],
+              "goto": "temporary_return_event_1a"
+            },
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "temporary_return_event_1b"
+            }
+          ]
+        },
+        "temporary_return_event_1a": {
+          "id": "temporary_return_event_1a",
+          "kind": "choice",
+          "textKey": "return.temporary_return_event_1a.text",
+          "choices": [
+            {
+              "id": "temporary_return_event_1a_proceed",
+              "goto": "temporary_return_2",
+              "labelKey": "return.temporary_return_event_1a.proceed"
+            }
+          ]
+        },
+        "temporary_return_event_1b": {
+          "id": "temporary_return_event_1b",
+          "kind": "choice",
+          "textKey": "return.temporary_return_event_1b.text",
+          "choices": [
+            {
+              "id": "temporary_return_event_1b_proceed",
+              "goto": "temporary_return_2",
+              "labelKey": "return.temporary_return_event_1b.proceed"
+            }
+          ]
+        },
+        "temporary_return_2": {
+          "id": "temporary_return_2",
+          "kind": "choice",
+          "textKey": "return.temporary_return_2.text",
+          "choices": [
+            {
+              "id": "temporary_return_prepare",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "preparation",
+                  "by": 1
+                }
+              ],
+              "goto": "temporary_return_event_2",
+              "labelKey": "return.temporary_return_2.prepare"
+            },
+            {
+              "id": "temporary_return_improvise",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "temporary_return_event_2",
+              "labelKey": "return.temporary_return_2.improvise"
+            }
+          ]
+        },
+        "temporary_return_event_2": {
+          "id": "temporary_return_event_2",
+          "kind": "random",
+          "textKey": "return.temporary_return_event_2.text",
+          "transitions": [
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "temporary_return_event_2a"
+            },
+            {
+              "weight": 1,
+              "goto": "temporary_return_event_2b"
+            }
+          ]
+        },
+        "temporary_return_event_2a": {
+          "id": "temporary_return_event_2a",
+          "kind": "choice",
+          "textKey": "return.temporary_return_event_2a.text",
+          "choices": [
+            {
+              "id": "temporary_return_event_2a_proceed",
+              "goto": "temporary_return_3",
+              "labelKey": "return.temporary_return_event_2a.proceed"
+            }
+          ]
+        },
+        "temporary_return_event_2b": {
+          "id": "temporary_return_event_2b",
+          "kind": "choice",
+          "textKey": "return.temporary_return_event_2b.text",
+          "choices": [
+            {
+              "id": "temporary_return_event_2b_proceed",
+              "goto": "temporary_return_3",
+              "labelKey": "return.temporary_return_event_2b.proceed"
+            }
+          ]
+        },
+        "temporary_return_3": {
+          "id": "temporary_return_3",
+          "kind": "choice",
+          "textKey": "return.temporary_return_3.text",
+          "choices": [
+            {
+              "id": "temporary_return_steady",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "preparation",
+                  "by": 1
+                }
+              ],
+              "goto": "temporary_return_4",
+              "labelKey": "return.temporary_return_3.steady"
+            },
+            {
+              "id": "temporary_return_call_in_favour",
+              "requirements": {
+                "field": "var.connections",
+                "operator": "greater_or_equal",
+                "value": 1
+              },
+              "effects": [
+                {
+                  "op": "decrement",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "temporary_return_4",
+              "labelKey": "return.temporary_return_3.favour",
+              "requirementFailKey": "return.temporary_return_3.favour_fail"
+            }
+          ]
+        },
+        "temporary_return_4": {
+          "id": "temporary_return_4",
+          "kind": "choice",
+          "textKey": "return.temporary_return_4.text",
+          "choices": [
+            {
+              "id": "choose_exhausted_departure",
+              "goto": "ending_exhausted_departure",
+              "labelKey": "return.temporary_return_4.ending_exhausted_departure"
+            },
+            {
+              "id": "choose_home_again",
+              "showWhen": {
+                "field": "var.remembered_temporary_return",
+                "operator": "equals",
+                "value": true
+              },
+              "goto": "ending_home_again",
+              "labelKey": "return.temporary_return_4.ending_home_again"
+            },
+            {
+              "id": "choose_married_into_staying",
+              "goto": "ending_married_into_staying",
+              "labelKey": "return.temporary_return_4.ending_married_into_staying"
+            },
+            {
+              "id": "choose_the_key_gets_lost",
+              "goto": "ending_the_key_gets_lost",
+              "labelKey": "return.temporary_return_4.ending_the_key_gets_lost"
+            },
+            {
+              "id": "choose_commutes_between_two_lives",
+              "requirements": {
+                "field": "var.preparation",
+                "operator": "greater_or_equal",
+                "value": 2
+              },
+              "goto": "ending_commutes_between_two_lives",
+              "labelKey": "return.temporary_return_4.ending_commutes_between_two_lives",
+              "requirementFailKey": "return.temporary_return_4.ending_commutes_between_two_lives_fail"
+            }
+          ]
+        },
+        "ending_exhausted_departure": {
+          "id": "ending_exhausted_departure",
+          "kind": "ending",
+          "textKey": "return.ending_exhausted_departure.text",
+          "endingId": "exhausted_departure",
+          "outcome": "neutral"
+        },
+        "ending_home_again": {
+          "id": "ending_home_again",
+          "kind": "ending",
+          "textKey": "return.ending_home_again.text",
+          "endingId": "home_again",
+          "outcome": "win"
+        },
+        "ending_married_into_staying": {
+          "id": "ending_married_into_staying",
+          "kind": "ending",
+          "textKey": "return.ending_married_into_staying.text",
+          "endingId": "married_into_staying",
+          "outcome": "win"
+        },
+        "ending_the_key_gets_lost": {
+          "id": "ending_the_key_gets_lost",
+          "kind": "ending",
+          "textKey": "return.ending_the_key_gets_lost.text",
+          "endingId": "the_key_gets_lost",
+          "outcome": "loss"
+        },
+        "ending_commutes_between_two_lives": {
+          "id": "ending_commutes_between_two_lives",
+          "kind": "ending",
+          "textKey": "return.ending_commutes_between_two_lives.text",
+          "endingId": "commutes_between_two_lives",
+          "outcome": "neutral"
+        }
+      },
+      "startNodeId": "expat_returns",
+      "achievements": [
+        {
+          "id": "found_city_return_event_1a",
+          "hidden": true,
+          "condition": {
+            "field": "visited.city_return_event_1a",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "return.achievement_city_return_event_1a.name",
+          "descriptionKey": "return.achievement_city_return_event_1a.description"
+        },
+        {
+          "id": "found_city_return_event_1b",
+          "hidden": true,
+          "condition": {
+            "field": "visited.city_return_event_1b",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "return.achievement_city_return_event_1b.name",
+          "descriptionKey": "return.achievement_city_return_event_1b.description"
+        },
+        {
+          "id": "found_city_return_event_2a",
+          "hidden": true,
+          "condition": {
+            "field": "visited.city_return_event_2a",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "return.achievement_city_return_event_2a.name",
+          "descriptionKey": "return.achievement_city_return_event_2a.description"
+        },
+        {
+          "id": "found_city_return_event_2b",
+          "hidden": true,
+          "condition": {
+            "field": "visited.city_return_event_2b",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "return.achievement_city_return_event_2b.name",
+          "descriptionKey": "return.achievement_city_return_event_2b.description"
+        },
+        {
+          "id": "found_village_return_event_1a",
+          "hidden": true,
+          "condition": {
+            "field": "visited.village_return_event_1a",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "return.achievement_village_return_event_1a.name",
+          "descriptionKey": "return.achievement_village_return_event_1a.description"
+        },
+        {
+          "id": "found_village_return_event_1b",
+          "hidden": true,
+          "condition": {
+            "field": "visited.village_return_event_1b",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "return.achievement_village_return_event_1b.name",
+          "descriptionKey": "return.achievement_village_return_event_1b.description"
+        },
+        {
+          "id": "found_village_return_event_2a",
+          "hidden": true,
+          "condition": {
+            "field": "visited.village_return_event_2a",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "return.achievement_village_return_event_2a.name",
+          "descriptionKey": "return.achievement_village_return_event_2a.description"
+        },
+        {
+          "id": "found_village_return_event_2b",
+          "hidden": true,
+          "condition": {
+            "field": "visited.village_return_event_2b",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "return.achievement_village_return_event_2b.name",
+          "descriptionKey": "return.achievement_village_return_event_2b.description"
+        },
+        {
+          "id": "found_temporary_return_event_1a",
+          "hidden": true,
+          "condition": {
+            "field": "visited.temporary_return_event_1a",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "return.achievement_temporary_return_event_1a.name",
+          "descriptionKey": "return.achievement_temporary_return_event_1a.description"
+        },
+        {
+          "id": "found_temporary_return_event_1b",
+          "hidden": true,
+          "condition": {
+            "field": "visited.temporary_return_event_1b",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "return.achievement_temporary_return_event_1b.name",
+          "descriptionKey": "return.achievement_temporary_return_event_1b.description"
+        },
+        {
+          "id": "found_temporary_return_event_2a",
+          "hidden": true,
+          "condition": {
+            "field": "visited.temporary_return_event_2a",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "return.achievement_temporary_return_event_2a.name",
+          "descriptionKey": "return.achievement_temporary_return_event_2a.description"
+        },
+        {
+          "id": "found_temporary_return_event_2b",
+          "hidden": true,
+          "condition": {
+            "field": "visited.temporary_return_event_2b",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "return.achievement_temporary_return_event_2b.name",
+          "descriptionKey": "return.achievement_temporary_return_event_2b.description"
+        }
+      ]
+    },
+    "migration": {
+      "fromVersion": "1.0.0",
+      "nodeMap": {
+        "home_again": "ending_home_again"
+      }
+    }
+  },
+  "strings": {
+    "return.achievement_city_return_event_1a.description": "Discover an optional page on this route.",
+    "return.achievement_city_return_event_1a.name": "Found: the city welcome",
+    "return.achievement_city_return_event_1b.description": "Discover an optional page on this route.",
+    "return.achievement_city_return_event_1b.name": "Found: the city welcome",
+    "return.achievement_city_return_event_2a.description": "Discover an optional page on this route.",
+    "return.achievement_city_return_event_2a.name": "Found: the city welcome",
+    "return.achievement_city_return_event_2b.description": "Discover an optional page on this route.",
+    "return.achievement_city_return_event_2b.name": "Found: the city welcome",
+    "return.achievement_temporary_return_event_1a.description": "Discover an optional page on this route.",
+    "return.achievement_temporary_return_event_1a.name": "Found: the hotel ledger",
+    "return.achievement_temporary_return_event_1b.description": "Discover an optional page on this route.",
+    "return.achievement_temporary_return_event_1b.name": "Found: the hotel ledger",
+    "return.achievement_temporary_return_event_2a.description": "Discover an optional page on this route.",
+    "return.achievement_temporary_return_event_2a.name": "Found: the hotel ledger",
+    "return.achievement_temporary_return_event_2b.description": "Discover an optional page on this route.",
+    "return.achievement_temporary_return_event_2b.name": "Found: the hotel ledger",
+    "return.achievement_village_return_event_1a.description": "Discover an optional page on this route.",
+    "return.achievement_village_return_event_1a.name": "Found: the neighbour's map",
+    "return.achievement_village_return_event_1b.description": "Discover an optional page on this route.",
+    "return.achievement_village_return_event_1b.name": "Found: the neighbour's map",
+    "return.achievement_village_return_event_2a.description": "Discover an optional page on this route.",
+    "return.achievement_village_return_event_2a.name": "Found: the neighbour's map",
+    "return.achievement_village_return_event_2b.description": "Discover an optional page on this route.",
+    "return.achievement_village_return_event_2b.name": "Found: the neighbour's map",
+    "return.campaign.description": "A homecoming in three acts: arrival, reality, and the difficult art of actually staying.",
+    "return.campaign.title": "Return",
+    "return.city_return_1.listen": "Answer every question without performing expat expertise",
+    "return.city_return_1.push": "Explain how customs works 'where you were'",
+    "return.city_return_1.text": "The customs officer studies the espresso machine in your luggage as though it has personally applied for citizenship.",
+    "return.city_return_2.improvise": "Trust the photographs",
+    "return.city_return_2.prepare": "Call the landlord before viewing",
+    "return.city_return_2.text": "Your first landlord quotes the rent in euros and the nostalgia in leva. The apartment has a view of three separate parking disputes.",
+    "return.city_return_3.favour": "Call in the favour you earned",
+    "return.city_return_3.favour_fail": "No one owes you that favour yet.",
+    "return.city_return_3.steady": "Use what you prepared",
+    "return.city_return_3.text": "An old colleague offers introductions, quiet warnings, and a desk that becomes available the moment its current owner finally moves the printer.",
+    "return.city_return_4.ending_becomes_the_local_expert": "The One Who Actually Knows How Things Work",
+    "return.city_return_4.ending_becomes_the_local_expert_fail": "This ending needs more preparation.",
+    "return.city_return_4.ending_city_with_open_eyes": "The Sceptical Returner",
+    "return.city_return_4.ending_opens_a_business_out_of_spite": "Out of Sheer Stubbornness",
+    "return.city_return_4.ending_optimistic_return": "The Returner",
+    "return.city_return_4.ending_reverse_culture_shock_wins": "You Book the Return Flight",
+    "return.city_return_4.text": "A month later the city no longer feels foreign, which is not remotely the same thing as feeling easy. You decide what returning is actually going to mean.",
+    "return.city_return_event_1.text": "The day contributes its own amendment.",
+    "return.city_return_event_1a.proceed": "Keep the stamped luggage slip",
+    "return.city_return_event_1a.text": "The luggage slip gets you through a second inspection in twelve flat seconds.",
+    "return.city_return_event_1b.proceed": "Accept the officer's improvised declaration",
+    "return.city_return_event_1b.text": "A shift change restarts the entire conversation, now with chairs and considerably less patience.",
+    "return.city_return_event_2.text": "A seeded interruption arrives on schedule.",
+    "return.city_return_event_2a.proceed": "Meet the old colleague for coffee",
+    "return.city_return_event_2a.text": "Your colleague remembers the one clerk in the whole building who still answers email.",
+    "return.city_return_event_2b.proceed": "Follow a cheaper-flat lead",
+    "return.city_return_event_2b.text": "The cheaper flat is real; the bathroom is best described as an interpretive proposal.",
+    "return.ending_becomes_the_local_expert.text": "The One Who Actually Knows How Things Work\n\nWord spreads that you can navigate both worlds. Friends start forwarding you their parents' paperwork, their cousins' visa questions, their own confused feelings about leaving. You become, unofficially, the neighbourhood's foreign office.",
+    "return.ending_becomes_the_new_elder.text": "The Person Who Actually Answers Questions Now\n\nSomewhere between fixing the well and mediating the fence dispute, you become the person the village calls first. Nobody voted on this. It happened anyway.",
+    "return.ending_city_with_open_eyes.text": "The Sceptical Returner\n\nYou stay without pretending the city is perfect, or that abroad ever quite was either.",
+    "return.ending_commutes_between_two_lives.text": "A Life With Two Departure Boards\n\nYou never fully choose. Flights get booked, the hotel keeps a room ready, and eventually the receptionist stops asking when you're leaving — she just asks which terminal.",
+    "return.ending_exhausted_departure.text": "The Open Return Ticket\n\nYou leave exhausted, keeping the key anyway. Some decisions need distance before they become answers.",
+    "return.ending_home_again.text": "Home Again\n\nThe questions become routine, the advice ambient, and even the mechanic's recommendation useful. You stay.",
+    "return.ending_married_into_staying.text": "An Aunt's Plan, Executed Flawlessly\n\nThe 'coffee with a family friend' your aunt arranged turns out to be exactly what it looked like. You are still slightly annoyed about the manipulation. You are also, undeniably, staying.",
+    "return.ending_opens_a_business_out_of_spite.text": "Out of Sheer Stubbornness\n\nTired of explaining why 'it's just different abroad,' you open a small business built entirely on doing one thing properly. It survives, mostly on the reputation of being the one place in the neighbourhood that answers the phone.",
+    "return.ending_optimistic_return.text": "The Returner\n\nYou build a life from old streets and new boundaries. Home becomes a verb again, slowly, on its own schedule.",
+    "return.ending_rakia_diplomacy.text": "Settled Over Rakia\n\nA boundary dispute that has run for three generations ends over a bottle of the neighbour's homemade rakia and a hand-drawn map, redrawn this time by consensus.",
+    "return.ending_reverse_culture_shock_wins.text": "You Book the Return Flight\n\nSix months in, you realize you miss the queue discipline, the weather complaints, and, inexplicably, the customer service. You book a one-way ticket back and tell everyone it's temporary.",
+    "return.ending_settled_in_the_village.text": "A Light in the Village\n\nYou stay. The roof holds, the neighbours knock, and the silence finally includes you.",
+    "return.ending_the_key_gets_lost.text": "The Apartment You Never Quite Took\n\nYou misplace the key somewhere between two airports and three time zones. Nobody mentions it again, which somehow feels worse than if they had.",
+    "return.ending_village_adopts_you_as_project.text": "The Whole Village Renovates Your Roof\n\nWord gets around that you're 'the one who came back.' Within a week, half the village has an opinion about your roof and a third of them show up to fix it, unasked, for lunch and gossip.",
+    "return.ending_winter_defeats_you.text": "One Winter Was Enough\n\nThe wood runs out in February, the road ices over, and the nearest working shop is forty minutes away with chains on the tyres. You leave before spring, quietly, and don't quite explain why.",
+    "return.expat_returns.choice_accept_destiny": "Accept your destiny and stay in the city",
+    "return.expat_returns.choice_explain": "Explain nothing; take the village road",
+    "return.expat_returns.choice_laugh": "Laugh and book a room for one more week",
+    "return.expat_returns.choice_smile": "Smile and try the city again",
+    "return.expat_returns.text": "After years abroad, you land at Sofia Airport with two suitcases and a theory that coming home will be simpler than leaving was. Customs, family, and the taxi rank outside have all prepared counterarguments.",
+    "return.temporary_return_1.listen": "Ask the receptionist what changed",
+    "return.temporary_return_1.push": "Keep the booking strictly temporary",
+    "return.temporary_return_1.text": "The hotel receptionist recognizes your accent, silently upgrades her opinion of you, and asks — not unkindly — when exactly you're leaving again.",
+    "return.temporary_return_2.improvise": "Open the airline app instead",
+    "return.temporary_return_2.prepare": "Inspect the apartment key",
+    "return.temporary_return_2.text": "Family lunches expand to occupy every decision you had quietly postponed while abroad.",
+    "return.temporary_return_3.favour": "Call in the favour you earned",
+    "return.temporary_return_3.favour_fail": "No one owes you that favour yet.",
+    "return.temporary_return_3.steady": "Use what you prepared",
+    "return.temporary_return_3.text": "A return ticket sits open in your inbox while an aunt calmly leaves a spare apartment key beside your coffee, saying nothing.",
+    "return.temporary_return_4.ending_commutes_between_two_lives": "A Life With Two Departure Boards",
+    "return.temporary_return_4.ending_commutes_between_two_lives_fail": "This ending needs more preparation.",
+    "return.temporary_return_4.ending_exhausted_departure": "The Open Return Ticket",
+    "return.temporary_return_4.ending_home_again": "Home Again",
+    "return.temporary_return_4.ending_married_into_staying": "An Aunt's Plan, Executed Flawlessly",
+    "return.temporary_return_4.ending_the_key_gets_lost": "The Apartment You Never Quite Took",
+    "return.temporary_return_4.text": "The final morning arrives without resolving whether departure is failure, wisdom, or simply one more route home.",
+    "return.temporary_return_event_1.text": "The day contributes its own amendment.",
+    "return.temporary_return_event_1a.proceed": "Write down the family promises",
+    "return.temporary_return_event_1a.text": "The old hotel ledger still carries your family's name, from a wedding in 1986.",
+    "return.temporary_return_event_1b.proceed": "Let lunch decide the afternoon",
+    "return.temporary_return_event_1b.text": "A conference fills the hotel and quietly relocates you to a room above the kitchen.",
+    "return.temporary_return_event_2.text": "A seeded interruption arrives on schedule.",
+    "return.temporary_return_event_2a.proceed": "Walk the neighbourhood at dawn",
+    "return.temporary_return_event_2a.text": "The apartment is small, sunny, and legally entangled only in the ordinary, survivable ways.",
+    "return.temporary_return_event_2b.proceed": "Take one last airport taxi",
+    "return.temporary_return_event_2b.text": "The taxi driver delivers a complete economic forecast before you even reach the ring road.",
+    "return.var_connections.label": "Old Connections",
+    "return.var_preparation.label": "Local Knowledge",
+    "return.var_pressure.label": "Homesickness",
+    "return.village_return_1.listen": "Listen to the neighbour's full history",
+    "return.village_return_1.push": "Start repairs before anyone can advise you",
+    "return.village_return_1.text": "The village house is beautiful from the road and urgently educational from inside. A neighbour arrives before the electricity does, carrying opinions and a flashlight.",
+    "return.village_return_2.improvise": "Buy tiles and hope",
+    "return.village_return_2.prepare": "Check the deeds before the roof",
+    "return.village_return_2.text": "The well works, the roof mostly works, and four relatives disagree, at volume, about which wall technically belongs to whom.",
+    "return.village_return_3.favour": "Call in the favour you earned",
+    "return.village_return_3.favour_fail": "No one owes you that favour yet.",
+    "return.village_return_3.steady": "Use what you prepared",
+    "return.village_return_3.text": "You trade a full day of clearing weeds for a hand-drawn map of pipes, boundaries, and several decades of grudges.",
+    "return.village_return_4.ending_becomes_the_new_elder": "The Person Who Actually Answers Questions Now",
+    "return.village_return_4.ending_rakia_diplomacy": "Settled Over Rakia",
+    "return.village_return_4.ending_settled_in_the_village": "A Light in the Village",
+    "return.village_return_4.ending_village_adopts_you_as_project": "The Whole Village Renovates Your Roof",
+    "return.village_return_4.ending_village_adopts_you_as_project_fail": "This ending needs more preparation.",
+    "return.village_return_4.ending_winter_defeats_you": "One Winter Was Enough",
+    "return.village_return_4.text": "Winter makes the village honest. The quiet is generous; the distance to literally everything is not.",
+    "return.village_return_event_1.text": "The day contributes its own amendment.",
+    "return.village_return_event_1a.proceed": "Photograph the map",
+    "return.village_return_event_1a.text": "The map reveals a stopcock hidden beneath a plum tree under two decades of leaves.",
+    "return.village_return_event_1b.proceed": "Follow the pipe that sounds least theoretical",
+    "return.village_return_event_1b.text": "The first pipe you touch introduces itself by flooding the pantry with real enthusiasm.",
+    "return.village_return_event_2.text": "A seeded interruption arrives on schedule.",
+    "return.village_return_event_2a.proceed": "Ask who has the tractor",
+    "return.village_return_event_2a.text": "The tractor owner arrives with rope, coffee, and absolutely no interest in payment.",
+    "return.village_return_event_2b.proceed": "Wait for the mobile shop",
+    "return.village_return_event_2b.text": "The mobile shop skips Tuesday, because locally, Tuesday has quietly become Wednesday."
+  }
+}

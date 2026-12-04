@@ -390,8 +390,7 @@ Acceptance:
 Out of scope: notifying the owner outside the route.
 
 ## S11 — Adventures' campaigns arrive by scheduled import
-**Status:** in progress
-Status: todo
+**Status:** shipped
 
 Delivers: game-service keeps Adventures' published campaigns in its catalogue without a hand-made
 upload, through the same validation and lane as an upload, and never undoes the owner's take-down.
@@ -427,7 +426,7 @@ Acceptance:
 Out of scope: changing Adventures' own publishing path or its repositories (brief, Non-goals).
 
 ## S12 — G4 serves in production, and its documentation says so
-**Status:** queued
+**Status:** in progress
 Status: todo
 
 Delivers: the owner signs in through the operators realm against the live game-api, Adventures'

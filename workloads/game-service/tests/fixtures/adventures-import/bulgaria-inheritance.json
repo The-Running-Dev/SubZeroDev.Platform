@@ -1,0 +1,1276 @@
+{
+  "formatVersion": 2,
+  "catalog": {
+    "title": "Inheritance",
+    "description": "Family property, evidence, neighbours, court, and tomato-adjacent law — now with considerably more ways the tomatoes can end up owned.",
+    "duration": "10–15 min per route",
+    "contentNotice": "Family conflict, police and court proceedings, property damage, bribery-adjacent humor, and abandonment.",
+    "featured": false
+  },
+  "campaign": {
+    "id": "bulgaria-inheritance",
+    "version": "2.0.0",
+    "titleKey": "inheritance.campaign.title",
+    "kindId": "story-graph",
+    "content": {
+      "descriptionKey": "inheritance.campaign.description",
+      "variables": {
+        "route": {
+          "type": "enum",
+          "initial": "records_route",
+          "values": [
+            "records_route",
+            "neighbour_route",
+            "police_route"
+          ]
+        },
+        "preparation": {
+          "type": "int",
+          "initial": 0,
+          "min": 0,
+          "max": 12,
+          "visible": true,
+          "labelKey": "inheritance.var_preparation.label"
+        },
+        "connections": {
+          "type": "int",
+          "initial": 0,
+          "min": 0,
+          "max": 12,
+          "visible": true,
+          "labelKey": "inheritance.var_connections.label"
+        },
+        "pressure": {
+          "type": "int",
+          "initial": 0,
+          "min": 0,
+          "max": 12,
+          "visible": true,
+          "labelKey": "inheritance.var_pressure.label"
+        },
+        "remembered_records_route": {
+          "type": "bool",
+          "initial": false
+        },
+        "remembered_neighbour_route": {
+          "type": "bool",
+          "initial": false
+        },
+        "remembered_police_route": {
+          "type": "bool",
+          "initial": false
+        }
+      },
+      "nodes": {
+        "property_inheritance": {
+          "id": "property_inheritance",
+          "kind": "choice",
+          "textKey": "inheritance.property_inheritance.text",
+          "choices": [
+            {
+              "id": "request_records",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "route",
+                  "value": "records_route"
+                }
+              ],
+              "goto": "records_route_1",
+              "labelKey": "inheritance.property_inheritance.choice_request_records"
+            },
+            {
+              "id": "call_mother",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "route",
+                  "value": "neighbour_route"
+                }
+              ],
+              "goto": "neighbour_route_1",
+              "labelKey": "inheritance.property_inheritance.choice_call_mother"
+            },
+            {
+              "id": "cut_padlock",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "route",
+                  "value": "police_route"
+                }
+              ],
+              "goto": "police_route_1",
+              "labelKey": "inheritance.property_inheritance.choice_cut_padlock"
+            },
+            {
+              "id": "consult_lawyer",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "route",
+                  "value": "records_route"
+                }
+              ],
+              "goto": "records_route_1",
+              "labelKey": "inheritance.property_inheritance.choice_consult_lawyer"
+            },
+            {
+              "id": "accept_tomato_logic",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "route",
+                  "value": "neighbour_route"
+                }
+              ],
+              "goto": "neighbour_route_1",
+              "labelKey": "inheritance.property_inheritance.choice_accept_tomato_logic"
+            }
+          ]
+        },
+        "records_route_1": {
+          "id": "records_route_1",
+          "kind": "choice",
+          "textKey": "inheritance.records_route_1.text",
+          "choices": [
+            {
+              "id": "records_route_listen",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "remembered_records_route",
+                  "value": true
+                },
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "records_route_event_1",
+              "labelKey": "inheritance.records_route_1.listen"
+            },
+            {
+              "id": "records_route_push",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "remembered_records_route",
+                  "value": true
+                },
+                {
+                  "op": "increment",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "records_route_event_1",
+              "labelKey": "inheritance.records_route_1.push"
+            }
+          ]
+        },
+        "records_route_event_1": {
+          "id": "records_route_event_1",
+          "kind": "random",
+          "textKey": "inheritance.records_route_event_1.text",
+          "transitions": [
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "preparation",
+                  "by": 1
+                }
+              ],
+              "goto": "records_route_event_1a"
+            },
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "records_route_event_1b"
+            }
+          ]
+        },
+        "records_route_event_1a": {
+          "id": "records_route_event_1a",
+          "kind": "choice",
+          "textKey": "inheritance.records_route_event_1a.text",
+          "choices": [
+            {
+              "id": "records_route_event_1a_proceed",
+              "goto": "records_route_2",
+              "labelKey": "inheritance.records_route_event_1a.proceed"
+            }
+          ]
+        },
+        "records_route_event_1b": {
+          "id": "records_route_event_1b",
+          "kind": "choice",
+          "textKey": "inheritance.records_route_event_1b.text",
+          "choices": [
+            {
+              "id": "records_route_event_1b_proceed",
+              "goto": "records_route_2",
+              "labelKey": "inheritance.records_route_event_1b.proceed"
+            }
+          ]
+        },
+        "records_route_2": {
+          "id": "records_route_2",
+          "kind": "choice",
+          "textKey": "inheritance.records_route_2.text",
+          "choices": [
+            {
+              "id": "records_route_prepare",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "preparation",
+                  "by": 1
+                }
+              ],
+              "goto": "records_route_event_2",
+              "labelKey": "inheritance.records_route_2.prepare"
+            },
+            {
+              "id": "records_route_improvise",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "records_route_event_2",
+              "labelKey": "inheritance.records_route_2.improvise"
+            }
+          ]
+        },
+        "records_route_event_2": {
+          "id": "records_route_event_2",
+          "kind": "random",
+          "textKey": "inheritance.records_route_event_2.text",
+          "transitions": [
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "records_route_event_2a"
+            },
+            {
+              "weight": 1,
+              "goto": "records_route_event_2b"
+            }
+          ]
+        },
+        "records_route_event_2a": {
+          "id": "records_route_event_2a",
+          "kind": "choice",
+          "textKey": "inheritance.records_route_event_2a.text",
+          "choices": [
+            {
+              "id": "records_route_event_2a_proceed",
+              "goto": "records_route_3",
+              "labelKey": "inheritance.records_route_event_2a.proceed"
+            }
+          ]
+        },
+        "records_route_event_2b": {
+          "id": "records_route_event_2b",
+          "kind": "choice",
+          "textKey": "inheritance.records_route_event_2b.text",
+          "choices": [
+            {
+              "id": "records_route_event_2b_proceed",
+              "goto": "records_route_3",
+              "labelKey": "inheritance.records_route_event_2b.proceed"
+            }
+          ]
+        },
+        "records_route_3": {
+          "id": "records_route_3",
+          "kind": "choice",
+          "textKey": "inheritance.records_route_3.text",
+          "choices": [
+            {
+              "id": "records_route_steady",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "preparation",
+                  "by": 1
+                }
+              ],
+              "goto": "records_route_4",
+              "labelKey": "inheritance.records_route_3.steady"
+            },
+            {
+              "id": "records_route_call_in_favour",
+              "requirements": {
+                "field": "var.connections",
+                "operator": "greater_or_equal",
+                "value": 1
+              },
+              "effects": [
+                {
+                  "op": "decrement",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "records_route_4",
+              "labelKey": "inheritance.records_route_3.favour",
+              "requirementFailKey": "inheritance.records_route_3.favour_fail"
+            }
+          ]
+        },
+        "records_route_4": {
+          "id": "records_route_4",
+          "kind": "choice",
+          "textKey": "inheritance.records_route_4.text",
+          "choices": [
+            {
+              "id": "choose_court_victory",
+              "goto": "ending_court_victory",
+              "labelKey": "inheritance.records_route_4.ending_court_victory"
+            },
+            {
+              "id": "choose_family_peace",
+              "showWhen": {
+                "field": "var.remembered_records_route",
+                "operator": "equals",
+                "value": true
+              },
+              "goto": "ending_family_peace",
+              "labelKey": "inheritance.records_route_4.ending_family_peace"
+            },
+            {
+              "id": "choose_lawyer_bills_more_than_the_land_is_worth",
+              "goto": "ending_lawyer_bills_more_than_the_land_is_worth",
+              "labelKey": "inheritance.records_route_4.ending_lawyer_bills_more_than_the_land_is_worth"
+            },
+            {
+              "id": "choose_the_missing_deed_names_someone_else",
+              "goto": "ending_the_missing_deed_names_someone_else",
+              "labelKey": "inheritance.records_route_4.ending_the_missing_deed_names_someone_else"
+            },
+            {
+              "id": "choose_archivist_becomes_family_friend",
+              "requirements": {
+                "field": "var.preparation",
+                "operator": "greater_or_equal",
+                "value": 2
+              },
+              "goto": "ending_archivist_becomes_family_friend",
+              "labelKey": "inheritance.records_route_4.ending_archivist_becomes_family_friend",
+              "requirementFailKey": "inheritance.records_route_4.ending_archivist_becomes_family_friend_fail"
+            }
+          ]
+        },
+        "ending_court_victory": {
+          "id": "ending_court_victory",
+          "kind": "ending",
+          "textKey": "inheritance.ending_court_victory.text",
+          "endingId": "court_victory",
+          "outcome": "win"
+        },
+        "ending_family_peace": {
+          "id": "ending_family_peace",
+          "kind": "ending",
+          "textKey": "inheritance.ending_family_peace.text",
+          "endingId": "family_peace",
+          "outcome": "win"
+        },
+        "ending_lawyer_bills_more_than_the_land_is_worth": {
+          "id": "ending_lawyer_bills_more_than_the_land_is_worth",
+          "kind": "ending",
+          "textKey": "inheritance.ending_lawyer_bills_more_than_the_land_is_worth.text",
+          "endingId": "lawyer_bills_more_than_the_land_is_worth",
+          "outcome": "loss"
+        },
+        "ending_the_missing_deed_names_someone_else": {
+          "id": "ending_the_missing_deed_names_someone_else",
+          "kind": "ending",
+          "textKey": "inheritance.ending_the_missing_deed_names_someone_else.text",
+          "endingId": "the_missing_deed_names_someone_else",
+          "outcome": "loss"
+        },
+        "ending_archivist_becomes_family_friend": {
+          "id": "ending_archivist_becomes_family_friend",
+          "kind": "ending",
+          "textKey": "inheritance.ending_archivist_becomes_family_friend.text",
+          "endingId": "archivist_becomes_family_friend",
+          "outcome": "win"
+        },
+        "neighbour_route_1": {
+          "id": "neighbour_route_1",
+          "kind": "choice",
+          "textKey": "inheritance.neighbour_route_1.text",
+          "choices": [
+            {
+              "id": "neighbour_route_listen",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "remembered_neighbour_route",
+                  "value": true
+                },
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "neighbour_route_event_1",
+              "labelKey": "inheritance.neighbour_route_1.listen"
+            },
+            {
+              "id": "neighbour_route_push",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "remembered_neighbour_route",
+                  "value": true
+                },
+                {
+                  "op": "increment",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "neighbour_route_event_1",
+              "labelKey": "inheritance.neighbour_route_1.push"
+            }
+          ]
+        },
+        "neighbour_route_event_1": {
+          "id": "neighbour_route_event_1",
+          "kind": "random",
+          "textKey": "inheritance.neighbour_route_event_1.text",
+          "transitions": [
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "preparation",
+                  "by": 1
+                }
+              ],
+              "goto": "neighbour_route_event_1a"
+            },
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "neighbour_route_event_1b"
+            }
+          ]
+        },
+        "neighbour_route_event_1a": {
+          "id": "neighbour_route_event_1a",
+          "kind": "choice",
+          "textKey": "inheritance.neighbour_route_event_1a.text",
+          "choices": [
+            {
+              "id": "neighbour_route_event_1a_proceed",
+              "goto": "neighbour_route_2",
+              "labelKey": "inheritance.neighbour_route_event_1a.proceed"
+            }
+          ]
+        },
+        "neighbour_route_event_1b": {
+          "id": "neighbour_route_event_1b",
+          "kind": "choice",
+          "textKey": "inheritance.neighbour_route_event_1b.text",
+          "choices": [
+            {
+              "id": "neighbour_route_event_1b_proceed",
+              "goto": "neighbour_route_2",
+              "labelKey": "inheritance.neighbour_route_event_1b.proceed"
+            }
+          ]
+        },
+        "neighbour_route_2": {
+          "id": "neighbour_route_2",
+          "kind": "choice",
+          "textKey": "inheritance.neighbour_route_2.text",
+          "choices": [
+            {
+              "id": "neighbour_route_prepare",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "preparation",
+                  "by": 1
+                }
+              ],
+              "goto": "neighbour_route_event_2",
+              "labelKey": "inheritance.neighbour_route_2.prepare"
+            },
+            {
+              "id": "neighbour_route_improvise",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "neighbour_route_event_2",
+              "labelKey": "inheritance.neighbour_route_2.improvise"
+            }
+          ]
+        },
+        "neighbour_route_event_2": {
+          "id": "neighbour_route_event_2",
+          "kind": "random",
+          "textKey": "inheritance.neighbour_route_event_2.text",
+          "transitions": [
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "neighbour_route_event_2a"
+            },
+            {
+              "weight": 1,
+              "goto": "neighbour_route_event_2b"
+            }
+          ]
+        },
+        "neighbour_route_event_2a": {
+          "id": "neighbour_route_event_2a",
+          "kind": "choice",
+          "textKey": "inheritance.neighbour_route_event_2a.text",
+          "choices": [
+            {
+              "id": "neighbour_route_event_2a_proceed",
+              "goto": "neighbour_route_3",
+              "labelKey": "inheritance.neighbour_route_event_2a.proceed"
+            }
+          ]
+        },
+        "neighbour_route_event_2b": {
+          "id": "neighbour_route_event_2b",
+          "kind": "choice",
+          "textKey": "inheritance.neighbour_route_event_2b.text",
+          "choices": [
+            {
+              "id": "neighbour_route_event_2b_proceed",
+              "goto": "neighbour_route_3",
+              "labelKey": "inheritance.neighbour_route_event_2b.proceed"
+            }
+          ]
+        },
+        "neighbour_route_3": {
+          "id": "neighbour_route_3",
+          "kind": "choice",
+          "textKey": "inheritance.neighbour_route_3.text",
+          "choices": [
+            {
+              "id": "neighbour_route_steady",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "preparation",
+                  "by": 1
+                }
+              ],
+              "goto": "neighbour_route_4",
+              "labelKey": "inheritance.neighbour_route_3.steady"
+            },
+            {
+              "id": "neighbour_route_call_in_favour",
+              "requirements": {
+                "field": "var.connections",
+                "operator": "greater_or_equal",
+                "value": 1
+              },
+              "effects": [
+                {
+                  "op": "decrement",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "neighbour_route_4",
+              "labelKey": "inheritance.neighbour_route_3.favour",
+              "requirementFailKey": "inheritance.neighbour_route_3.favour_fail"
+            }
+          ]
+        },
+        "neighbour_route_4": {
+          "id": "neighbour_route_4",
+          "kind": "choice",
+          "textKey": "inheritance.neighbour_route_4.text",
+          "choices": [
+            {
+              "id": "choose_settlement",
+              "showWhen": {
+                "field": "var.remembered_neighbour_route",
+                "operator": "equals",
+                "value": true
+              },
+              "goto": "ending_settlement",
+              "labelKey": "inheritance.neighbour_route_4.ending_settlement"
+            },
+            {
+              "id": "choose_buyout",
+              "goto": "ending_buyout",
+              "labelKey": "inheritance.neighbour_route_4.ending_buyout"
+            },
+            {
+              "id": "choose_everyone_settles_but_the_tomatoes",
+              "goto": "ending_everyone_settles_but_the_tomatoes",
+              "labelKey": "inheritance.neighbour_route_4.ending_everyone_settles_but_the_tomatoes"
+            },
+            {
+              "id": "choose_mediation_becomes_a_second_dispute",
+              "goto": "ending_mediation_becomes_a_second_dispute",
+              "labelKey": "inheritance.neighbour_route_4.ending_mediation_becomes_a_second_dispute"
+            },
+            {
+              "id": "choose_the_village_writes_a_song_about_it",
+              "requirements": {
+                "field": "var.preparation",
+                "operator": "greater_or_equal",
+                "value": 2
+              },
+              "goto": "ending_the_village_writes_a_song_about_it",
+              "labelKey": "inheritance.neighbour_route_4.ending_the_village_writes_a_song_about_it",
+              "requirementFailKey": "inheritance.neighbour_route_4.ending_the_village_writes_a_song_about_it_fail"
+            }
+          ]
+        },
+        "ending_settlement": {
+          "id": "ending_settlement",
+          "kind": "ending",
+          "textKey": "inheritance.ending_settlement.text",
+          "endingId": "settlement",
+          "outcome": "win"
+        },
+        "ending_buyout": {
+          "id": "ending_buyout",
+          "kind": "ending",
+          "textKey": "inheritance.ending_buyout.text",
+          "endingId": "buyout",
+          "outcome": "neutral"
+        },
+        "ending_everyone_settles_but_the_tomatoes": {
+          "id": "ending_everyone_settles_but_the_tomatoes",
+          "kind": "ending",
+          "textKey": "inheritance.ending_everyone_settles_but_the_tomatoes.text",
+          "endingId": "everyone_settles_but_the_tomatoes",
+          "outcome": "win"
+        },
+        "ending_mediation_becomes_a_second_dispute": {
+          "id": "ending_mediation_becomes_a_second_dispute",
+          "kind": "ending",
+          "textKey": "inheritance.ending_mediation_becomes_a_second_dispute.text",
+          "endingId": "mediation_becomes_a_second_dispute",
+          "outcome": "loss"
+        },
+        "ending_the_village_writes_a_song_about_it": {
+          "id": "ending_the_village_writes_a_song_about_it",
+          "kind": "ending",
+          "textKey": "inheritance.ending_the_village_writes_a_song_about_it.text",
+          "endingId": "the_village_writes_a_song_about_it",
+          "outcome": "neutral"
+        },
+        "police_route_1": {
+          "id": "police_route_1",
+          "kind": "choice",
+          "textKey": "inheritance.police_route_1.text",
+          "choices": [
+            {
+              "id": "police_route_listen",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "remembered_police_route",
+                  "value": true
+                },
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "police_route_event_1",
+              "labelKey": "inheritance.police_route_1.listen"
+            },
+            {
+              "id": "police_route_push",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "remembered_police_route",
+                  "value": true
+                },
+                {
+                  "op": "increment",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "police_route_event_1",
+              "labelKey": "inheritance.police_route_1.push"
+            }
+          ]
+        },
+        "police_route_event_1": {
+          "id": "police_route_event_1",
+          "kind": "random",
+          "textKey": "inheritance.police_route_event_1.text",
+          "transitions": [
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "preparation",
+                  "by": 1
+                }
+              ],
+              "goto": "police_route_event_1a"
+            },
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "police_route_event_1b"
+            }
+          ]
+        },
+        "police_route_event_1a": {
+          "id": "police_route_event_1a",
+          "kind": "choice",
+          "textKey": "inheritance.police_route_event_1a.text",
+          "choices": [
+            {
+              "id": "police_route_event_1a_proceed",
+              "goto": "police_route_2",
+              "labelKey": "inheritance.police_route_event_1a.proceed"
+            }
+          ]
+        },
+        "police_route_event_1b": {
+          "id": "police_route_event_1b",
+          "kind": "choice",
+          "textKey": "inheritance.police_route_event_1b.text",
+          "choices": [
+            {
+              "id": "police_route_event_1b_proceed",
+              "goto": "police_route_2",
+              "labelKey": "inheritance.police_route_event_1b.proceed"
+            }
+          ]
+        },
+        "police_route_2": {
+          "id": "police_route_2",
+          "kind": "choice",
+          "textKey": "inheritance.police_route_2.text",
+          "choices": [
+            {
+              "id": "police_route_prepare",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "preparation",
+                  "by": 1
+                }
+              ],
+              "goto": "police_route_event_2",
+              "labelKey": "inheritance.police_route_2.prepare"
+            },
+            {
+              "id": "police_route_improvise",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "police_route_event_2",
+              "labelKey": "inheritance.police_route_2.improvise"
+            }
+          ]
+        },
+        "police_route_event_2": {
+          "id": "police_route_event_2",
+          "kind": "random",
+          "textKey": "inheritance.police_route_event_2.text",
+          "transitions": [
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "police_route_event_2a"
+            },
+            {
+              "weight": 1,
+              "goto": "police_route_event_2b"
+            }
+          ]
+        },
+        "police_route_event_2a": {
+          "id": "police_route_event_2a",
+          "kind": "choice",
+          "textKey": "inheritance.police_route_event_2a.text",
+          "choices": [
+            {
+              "id": "police_route_event_2a_proceed",
+              "goto": "police_route_3",
+              "labelKey": "inheritance.police_route_event_2a.proceed"
+            }
+          ]
+        },
+        "police_route_event_2b": {
+          "id": "police_route_event_2b",
+          "kind": "choice",
+          "textKey": "inheritance.police_route_event_2b.text",
+          "choices": [
+            {
+              "id": "police_route_event_2b_proceed",
+              "goto": "police_route_3",
+              "labelKey": "inheritance.police_route_event_2b.proceed"
+            }
+          ]
+        },
+        "police_route_3": {
+          "id": "police_route_3",
+          "kind": "choice",
+          "textKey": "inheritance.police_route_3.text",
+          "choices": [
+            {
+              "id": "police_route_steady",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "preparation",
+                  "by": 1
+                }
+              ],
+              "goto": "police_route_4",
+              "labelKey": "inheritance.police_route_3.steady"
+            },
+            {
+              "id": "police_route_call_in_favour",
+              "requirements": {
+                "field": "var.connections",
+                "operator": "greater_or_equal",
+                "value": 1
+              },
+              "effects": [
+                {
+                  "op": "decrement",
+                  "var": "pressure",
+                  "by": 1
+                }
+              ],
+              "goto": "police_route_4",
+              "labelKey": "inheritance.police_route_3.favour",
+              "requirementFailKey": "inheritance.police_route_3.favour_fail"
+            }
+          ]
+        },
+        "police_route_4": {
+          "id": "police_route_4",
+          "kind": "choice",
+          "textKey": "inheritance.police_route_4.text",
+          "choices": [
+            {
+              "id": "choose_abandonment",
+              "goto": "ending_abandonment",
+              "labelKey": "inheritance.police_route_4.ending_abandonment"
+            },
+            {
+              "id": "choose_family_war",
+              "showWhen": {
+                "field": "var.remembered_police_route",
+                "operator": "equals",
+                "value": true
+              },
+              "goto": "ending_family_war",
+              "labelKey": "inheritance.police_route_4.ending_family_war"
+            },
+            {
+              "id": "choose_informal_settlement_over_rakia",
+              "goto": "ending_informal_settlement_over_rakia",
+              "labelKey": "inheritance.police_route_4.ending_informal_settlement_over_rakia"
+            },
+            {
+              "id": "choose_the_house_becomes_a_rental",
+              "requirements": {
+                "field": "var.preparation",
+                "operator": "greater_or_equal",
+                "value": 2
+              },
+              "goto": "ending_the_house_becomes_a_rental",
+              "labelKey": "inheritance.police_route_4.ending_the_house_becomes_a_rental",
+              "requirementFailKey": "inheritance.police_route_4.ending_the_house_becomes_a_rental_fail"
+            },
+            {
+              "id": "choose_police_file_grows_a_life_of_its_own",
+              "goto": "ending_police_file_grows_a_life_of_its_own",
+              "labelKey": "inheritance.police_route_4.ending_police_file_grows_a_life_of_its_own"
+            }
+          ]
+        },
+        "ending_abandonment": {
+          "id": "ending_abandonment",
+          "kind": "ending",
+          "textKey": "inheritance.ending_abandonment.text",
+          "endingId": "abandonment",
+          "outcome": "loss"
+        },
+        "ending_family_war": {
+          "id": "ending_family_war",
+          "kind": "ending",
+          "textKey": "inheritance.ending_family_war.text",
+          "endingId": "family_war",
+          "outcome": "loss"
+        },
+        "ending_informal_settlement_over_rakia": {
+          "id": "ending_informal_settlement_over_rakia",
+          "kind": "ending",
+          "textKey": "inheritance.ending_informal_settlement_over_rakia.text",
+          "endingId": "informal_settlement_over_rakia",
+          "outcome": "win"
+        },
+        "ending_the_house_becomes_a_rental": {
+          "id": "ending_the_house_becomes_a_rental",
+          "kind": "ending",
+          "textKey": "inheritance.ending_the_house_becomes_a_rental.text",
+          "endingId": "the_house_becomes_a_rental",
+          "outcome": "win"
+        },
+        "ending_police_file_grows_a_life_of_its_own": {
+          "id": "ending_police_file_grows_a_life_of_its_own",
+          "kind": "ending",
+          "textKey": "inheritance.ending_police_file_grows_a_life_of_its_own.text",
+          "endingId": "police_file_grows_a_life_of_its_own",
+          "outcome": "loss"
+        }
+      },
+      "startNodeId": "property_inheritance",
+      "achievements": [
+        {
+          "id": "found_records_route_event_1a",
+          "hidden": true,
+          "condition": {
+            "field": "visited.records_route_event_1a",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "inheritance.achievement_records_route_event_1a.name",
+          "descriptionKey": "inheritance.achievement_records_route_event_1a.description"
+        },
+        {
+          "id": "found_records_route_event_1b",
+          "hidden": true,
+          "condition": {
+            "field": "visited.records_route_event_1b",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "inheritance.achievement_records_route_event_1b.name",
+          "descriptionKey": "inheritance.achievement_records_route_event_1b.description"
+        },
+        {
+          "id": "found_records_route_event_2a",
+          "hidden": true,
+          "condition": {
+            "field": "visited.records_route_event_2a",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "inheritance.achievement_records_route_event_2a.name",
+          "descriptionKey": "inheritance.achievement_records_route_event_2a.description"
+        },
+        {
+          "id": "found_records_route_event_2b",
+          "hidden": true,
+          "condition": {
+            "field": "visited.records_route_event_2b",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "inheritance.achievement_records_route_event_2b.name",
+          "descriptionKey": "inheritance.achievement_records_route_event_2b.description"
+        },
+        {
+          "id": "found_neighbour_route_event_1a",
+          "hidden": true,
+          "condition": {
+            "field": "visited.neighbour_route_event_1a",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "inheritance.achievement_neighbour_route_event_1a.name",
+          "descriptionKey": "inheritance.achievement_neighbour_route_event_1a.description"
+        },
+        {
+          "id": "found_neighbour_route_event_1b",
+          "hidden": true,
+          "condition": {
+            "field": "visited.neighbour_route_event_1b",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "inheritance.achievement_neighbour_route_event_1b.name",
+          "descriptionKey": "inheritance.achievement_neighbour_route_event_1b.description"
+        },
+        {
+          "id": "found_neighbour_route_event_2a",
+          "hidden": true,
+          "condition": {
+            "field": "visited.neighbour_route_event_2a",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "inheritance.achievement_neighbour_route_event_2a.name",
+          "descriptionKey": "inheritance.achievement_neighbour_route_event_2a.description"
+        },
+        {
+          "id": "found_neighbour_route_event_2b",
+          "hidden": true,
+          "condition": {
+            "field": "visited.neighbour_route_event_2b",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "inheritance.achievement_neighbour_route_event_2b.name",
+          "descriptionKey": "inheritance.achievement_neighbour_route_event_2b.description"
+        },
+        {
+          "id": "found_police_route_event_1a",
+          "hidden": true,
+          "condition": {
+            "field": "visited.police_route_event_1a",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "inheritance.achievement_police_route_event_1a.name",
+          "descriptionKey": "inheritance.achievement_police_route_event_1a.description"
+        },
+        {
+          "id": "found_police_route_event_1b",
+          "hidden": true,
+          "condition": {
+            "field": "visited.police_route_event_1b",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "inheritance.achievement_police_route_event_1b.name",
+          "descriptionKey": "inheritance.achievement_police_route_event_1b.description"
+        },
+        {
+          "id": "found_police_route_event_2a",
+          "hidden": true,
+          "condition": {
+            "field": "visited.police_route_event_2a",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "inheritance.achievement_police_route_event_2a.name",
+          "descriptionKey": "inheritance.achievement_police_route_event_2a.description"
+        },
+        {
+          "id": "found_police_route_event_2b",
+          "hidden": true,
+          "condition": {
+            "field": "visited.police_route_event_2b",
+            "operator": "greater_or_equal",
+            "value": 1
+          },
+          "nameKey": "inheritance.achievement_police_route_event_2b.name",
+          "descriptionKey": "inheritance.achievement_police_route_event_2b.description"
+        }
+      ]
+    },
+    "migration": {
+      "fromVersion": "1.0.0",
+      "nodeMap": {
+        "village_life": "neighbour_route_1",
+        "family_meeting": "neighbour_route_4",
+        "ending_avoided": "ending_abandonment",
+        "ending_unresolved": "ending_family_war",
+        "ending_resolved": "ending_settlement"
+      },
+      "endingMap": {
+        "avoided_the_inheritance": "abandonment",
+        "the_argument_continues": "family_war",
+        "the_documents_settle_it": "settlement"
+      }
+    }
+  },
+  "strings": {
+    "inheritance.achievement_neighbour_route_event_1a.description": "Discover an optional page on this route.",
+    "inheritance.achievement_neighbour_route_event_1a.name": "Found: the neighbour's testimony",
+    "inheritance.achievement_neighbour_route_event_1b.description": "Discover an optional page on this route.",
+    "inheritance.achievement_neighbour_route_event_1b.name": "Found: the neighbour's testimony",
+    "inheritance.achievement_neighbour_route_event_2a.description": "Discover an optional page on this route.",
+    "inheritance.achievement_neighbour_route_event_2a.name": "Found: the neighbour's testimony",
+    "inheritance.achievement_neighbour_route_event_2b.description": "Discover an optional page on this route.",
+    "inheritance.achievement_neighbour_route_event_2b.name": "Found: the neighbour's testimony",
+    "inheritance.achievement_police_route_event_1a.description": "Discover an optional page on this route.",
+    "inheritance.achievement_police_route_event_1a.name": "Found: the police report",
+    "inheritance.achievement_police_route_event_1b.description": "Discover an optional page on this route.",
+    "inheritance.achievement_police_route_event_1b.name": "Found: the police report",
+    "inheritance.achievement_police_route_event_2a.description": "Discover an optional page on this route.",
+    "inheritance.achievement_police_route_event_2a.name": "Found: the police report",
+    "inheritance.achievement_police_route_event_2b.description": "Discover an optional page on this route.",
+    "inheritance.achievement_police_route_event_2b.name": "Found: the police report",
+    "inheritance.achievement_records_route_event_1a.description": "Discover an optional page on this route.",
+    "inheritance.achievement_records_route_event_1a.name": "Found: the archivist's note",
+    "inheritance.achievement_records_route_event_1b.description": "Discover an optional page on this route.",
+    "inheritance.achievement_records_route_event_1b.name": "Found: the archivist's note",
+    "inheritance.achievement_records_route_event_2a.description": "Discover an optional page on this route.",
+    "inheritance.achievement_records_route_event_2a.name": "Found: the archivist's note",
+    "inheritance.achievement_records_route_event_2b.description": "Discover an optional page on this route.",
+    "inheritance.achievement_records_route_event_2b.name": "Found: the archivist's note",
+    "inheritance.campaign.description": "A village property dispute across evidence, neighbours, police, lawyers, court, settlement, and the specific afterlife of a disputed tomato patch.",
+    "inheritance.campaign.title": "Inheritance",
+    "inheritance.ending_abandonment.text": "The House Without an Heir\n\nYou walk away. Grass crosses the disputed line before any relative does.",
+    "inheritance.ending_archivist_becomes_family_friend.text": "The Archivist Comes to Christmas\n\nThe archivist takes such a personal interest in untangling your family's paperwork that he gets invited to the settlement lunch, then the next name day, then, eventually, every family gathering going forward.",
+    "inheritance.ending_buyout.text": "One Owner, Five Receipts\n\nYou buy the remaining shares and inherit the roof, the tomatoes, and all future unsolicited advice about both.",
+    "inheritance.ending_court_victory.text": "The Court Record\n\nThe judgment settles ownership across twelve pages. Nobody in the family reads them the same way twice.",
+    "inheritance.ending_everyone_settles_but_the_tomatoes.text": "Ownership Resolved, Tomatoes Unresolved\n\nThe paperwork is signed, witnessed, and filed. Your aunt continues tending the tomatoes as though none of it happened, and honestly, at this point, nobody has the nerve to stop her.",
+    "inheritance.ending_family_peace.text": "The Table After Court\n\nYou use the archivist's note to offer dignity alongside the facts. Lunch, remarkably, becomes possible again.",
+    "inheritance.ending_family_war.text": "The Inheritance War\n\nThe police report keeps the facts straight while the family perfects every other available kind of damage.",
+    "inheritance.ending_informal_settlement_over_rakia.text": "Solved on the Doorstep, Unofficially\n\nTwo cousins who haven't spoken in a decade end up on the same doorstep at midnight, share a bottle, and settle the whole thing verbally. Nobody writes it down. Somehow, it holds.",
+    "inheritance.ending_lawyer_bills_more_than_the_land_is_worth.text": "A Technical Victory\n\nYou win outright. The legal fees, once totalled, exceed the land's assessed value by a margin nobody wants to say out loud at the next family lunch.",
+    "inheritance.ending_mediation_becomes_a_second_dispute.text": "A New Argument, About the Old One\n\nThe mediation session resolves the property question and opens an entirely new argument about who mediated it better. This one has no deed to settle it.",
+    "inheritance.ending_police_file_grows_a_life_of_its_own.text": "The Report Outlives the Dispute\n\nNew complaints keep getting attached to the same case file — a car, a fence, a goat — until the file is thicker than the deed ever was, and nobody remembers exactly what it was originally about.",
+    "inheritance.ending_settlement.text": "The Village Settlement\n\nThe signatures do not create affection, but they do create a boundary everyone can live beside.",
+    "inheritance.ending_the_house_becomes_a_rental.text": "Nobody Wins, Everybody Gets a Cut\n\nExhausted by the whole affair, the family agrees to rent the house out and split the income evenly. It is, everyone privately admits, the most functional decision the family has made in thirty years.",
+    "inheritance.ending_the_missing_deed_names_someone_else.text": "A Third Cousin You've Never Met\n\nThe recovered deed does settle everything — in favour of a third cousin currently living in Chicago who has never once mentioned owning a tomato patch in Bulgaria.",
+    "inheritance.ending_the_village_writes_a_song_about_it.text": "Now It's Folklore\n\nThe dispute becomes such a fixture of village conversation that someone sets it to a chalga tune at the next wedding. You are, technically, famous now. This does not help with the tomatoes.",
+    "inheritance.neighbour_route_1.listen": "Write down the useful dates",
+    "inheritance.neighbour_route_1.push": "Let the 1994 story run its course",
+    "inheritance.neighbour_route_1.text": "Your mother supplies names, dates, and a forensically detailed account of who failed to bring salad to a gathering in 1994.",
+    "inheritance.neighbour_route_2.improvise": "Negotiate with the calmest branch first",
+    "inheritance.neighbour_route_2.prepare": "Invite every co-owner to mediation",
+    "inheritance.neighbour_route_2.text": "The oldest neighbour in the village remembers the boundary before the fence, and the agreement before the argument that replaced it.",
+    "inheritance.neighbour_route_3.favour": "Call in the favour you earned",
+    "inheritance.neighbour_route_3.favour_fail": "No one owes you that favour yet.",
+    "inheritance.neighbour_route_3.steady": "Use what you prepared",
+    "inheritance.neighbour_route_3.text": "A village meeting slowly turns testimony into negotiation, while coffee keeps everyone technically, if reluctantly, still seated.",
+    "inheritance.neighbour_route_4.ending_buyout": "One Owner, Five Receipts",
+    "inheritance.neighbour_route_4.ending_everyone_settles_but_the_tomatoes": "Ownership Resolved, Tomatoes Unresolved",
+    "inheritance.neighbour_route_4.ending_mediation_becomes_a_second_dispute": "A New Argument, About the Old One",
+    "inheritance.neighbour_route_4.ending_settlement": "The Village Settlement",
+    "inheritance.neighbour_route_4.ending_the_village_writes_a_song_about_it": "Now It's Folklore",
+    "inheritance.neighbour_route_4.ending_the_village_writes_a_song_about_it_fail": "This ending needs more preparation.",
+    "inheritance.neighbour_route_4.text": "The family can now settle, trade shares, or preserve the dispute as its most durable and beloved tradition.",
+    "inheritance.neighbour_route_event_1.text": "The day contributes its own amendment.",
+    "inheritance.neighbour_route_event_1a.proceed": "Record the neighbour's boundary account",
+    "inheritance.neighbour_route_event_1a.text": "A forgotten photograph dates the old fence precisely, and includes everyone smiling beside it, apparently on good terms once.",
+    "inheritance.neighbour_route_event_1b.proceed": "Measure the fence before listening",
+    "inheritance.neighbour_route_event_1b.text": "The story expands to include a christening, a feud, and a wedding, and loses the actual parcel entirely somewhere in the middle.",
+    "inheritance.neighbour_route_event_2.text": "A seeded interruption arrives on schedule.",
+    "inheritance.neighbour_route_event_2a.proceed": "Draft a shared-use agreement",
+    "inheritance.neighbour_route_event_2a.text": "Two co-owners arrive ready to settle, purely because the last bus home leaves at four.",
+    "inheritance.neighbour_route_event_2b.proceed": "Offer to buy the smallest shares",
+    "inheritance.neighbour_route_event_2b.text": "A cousin arrives late with a secret agreement handwritten on hotel stationery from a hotel nobody can place.",
+    "inheritance.police_route_1.listen": "Call police before entering",
+    "inheritance.police_route_1.push": "Enter and explain later",
+    "inheritance.police_route_1.text": "The new padlock yields immediately to a bolt cutter. The family WhatsApp group achieves full operational readiness within the minute.",
+    "inheritance.police_route_2.improvise": "Start fixing the roof immediately",
+    "inheritance.police_route_2.prepare": "Document every repair and defect",
+    "inheritance.police_route_2.text": "Police record the fence, the lock, the missing deeds, and six mutually exclusive versions of what happened last Tuesday.",
+    "inheritance.police_route_3.favour": "Call in the favour you earned",
+    "inheritance.police_route_3.favour_fail": "No one owes you that favour yet.",
+    "inheritance.police_route_3.steady": "Use what you prepared",
+    "inheritance.police_route_3.text": "Property condition itself becomes evidence: broken windows, a suspiciously well-repaired roof, cultivated tomatoes, and one room nobody in the family will claim.",
+    "inheritance.police_route_4.ending_abandonment": "The House Without an Heir",
+    "inheritance.police_route_4.ending_family_war": "The Inheritance War",
+    "inheritance.police_route_4.ending_informal_settlement_over_rakia": "Solved on the Doorstep, Unofficially",
+    "inheritance.police_route_4.ending_police_file_grows_a_life_of_its_own": "The Report Outlives the Dispute",
+    "inheritance.police_route_4.ending_the_house_becomes_a_rental": "Nobody Wins, Everybody Gets a Cut",
+    "inheritance.police_route_4.ending_the_house_becomes_a_rental_fail": "This ending needs more preparation.",
+    "inheritance.police_route_4.text": "The report prevents outright invention, but not anger. You must decide whether the house is worth the war it has now officially documented.",
+    "inheritance.police_route_event_1.text": "The day contributes its own amendment.",
+    "inheritance.police_route_event_1a.proceed": "Keep the report number",
+    "inheritance.police_route_event_1a.text": "The responding officer recognizes the parcel from an older boundary complaint and pulls up its diagram from memory.",
+    "inheritance.police_route_event_1b.proceed": "Argue that family matters need no report",
+    "inheritance.police_route_event_1b.text": "A cousin removes the cut lock and quietly replaces it with a considerably larger one before sunset.",
+    "inheritance.police_route_event_2.text": "A seeded interruption arrives on schedule.",
+    "inheritance.police_route_event_2a.proceed": "Offer the property to the other branch",
+    "inheritance.police_route_event_2a.text": "The damp wall reveals an older, bricked-up doorway that matches the original deed plan exactly.",
+    "inheritance.police_route_event_2b.proceed": "Prepare for a final confrontation",
+    "inheritance.police_route_event_2b.text": "A storm damages the roof overnight, making every single negotiating position more expensive by morning.",
+    "inheritance.property_inheritance.choice_accept_tomato_logic": "Hear the neighbours before challenging tomato law",
+    "inheritance.property_inheritance.choice_call_mother": "Ask family and neighbours what happened",
+    "inheritance.property_inheritance.choice_consult_lawyer": "Take the papers directly to a lawyer",
+    "inheritance.property_inheritance.choice_cut_padlock": "Cut the padlock and force the issue",
+    "inheritance.property_inheritance.choice_request_records": "Find the old documents",
+    "inheritance.property_inheritance.text": "Your aunt says she owns the entire property because she has personally maintained the tomatoes since 1998. The news arrives with one missing deed, five confident relatives, and a WhatsApp group that has not slept in three days.",
+    "inheritance.records_route_1.listen": "Let the archivist explain the annotations",
+    "inheritance.records_route_1.push": "Photograph everything before lunch",
+    "inheritance.records_route_1.text": "The cadastral archive holds three plans: old, older, and the one everyone cites confidently and nobody can actually unfold.",
+    "inheritance.records_route_2.improvise": "Lead with the oldest deed",
+    "inheritance.records_route_2.prepare": "Build a dated evidence folder",
+    "inheritance.records_route_2.text": "A lost deed surfaces in a municipal index filed under your grandfather's second, more creative spelling of his own name.",
+    "inheritance.records_route_3.favour": "Call in the favour you earned",
+    "inheritance.records_route_3.favour_fail": "No one owes you that favour yet.",
+    "inheritance.records_route_3.steady": "Use what you prepared",
+    "inheritance.records_route_3.text": "The lawyer compares signatures while the family compares memories; neither exercise produces anything resembling silence.",
+    "inheritance.records_route_4.ending_archivist_becomes_family_friend": "The Archivist Comes to Christmas",
+    "inheritance.records_route_4.ending_archivist_becomes_family_friend_fail": "This ending needs more preparation.",
+    "inheritance.records_route_4.ending_court_victory": "The Court Record",
+    "inheritance.records_route_4.ending_family_peace": "The Table After Court",
+    "inheritance.records_route_4.ending_lawyer_bills_more_than_the_land_is_worth": "A Technical Victory",
+    "inheritance.records_route_4.ending_the_missing_deed_names_someone_else": "A Third Cousin You've Never Met",
+    "inheritance.records_route_4.text": "In court, evidence and folklore finally sit at separate tables. You decide exactly how hard a legal victory should be allowed to land.",
+    "inheritance.records_route_event_1.text": "The day contributes its own amendment.",
+    "inheritance.records_route_event_1a.proceed": "Keep the index reference",
+    "inheritance.records_route_event_1a.text": "The archivist recognizes a notation linking the missing deed to exactly the right parcel, and looks faintly proud of himself.",
+    "inheritance.records_route_event_1b.proceed": "Commission a new survey immediately",
+    "inheritance.records_route_event_1b.text": "Your photographs include, beautifully and entirely uselessly, the wrong village's map.",
+    "inheritance.records_route_event_2.text": "A seeded interruption arrives on schedule.",
+    "inheritance.records_route_event_2a.proceed": "Ask the lawyer for settlement terms",
+    "inheritance.records_route_event_2a.text": "The surveyor finds the old boundary stone under a raspberry bush, exactly where the oldest neighbour swore it would be.",
+    "inheritance.records_route_event_2b.proceed": "Prepare every witness for court",
+    "inheritance.records_route_event_2b.text": "A witness cancels, then sends a voice message considerably longer than the hearing itself would have taken.",
+    "inheritance.var_connections.label": "Family Support",
+    "inheritance.var_preparation.label": "Evidence",
+    "inheritance.var_pressure.label": "Family Tension"
+  }
+}

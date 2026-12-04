@@ -81,6 +81,11 @@ services:
       GAME_SERVICE_DEFAULT_SESSIONS_PER_MONTH: ${GAME_API_DEFAULT_SESSIONS_PER_MONTH:?Set GAME_API_DEFAULT_SESSIONS_PER_MONTH}
       GAME_SERVICE_OWNER_ISSUER: ${GAME_API_OWNER_ISSUER:?Set GAME_API_OWNER_ISSUER}
       GAME_SERVICE_OWNER_SUBJECT: ${GAME_API_OWNER_SUBJECT:?Set GAME_API_OWNER_SUBJECT}
+      # G4 S11: the scheduled content import. Optional as a set: with no source there is no import; a
+      # source without an https manifest address and an interval stops the service at startup.
+      GAME_SERVICE_IMPORT_SOURCE: ${GAME_API_IMPORT_SOURCE:-}
+      GAME_SERVICE_IMPORT_MANIFEST_URL: ${GAME_API_IMPORT_MANIFEST_URL:-}
+      GAME_SERVICE_IMPORT_INTERVAL_SECONDS: ${GAME_API_IMPORT_INTERVAL_SECONDS:-}
     read_only: true
     tmpfs:
       - /tmp:uid=1000,gid=1000,mode=0700

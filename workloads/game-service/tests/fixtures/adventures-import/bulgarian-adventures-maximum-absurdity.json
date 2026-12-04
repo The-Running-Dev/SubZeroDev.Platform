@@ -1,0 +1,1184 @@
+{
+  "formatVersion": 2,
+  "catalog": {
+    "title": "Bulgarian Adventures: Everything Is Extremely Fine",
+    "description": "Survive one completely ordinary Bulgarian day involving a parking chair with diplomatic immunity, a courier trapped in a parallel dimension, a майстор who may be immortal, a village with better surveillance than a national intelligence agency, and one final document that has opinions about ink.",
+    "duration": "15–25 min",
+    "contentNotice": "Satire about everyday bureaucracy, driving, neighbours, tradespeople, family logistics, folk magic, and the national ability to solve impossible problems entirely off the books.",
+    "featured": true
+  },
+  "campaign": {
+    "id": "bulgarian-adventures-maximum-absurdity",
+    "version": "1.0.0",
+    "titleKey": "bgadvmax.campaign.title",
+    "kindId": "story-graph",
+    "content": {
+      "descriptionKey": "bgadvmax.campaign.description",
+      "variables": {
+        "patience": {
+          "type": "int",
+          "initial": 5,
+          "min": 0,
+          "max": 12,
+          "visible": true,
+          "labelKey": "bgadvmax.var.patience"
+        },
+        "connections": {
+          "type": "int",
+          "initial": 0,
+          "min": 0,
+          "max": 12,
+          "visible": true,
+          "labelKey": "bgadvmax.var.connections"
+        },
+        "absurdity": {
+          "type": "int",
+          "initial": 0,
+          "min": 0,
+          "max": 20,
+          "visible": true,
+          "labelKey": "bgadvmax.var.absurdity"
+        },
+        "documents": {
+          "type": "int",
+          "initial": 0,
+          "min": 0,
+          "max": 8,
+          "visible": true,
+          "labelKey": "bgadvmax.var.documents"
+        },
+        "rakia": {
+          "type": "int",
+          "initial": 0,
+          "min": 0,
+          "max": 6,
+          "visible": true,
+          "labelKey": "bgadvmax.var.rakia"
+        },
+        "chair_respected": {
+          "type": "bool",
+          "initial": false
+        },
+        "courier_found": {
+          "type": "bool",
+          "initial": false
+        },
+        "master_arrived": {
+          "type": "bool",
+          "initial": false
+        },
+        "baba_allied": {
+          "type": "bool",
+          "initial": false
+        },
+        "has_blue_pen": {
+          "type": "bool",
+          "initial": false
+        }
+      },
+      "nodes": {
+        "prologue": {
+          "id": "prologue",
+          "kind": "choice",
+          "textKey": "bgadvmax.prologue.text",
+          "choices": [
+            {
+              "id": "begin_optimistic",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "patience",
+                  "by": 1
+                }
+              ],
+              "goto": "parking",
+              "labelKey": "bgadvmax.prologue.optimistic"
+            },
+            {
+              "id": "begin_prepared",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "documents",
+                  "by": 1
+                },
+                {
+                  "op": "set",
+                  "var": "has_blue_pen",
+                  "value": true
+                }
+              ],
+              "goto": "parking",
+              "labelKey": "bgadvmax.prologue.prepared"
+            },
+            {
+              "id": "begin_local",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "parking",
+              "labelKey": "bgadvmax.prologue.local"
+            }
+          ]
+        },
+        "parking": {
+          "id": "parking",
+          "kind": "choice",
+          "textKey": "bgadvmax.parking.text",
+          "choices": [
+            {
+              "id": "respect_chair",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "chair_respected",
+                  "value": true
+                },
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "parking_result_good",
+              "labelKey": "bgadvmax.parking.respect"
+            },
+            {
+              "id": "move_chair",
+              "effects": [
+                {
+                  "op": "decrement",
+                  "var": "patience",
+                  "by": 1
+                },
+                {
+                  "op": "increment",
+                  "var": "absurdity",
+                  "by": 2
+                }
+              ],
+              "goto": "parking_council",
+              "labelKey": "bgadvmax.parking.move"
+            },
+            {
+              "id": "ask_whose_chair",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "absurdity",
+                  "by": 1
+                }
+              ],
+              "goto": "parking_witnesses",
+              "labelKey": "bgadvmax.parking.ask"
+            }
+          ]
+        },
+        "parking_council": {
+          "id": "parking_council",
+          "kind": "choice",
+          "textKey": "bgadvmax.parking_council.text",
+          "choices": [
+            {
+              "id": "cite_law",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "absurdity",
+                  "by": 2
+                }
+              ],
+              "goto": "parking_result_bad",
+              "labelKey": "bgadvmax.parking_council.law"
+            },
+            {
+              "id": "apologize_to_chair",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "chair_respected",
+                  "value": true
+                },
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "parking_result_good",
+              "labelKey": "bgadvmax.parking_council.apologize"
+            }
+          ]
+        },
+        "parking_witnesses": {
+          "id": "parking_witnesses",
+          "kind": "random",
+          "textKey": "bgadvmax.parking_witnesses.text",
+          "transitions": [
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "parking_result_good"
+            },
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "absurdity",
+                  "by": 2
+                }
+              ],
+              "goto": "parking_result_bad"
+            }
+          ]
+        },
+        "parking_result_good": {
+          "id": "parking_result_good",
+          "kind": "choice",
+          "textKey": "bgadvmax.parking_result_good.text",
+          "choices": [
+            {
+              "id": "to_courier_good",
+              "goto": "courier",
+              "labelKey": "bgadvmax.continue"
+            }
+          ]
+        },
+        "parking_result_bad": {
+          "id": "parking_result_bad",
+          "kind": "choice",
+          "textKey": "bgadvmax.parking_result_bad.text",
+          "choices": [
+            {
+              "id": "to_courier_bad",
+              "goto": "courier",
+              "labelKey": "bgadvmax.continue"
+            }
+          ]
+        },
+        "courier": {
+          "id": "courier",
+          "kind": "choice",
+          "textKey": "bgadvmax.courier.text",
+          "choices": [
+            {
+              "id": "say_location",
+              "effects": [
+                {
+                  "op": "decrement",
+                  "var": "patience",
+                  "by": 1
+                }
+              ],
+              "goto": "courier_quantum",
+              "labelKey": "bgadvmax.courier.location"
+            },
+            {
+              "id": "run_outside",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "absurdity",
+                  "by": 1
+                }
+              ],
+              "goto": "courier_street",
+              "labelKey": "bgadvmax.courier.run"
+            },
+            {
+              "id": "ask_landmark",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "courier_landmark",
+              "labelKey": "bgadvmax.courier.landmark"
+            }
+          ]
+        },
+        "courier_quantum": {
+          "id": "courier_quantum",
+          "kind": "choice",
+          "textKey": "bgadvmax.courier_quantum.text",
+          "choices": [
+            {
+              "id": "accept_quantum",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "courier_found",
+                  "value": true
+                }
+              ],
+              "goto": "courier_result",
+              "labelKey": "bgadvmax.courier.accept"
+            },
+            {
+              "id": "request_office",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "documents",
+                  "by": 1
+                }
+              ],
+              "goto": "courier_result",
+              "labelKey": "bgadvmax.courier.office"
+            }
+          ]
+        },
+        "courier_street": {
+          "id": "courier_street",
+          "kind": "random",
+          "textKey": "bgadvmax.courier_street.text",
+          "transitions": [
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "courier_found",
+                  "value": true
+                }
+              ],
+              "goto": "courier_result"
+            },
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "absurdity",
+                  "by": 2
+                }
+              ],
+              "goto": "courier_result"
+            }
+          ]
+        },
+        "courier_landmark": {
+          "id": "courier_landmark",
+          "kind": "choice",
+          "textKey": "bgadvmax.courier_landmark.text",
+          "choices": [
+            {
+              "id": "decode_landmark",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "courier_found",
+                  "value": true
+                },
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "courier_result",
+              "labelKey": "bgadvmax.courier.decode"
+            }
+          ]
+        },
+        "courier_result": {
+          "id": "courier_result",
+          "kind": "choice",
+          "textKey": "bgadvmax.courier_result.text",
+          "choices": [
+            {
+              "id": "open_package",
+              "goto": "master",
+              "labelKey": "bgadvmax.courier.open"
+            },
+            {
+              "id": "preserve_package",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "documents",
+                  "by": 1
+                }
+              ],
+              "goto": "master",
+              "labelKey": "bgadvmax.courier.preserve"
+            }
+          ]
+        },
+        "master": {
+          "id": "master",
+          "kind": "choice",
+          "textKey": "bgadvmax.master.text",
+          "choices": [
+            {
+              "id": "call_master",
+              "effects": [
+                {
+                  "op": "decrement",
+                  "var": "patience",
+                  "by": 1
+                }
+              ],
+              "goto": "master_time",
+              "labelKey": "bgadvmax.master.call"
+            },
+            {
+              "id": "call_friend",
+              "requirements": {
+                "field": "var.connections",
+                "operator": "greater_or_equal",
+                "value": 2
+              },
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "master_arrival",
+              "labelKey": "bgadvmax.master.friend",
+              "requirementFailKey": "bgadvmax.master.friend_fail"
+            },
+            {
+              "id": "watch_video",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "absurdity",
+                  "by": 2
+                }
+              ],
+              "goto": "master_diy",
+              "labelKey": "bgadvmax.master.video"
+            }
+          ]
+        },
+        "master_time": {
+          "id": "master_time",
+          "kind": "choice",
+          "textKey": "bgadvmax.master_time.text",
+          "choices": [
+            {
+              "id": "ask_which_monday",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "absurdity",
+                  "by": 1
+                }
+              ],
+              "goto": "master_arrival",
+              "labelKey": "bgadvmax.master.which_monday"
+            },
+            {
+              "id": "accept_monday",
+              "goto": "master_arrival",
+              "labelKey": "bgadvmax.master.accept_monday"
+            }
+          ]
+        },
+        "master_diy": {
+          "id": "master_diy",
+          "kind": "random",
+          "textKey": "bgadvmax.master_diy.text",
+          "transitions": [
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "documents",
+                  "by": 1
+                }
+              ],
+              "goto": "master_result"
+            },
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "decrement",
+                  "var": "patience",
+                  "by": 2
+                },
+                {
+                  "op": "increment",
+                  "var": "absurdity",
+                  "by": 2
+                }
+              ],
+              "goto": "master_arrival"
+            }
+          ]
+        },
+        "master_arrival": {
+          "id": "master_arrival",
+          "kind": "choice",
+          "textKey": "bgadvmax.master_arrival.text",
+          "choices": [
+            {
+              "id": "accept_new_price",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "master_arrived",
+                  "value": true
+                },
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "master_result",
+              "labelKey": "bgadvmax.master.price"
+            },
+            {
+              "id": "mention_original_price",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "absurdity",
+                  "by": 2
+                },
+                {
+                  "op": "set",
+                  "var": "master_arrived",
+                  "value": true
+                }
+              ],
+              "goto": "master_result",
+              "labelKey": "bgadvmax.master.original"
+            }
+          ]
+        },
+        "master_result": {
+          "id": "master_result",
+          "kind": "choice",
+          "textKey": "bgadvmax.master_result.text",
+          "choices": [
+            {
+              "id": "to_village",
+              "goto": "village",
+              "labelKey": "bgadvmax.continue"
+            }
+          ]
+        },
+        "village": {
+          "id": "village",
+          "kind": "choice",
+          "textKey": "bgadvmax.village.text",
+          "choices": [
+            {
+              "id": "deny_news",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "absurdity",
+                  "by": 2
+                }
+              ],
+              "goto": "baba_network",
+              "labelKey": "bgadvmax.village.deny"
+            },
+            {
+              "id": "ask_source",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "baba_source",
+              "labelKey": "bgadvmax.village.source"
+            },
+            {
+              "id": "offer_coffee",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "baba_allied",
+                  "value": true
+                },
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 2
+                }
+              ],
+              "goto": "baba_alliance",
+              "labelKey": "bgadvmax.village.coffee"
+            }
+          ]
+        },
+        "baba_network": {
+          "id": "baba_network",
+          "kind": "choice",
+          "textKey": "bgadvmax.baba_network.text",
+          "choices": [
+            {
+              "id": "surrender_privacy",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "baba_allied",
+                  "value": true
+                }
+              ],
+              "goto": "village_feast",
+              "labelKey": "bgadvmax.village.surrender"
+            },
+            {
+              "id": "issue_correction",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "absurdity",
+                  "by": 2
+                }
+              ],
+              "goto": "village_feast",
+              "labelKey": "bgadvmax.village.correct"
+            }
+          ]
+        },
+        "baba_source": {
+          "id": "baba_source",
+          "kind": "choice",
+          "textKey": "bgadvmax.baba_source.text",
+          "choices": [
+            {
+              "id": "accept_source",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "baba_allied",
+                  "value": true
+                }
+              ],
+              "goto": "village_feast",
+              "labelKey": "bgadvmax.village.accept_source"
+            }
+          ]
+        },
+        "baba_alliance": {
+          "id": "baba_alliance",
+          "kind": "choice",
+          "textKey": "bgadvmax.baba_alliance.text",
+          "choices": [
+            {
+              "id": "receive_intelligence",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "documents",
+                  "by": 1
+                }
+              ],
+              "goto": "village_feast",
+              "labelKey": "bgadvmax.village.intelligence"
+            }
+          ]
+        },
+        "village_feast": {
+          "id": "village_feast",
+          "kind": "choice",
+          "textKey": "bgadvmax.village_feast.text",
+          "choices": [
+            {
+              "id": "one_rakia",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "rakia",
+                  "by": 1
+                },
+                {
+                  "op": "increment",
+                  "var": "patience",
+                  "by": 1
+                }
+              ],
+              "goto": "municipality",
+              "labelKey": "bgadvmax.village.one"
+            },
+            {
+              "id": "refuse_rakia",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "absurdity",
+                  "by": 2
+                }
+              ],
+              "goto": "municipality",
+              "labelKey": "bgadvmax.village.refuse"
+            },
+            {
+              "id": "define_one",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "rakia",
+                  "by": 2
+                },
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "municipality",
+              "labelKey": "bgadvmax.village.define"
+            }
+          ]
+        },
+        "municipality": {
+          "id": "municipality",
+          "kind": "choice",
+          "textKey": "bgadvmax.municipality.text",
+          "choices": [
+            {
+              "id": "present_folder",
+              "requirements": {
+                "field": "var.documents",
+                "operator": "greater_or_equal",
+                "value": 2
+              },
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "patience",
+                  "by": 1
+                }
+              ],
+              "goto": "clerk",
+              "labelKey": "bgadvmax.municipality.folder",
+              "requirementFailKey": "bgadvmax.municipality.folder_fail"
+            },
+            {
+              "id": "ask_which_document",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "absurdity",
+                  "by": 2
+                }
+              ],
+              "goto": "clerk",
+              "labelKey": "bgadvmax.municipality.ask"
+            },
+            {
+              "id": "call_connection",
+              "requirements": {
+                "field": "var.connections",
+                "operator": "greater_or_equal",
+                "value": 3
+              },
+              "effects": [
+                {
+                  "op": "decrement",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "clerk_connection",
+              "labelKey": "bgadvmax.municipality.connection",
+              "requirementFailKey": "bgadvmax.municipality.connection_fail"
+            }
+          ]
+        },
+        "clerk": {
+          "id": "clerk",
+          "kind": "choice",
+          "textKey": "bgadvmax.clerk.text",
+          "choices": [
+            {
+              "id": "use_blue_pen",
+              "showWhen": {
+                "field": "var.has_blue_pen",
+                "operator": "equals",
+                "value": true
+              },
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "documents",
+                  "by": 1
+                }
+              ],
+              "goto": "final_counter",
+              "labelKey": "bgadvmax.clerk.blue"
+            },
+            {
+              "id": "find_blue_pen",
+              "effects": [
+                {
+                  "op": "decrement",
+                  "var": "patience",
+                  "by": 1
+                },
+                {
+                  "op": "increment",
+                  "var": "absurdity",
+                  "by": 1
+                }
+              ],
+              "goto": "pen_shop",
+              "labelKey": "bgadvmax.clerk.find"
+            }
+          ]
+        },
+        "clerk_connection": {
+          "id": "clerk_connection",
+          "kind": "choice",
+          "textKey": "bgadvmax.clerk_connection.text",
+          "choices": [
+            {
+              "id": "accept_help",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "documents",
+                  "by": 1
+                }
+              ],
+              "goto": "final_counter",
+              "labelKey": "bgadvmax.clerk.accept"
+            }
+          ]
+        },
+        "pen_shop": {
+          "id": "pen_shop",
+          "kind": "choice",
+          "textKey": "bgadvmax.pen_shop.text",
+          "choices": [
+            {
+              "id": "buy_pen",
+              "effects": [
+                {
+                  "op": "set",
+                  "var": "has_blue_pen",
+                  "value": true
+                },
+                {
+                  "op": "increment",
+                  "var": "documents",
+                  "by": 1
+                }
+              ],
+              "goto": "final_counter",
+              "labelKey": "bgadvmax.pen_shop.buy"
+            },
+            {
+              "id": "borrow_pen",
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 1
+                }
+              ],
+              "goto": "final_counter",
+              "labelKey": "bgadvmax.pen_shop.borrow"
+            }
+          ]
+        },
+        "final_counter": {
+          "id": "final_counter",
+          "kind": "choice",
+          "textKey": "bgadvmax.final_counter.text",
+          "choices": [
+            {
+              "id": "submit_normally",
+              "effects": [
+                {
+                  "op": "decrement",
+                  "var": "patience",
+                  "by": 1
+                }
+              ],
+              "goto": "final_event",
+              "labelKey": "bgadvmax.final_counter.submit"
+            },
+            {
+              "id": "deploy_baba",
+              "showWhen": {
+                "field": "var.baba_allied",
+                "operator": "equals",
+                "value": true
+              },
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "connections",
+                  "by": 2
+                }
+              ],
+              "goto": "ending_local_protocol",
+              "labelKey": "bgadvmax.final_counter.baba"
+            },
+            {
+              "id": "declare_victory",
+              "requirements": {
+                "field": "var.absurdity",
+                "operator": "greater_or_equal",
+                "value": 8
+              },
+              "goto": "ending_became_system",
+              "labelKey": "bgadvmax.final_counter.victory",
+              "requirementFailKey": "bgadvmax.final_counter.victory_fail"
+            }
+          ]
+        },
+        "final_event": {
+          "id": "final_event",
+          "kind": "random",
+          "textKey": "bgadvmax.final_event.text",
+          "transitions": [
+            {
+              "weight": 2,
+              "goto": "ending_document_received"
+            },
+            {
+              "weight": 1,
+              "goto": "ending_lunch_break"
+            },
+            {
+              "weight": 1,
+              "effects": [
+                {
+                  "op": "increment",
+                  "var": "absurdity",
+                  "by": 2
+                }
+              ],
+              "goto": "ending_wrong_municipality"
+            }
+          ]
+        },
+        "ending_document_received": {
+          "id": "ending_document_received",
+          "kind": "ending",
+          "textKey": "bgadvmax.ending.document.text",
+          "endingId": "document_received",
+          "outcome": "win"
+        },
+        "ending_local_protocol": {
+          "id": "ending_local_protocol",
+          "kind": "ending",
+          "textKey": "bgadvmax.ending.local.text",
+          "endingId": "local_protocol",
+          "outcome": "win"
+        },
+        "ending_became_system": {
+          "id": "ending_became_system",
+          "kind": "ending",
+          "textKey": "bgadvmax.ending.system.text",
+          "endingId": "became_the_system",
+          "outcome": "neutral"
+        },
+        "ending_lunch_break": {
+          "id": "ending_lunch_break",
+          "kind": "ending",
+          "textKey": "bgadvmax.ending.lunch.text",
+          "endingId": "lunch_break",
+          "outcome": "neutral"
+        },
+        "ending_wrong_municipality": {
+          "id": "ending_wrong_municipality",
+          "kind": "ending",
+          "textKey": "bgadvmax.ending.wrong.text",
+          "endingId": "wrong_municipality",
+          "outcome": "loss"
+        }
+      },
+      "startNodeId": "prologue",
+      "achievements": [
+        {
+          "id": "chair_diplomat",
+          "hidden": false,
+          "condition": {
+            "field": "var.chair_respected",
+            "operator": "equals",
+            "value": true
+          },
+          "nameKey": "bgadvmax.achievement.chair.name",
+          "descriptionKey": "bgadvmax.achievement.chair.description"
+        },
+        {
+          "id": "quantum_courier",
+          "hidden": false,
+          "condition": {
+            "field": "var.courier_found",
+            "operator": "equals",
+            "value": true
+          },
+          "nameKey": "bgadvmax.achievement.courier.name",
+          "descriptionKey": "bgadvmax.achievement.courier.description"
+        },
+        {
+          "id": "the_master_came",
+          "hidden": true,
+          "condition": {
+            "field": "var.master_arrived",
+            "operator": "equals",
+            "value": true
+          },
+          "nameKey": "bgadvmax.achievement.master.name",
+          "descriptionKey": "bgadvmax.achievement.master.description"
+        },
+        {
+          "id": "village_api",
+          "hidden": false,
+          "condition": {
+            "field": "var.baba_allied",
+            "operator": "equals",
+            "value": true
+          },
+          "nameKey": "bgadvmax.achievement.baba.name",
+          "descriptionKey": "bgadvmax.achievement.baba.description"
+        },
+        {
+          "id": "the_document",
+          "hidden": false,
+          "condition": {
+            "field": "ending",
+            "operator": "equals",
+            "value": "document_received"
+          },
+          "nameKey": "bgadvmax.achievement.document.name",
+          "descriptionKey": "bgadvmax.achievement.document.description"
+        },
+        {
+          "id": "wrong_municipality",
+          "hidden": true,
+          "condition": {
+            "field": "ending",
+            "operator": "equals",
+            "value": "wrong_municipality"
+          },
+          "nameKey": "bgadvmax.achievement.wrong.name",
+          "descriptionKey": "bgadvmax.achievement.wrong.description"
+        }
+      ]
+    }
+  },
+  "strings": {
+    "bgadvmax.achievement.baba.description": "Authenticate successfully with the oldest, fastest, and most accurate distributed intelligence network in the Balkans.",
+    "bgadvmax.achievement.baba.name": "Root Access: Village",
+    "bgadvmax.achievement.chair.description": "Formally recognize a single plastic chair as a sovereign, immunity-holding parking authority.",
+    "bgadvmax.achievement.chair.name": "Ambassador to the Chair",
+    "bgadvmax.achievement.courier.description": "Successfully collapse the courier's ambiguous location into a single, deliverable reality.",
+    "bgadvmax.achievement.courier.name": "Wavefunction Observed",
+    "bgadvmax.achievement.document.description": "Obtain the final stamped document before a sixth requirement has the chance to spontaneously generate.",
+    "bgadvmax.achievement.document.name": "Five Errands, One Legendary Day",
+    "bgadvmax.achievement.master.description": "Witness a майстор personally appear on a calendar date that can be legally and spiritually described as Monday.",
+    "bgadvmax.achievement.master.name": "Monday Has, In Fact, Arrived",
+    "bgadvmax.achievement.wrong.description": "Arrive with a flawless folder of correct documents at a municipality that redrew its own borders this morning.",
+    "bgadvmax.achievement.wrong.name": "Correct in Entirely the Wrong Place",
+    "bgadvmax.baba_alliance.text": "Coffee is served, black, unbidden, and non-negotiable. Within six minutes you have received the mayor's full weekly schedule, the municipal clerk's maiden name and shoe size, the correct office number nobody official will tell you, two unsolicited medical diagnoses regarding your posture, and an urgent, unverified warning that the municipality has run out of blue pens entirely, possibly permanently.",
+    "bgadvmax.baba_network.text": "By the time your denial has propagated to the next house over, it has transformed into an enthusiastic confirmation, acquired a secret engagement you were apparently not informed of, and somehow gained a German car. The network, true to its design, corrects for missing data not by discarding it but by generously improving it.",
+    "bgadvmax.baba_source.text": "She explains, patiently, that her sister heard it from the pharmacist's daughter, whose husband personally saw your car parked suspiciously near the courier's regional office. You point out, with what you believe is an unassailable logical advantage, that you never actually went to the courier's office. She nods, satisfied, as though you have just confirmed rather than refuted the theory. That, she says, explains why the courier was so late.",
+    "bgadvmax.campaign.description": "One ordinary day. Five minor tasks. A nation-sized escape room where every clue is delivered verbally, at volume, by somebody's aunt who was not present for any of it.",
+    "bgadvmax.campaign.title": "Bulgarian Adventures: Everything Is Extremely Fine",
+    "bgadvmax.clerk.accept": "Accept this entirely procedural, entirely coincidental, thoroughly unremarkable miracle without further comment",
+    "bgadvmax.clerk.blue": "Triumphantly produce the sacred blue pen you have been protecting, in its sock, since 08:07",
+    "bgadvmax.clerk.find": "Rush out to find a working blue pen before the office rediscovers the concept of lunch and disappears for ninety minutes",
+    "bgadvmax.clerk.text": "The clerk examines your documents with the focused intensity of a jeweler appraising a suspicious diamond, and finds them, remarkably, entirely correct. A long silence follows, heavy with dread. Then she notices the application has been signed in black ink. The regulation, she informs you, does not technically require blue ink. The regulation, she also informs you, is not currently located in this room, this floor, or possibly this building.",
+    "bgadvmax.clerk_connection.text": "Your connection, it is made very clear, does not bypass any rules whatsoever. That would be improper, and everyone involved wants that understood. Instead, entirely coincidentally, a second woman enters from the adjoining room, applies the exact same rules in the exact correct order, and resolves the entire matter in just under forty seconds.",
+    "bgadvmax.continue": "Continue with your completely ordinary day",
+    "bgadvmax.courier.accept": "Accept, spiritually, that you are both outside, in adjacent but non-overlapping realities, and that this is fine",
+    "bgadvmax.courier.decode": "Trust the National Landmark Protocol completely and unquestioningly, as generations have before you",
+    "bgadvmax.courier.landmark": "Ask what he can currently see with his own eyes, initiating the national landmark-based location protocol",
+    "bgadvmax.courier.location": "Read him your exact address, street number, and floor, all of which are already displayed, unread, on his own screen",
+    "bgadvmax.courier.office": "Redirect the parcel to the regional depot and formally request documentary proof that the surrender of the package occurred at all",
+    "bgadvmax.courier.open": "Open the parcel immediately, right there on the pavement, audience included",
+    "bgadvmax.courier.preserve": "Preserve every label, receipt, and stray fragment of packing tape, in case the parcel is later formally accused of not existing",
+    "bgadvmax.courier.run": "Abandon the phone call and sprint around the building perimeter, hunting for a white van that may not exist in this timeline",
+    "bgadvmax.courier.text": "ACT II — THE QUANTUM COURIER\n\nYour phone rings. The courier announces, with total conviction, ‘I am outside.’ You are, in fact, outside. He is not. You can see the entire street. There is no van, no motorcycle, no visible human matching the voice on the phone, and yet the call continues as though this were a minor and expected inconsistency.\n\nIn Bulgaria, ‘outside’ is not a location. It is a metaphysical claim, the opening move in a negotiation whose rules were established before either of you was born.",
+    "bgadvmax.courier_landmark.text": "He can see, he reports, the old shop. You ask, reasonably, which old shop, given that there are at minimum four candidates within a two-block radius, all closed, all ancestral. He says, with the finality of scripture, ‘The old one.’ This is instantly and completely understood by a passing pensioner, who, without breaking stride or making eye contact, points two streets east and continues about her day, mission accomplished.",
+    "bgadvmax.courier_quantum.text": "You repeat the address, syllable by syllable, as though teaching a foreign language to a skeptical parrot. He repeats ‘I am outside,’ now delivered with the wounded patience of a man forced, yet again, to explain geography to the person who apparently invented it and then forgot how it works. A dog barks through the phone from somewhere that is, provably, not your street, possibly not your city, possibly not this decade.",
+    "bgadvmax.courier_result.text": "The parcel is, against all odds and several laws of physics, finally transferred. The courier requests exact change for a delivery fee that was never mentioned before this exact moment, produces exact change himself when you cannot, and vanishes on his invisible vehicle before causality has finished processing the transaction.",
+    "bgadvmax.courier_street.text": "You locate three white vans within thirty seconds. One sells bread out the side door. One is entirely full of plumbing fittings and a sleeping cat. One pulls away the instant you make eye contact, with the unmistakable body language of a van that has somewhere else to be. The universe, silently and without appeal, selects which one mattered.",
+    "bgadvmax.ending.document.text": "THE DOCUMENT, ACQUIRED\n\nThe stamp lands, true and clean. Your application is accepted, in full, on the first attempt. Nobody applauds, because everyone present understands, on an ancestral level, that drawing attention to a successful bureaucratic outcome at this exact stage would be recklessly, catastrophically premature.\n\nYou have completed five errands in one single Bulgarian day, survived a parking chair's sovereign court, an interdimensional courier, an immortal tradesman, and an entire village's surveillance apparatus. This is not officially recognized as a national record, and it never will be, purely because the office that would record it closes at exactly the wrong time every single day, on purpose, possibly out of self-preservation.",
+    "bgadvmax.ending.local.text": "THE LOCAL PROTOCOL, INVOKED\n\nThe clerk hears the aunt's name spoken aloud, freezes, asks how you possibly know her, and within ninety seconds discovers that the two of you ate banitsa in the exact same village fifteen years apart, at the exact same bakery, possibly baked by the exact same grandmother. The document is accepted through absolutely no corruption whatsoever — merely an emergency, fully deserved restoration of proper social context.\n\nYou did not defeat the system today. You authenticated through it, using credentials older than the system itself.",
+    "bgadvmax.ending.lunch.text": "THE SECOND LUNCH\n\nAt 16:53, with seven minutes remaining on the clock and the document one signature from complete, the clerk announces an unscheduled seven-minute technical break. At 17:00 sharp, on the dot, with genuine punctuality that has been absent from every other part of this day, the office closes. Your application remains perfectly, tragically complete, sitting on the wrong side of the glass.\n\nTomorrow, you resolve, you will arrive at 07:30 sharp. A small, new, freshly printed note will inform you that the office now opens at 09:00 due to summer hours, which began, apparently, this morning.",
+    "bgadvmax.ending.system.text": "YOU HAVE BECOME THE SYSTEM\n\nYou place every receipt, every rumour, every parking grievance, every impossible courier coordinate, and every blue-ink signature you have accumulated today onto the counter, all at once, in a single towering stack. The file has, by any reasonable measure, achieved genuine bureaucratic mass. The clerk stamps it immediately, not out of approval, but purely to prevent it from growing any further.\n\nOutside, a stranger stops you to ask, urgently, where Room 12 actually is. You look at them, look at Room 7, and say, with total and hard-won authority, ‘It depends.’ They thank you and walk away satisfied. You are now, unofficially, part of the institution.",
+    "bgadvmax.ending.wrong.text": "THE WRONG MUNICIPALITY\n\nThe stamp stops, hovering, exactly one centimetre above the paper, and does not descend. The clerk asks, not unkindly, why you have come here at all. Your home address, she explains, gesturing at a map that did not exist yesterday, now belongs to the neighbouring municipality. It did not, she confirms, belong there yesterday morning. The administrative boundary was quietly redrawn online sometime between your coffee and your second rakia.\n\nEvery single document you are holding is, technically, completely correct. You are simply, through no fault of your own, correct in entirely the wrong jurisdiction, a condition for which there is, as of yet, no known cure and no known office.",
+    "bgadvmax.final_counter.baba": "Casually mention the clerk's aunt by her full first name, deploying your entire village intelligence network in a single decisive strike",
+    "bgadvmax.final_counter.submit": "Submit the document plainly, quietly, and permit fate exactly one final, uncontested move",
+    "bgadvmax.final_counter.text": "You return at 16:51 with nine minutes to spare and the thousand-yard stare of a war veteran. The form is blue. The copies are stamped, restamped, and stamped once more for luck. The clerk studies the now-complete file with the specific expression of someone whose final line of defensive bureaucracy has, at long last, fallen.\n\nThere is, everyone in the room silently agrees, still exactly enough time left for one last thing to go catastrophically, gloriously wrong.",
+    "bgadvmax.final_counter.victory": "Formally declare that Documented Absurdity itself, at this quantity, now legally constitutes your supporting documentation",
+    "bgadvmax.final_counter.victory_fail": "You have not, this session, generated sufficient absurdity to establish proper legal standing for this particular gambit.",
+    "bgadvmax.final_event.text": "The stamp rises into the air, hovers with theatrical menace, and begins its descent. Somewhere unseen, the universe rolls dice for jurisdiction, ink supply, and lunch-break timing, all simultaneously.",
+    "bgadvmax.master.accept_monday": "Accept 'Monday' not as a date but as a philosophical stance on the nature of obligation itself",
+    "bgadvmax.master.call": "Ask, directly and perhaps naively, when precisely he intends to arrive",
+    "bgadvmax.master.friend": "Call the friend of the person you now know, invoking the full weight of the social graph you have been quietly building since 08:07",
+    "bgadvmax.master.friend_fail": "You do not yet know enough people who know people who know the majstor's cousin's godfather. This is not, the universe clarifies, a skills problem. It is an infrastructure problem, and infrastructure takes generations.",
+    "bgadvmax.master.original": "Gently mention the original quoted price and watch, in real time, as basic economics is reclassified as regional folklore",
+    "bgadvmax.master.price": "Accept the revised price without complaint, as the appropriate cost of witnessing a genuine miracle in your own bathroom",
+    "bgadvmax.master.text": "ACT III — THE IMMORTAL МАЙСТОР\n\nThe parcel contains the valve your майстор swore, on his mother's health, was impossible to source anywhere on the Balkan peninsula, possibly the continent. The leaking pipe has been patiently waiting for him since ‘Monday’ — a Monday with no attached calendar date, existing outside conventional chronology, referenced the way other cultures reference the apocalypse.\n\nYou call. He answers on the first ring with, ‘I was just about to call you,’ a sentence he has said, verifiably, every single time, for eleven years, possibly longer, possibly since before you owned this apartment.",
+    "bgadvmax.master.video": "Watch a nine-minute plumbing tutorial at 1.5x speed and become, for legal and emotional purposes, a temporarily licensed tradesman",
+    "bgadvmax.master.which_monday": "Ask, with rising existential dread, which Monday specifically he originally meant",
+    "bgadvmax.master_arrival.text": "The майстор arrives. Multiple neighbours step onto their balconies specifically to witness this, treating it as a minor but confirmed miracle. He examines the valve, the pipe, the wall, the building's foundation, your life choices, and your decision to purchase the valve yourself rather than through his cousin, who, he notes, would have gotten you a better one. The original quoted price is no longer available, on account of the problem now having been seen in person, with his own two eyes, which changes everything, spiritually and financially.",
+    "bgadvmax.master_diy.text": "The video insists you must ‘simply remove the old fitting.’ The fitting, for its part, has spent forty years quietly and thoroughly becoming both structurally load-bearing and, somehow, emotionally attached to the building, and to you personally.",
+    "bgadvmax.master_result.text": "He fixes the leak in eleven minutes flat, using your valve, two mismatched washers extracted from somewhere deep in his jacket pocket, and a tool that appears to have been hand-forged during the Yugoslav era for a completely different purpose. He informs you, with total serenity, that the entire original installation was wrong, has always been wrong, and will now, thanks to him, outlive both you and your grandchildren.",
+    "bgadvmax.master_time.text": "He confirms: Monday. You gently point out that today is, in fact, currently, actively Monday. He pauses — not out of confusion, you understand, but because you have introduced an entirely unwelcome and frankly rude level of temporal precision into what was previously a comfortable, ambient arrangement.",
+    "bgadvmax.municipality.ask": "Ask, with the calm of someone who has already lost, which document is in fact actually, truly required",
+    "bgadvmax.municipality.connection": "Call the person who knows the person, cashing in the single largest favor accumulated so far today",
+    "bgadvmax.municipality.connection_fail": "Your social graph, vast and well-earned though it is, does not yet extend into this particular department's jurisdiction.",
+    "bgadvmax.municipality.folder": "Slam the folder onto the counter before anyone in the building has the opportunity to invent an additional requirement",
+    "bgadvmax.municipality.folder_fail": "Your folder, while technically complete, lacks the minimum ceremonial density required to properly intimidate a state institution into swift action.",
+    "bgadvmax.municipality.text": "ACT V — THE FINAL DOCUMENT\n\nAt 15:42 you reach the municipality, slightly rakia-adjacent and radiating documented absurdity. Room 12 requires exactly one document to confirm a fact that is already, provably, visible in no fewer than three separate government databases. A handwritten note taped to Room 12's door states that Room 12 has permanently relocated to Room 7. A second, older, more confident note on Room 7's door states, with equal conviction, that Room 12 has not moved, has never moved, and will not be moving.",
+    "bgadvmax.parking.ask": "Ask whose chair it is, thereby triggering an oral inquiry that will outlast several governments",
+    "bgadvmax.parking.move": "Move the chair. It is, technically, still just a chair, a fact you will come to regret believing",
+    "bgadvmax.parking.respect": "Bow slightly and recognize the chair as a sovereign micro-state with full diplomatic immunity",
+    "bgadvmax.parking.text": "ACT I — THE CHAIR OF ABSOLUTE SOVEREIGNTY\n\nYou find the last open parking space in the entire municipality, possibly the entire Balkan peninsula. It is occupied by a single plastic chair, weathered to the exact shade of ancestral authority. The chair has no licence plate, no owner, no visible legal standing, and considerably more territorial jurisdiction than your car, the traffic police, and arguably the constitution.\n\nThree balconies are watching. A fourth balcony has gone inside specifically to get a better vantage point. Somewhere, a dog has begun narrating your indecision to the street.",
+    "bgadvmax.parking_council.apologize": "Return the chair to its exact original coordinates, plus a small bow, and formally apologize for the international incident",
+    "bgadvmax.parking_council.law": "Cite the specific municipal parking ordinance, chapter and verse, to the assembled balcony tribunal, who are unmoved because the ordinance is not oral",
+    "bgadvmax.parking_council.text": "Before the chair's plastic feet have finished sliding across the asphalt, a man materializes from a shop that has been visibly, definitively, triple-padlocked closed since March. He explains, with the calm of prophecy, that his cousin will be back in five minutes to reclaim the space. A woman leans from the second floor to announce that this cousin has been living in Germany since 2019, has a German wife, and possibly a German dog. Neither statement is treated as weakening the original claim. If anything, the claim has gained institutional weight.",
+    "bgadvmax.parking_result_bad.text": "You park successfully. Astonishingly, nobody blocks you in. This is, on reflection, much worse: the vehicles on either side leave exactly eleven centimetres of clearance at each bumper, a margin so precise it can only be read as both a threat and a compliment, executed by someone who did not need to look while doing it.",
+    "bgadvmax.parking_result_good.text": "The chair's custodian, moved by your restraint, personally escorts you to a legal parking space behind the pharmacy that does not appear on any map, official or otherwise. You have not parked faster. You have, however, acquired a person who knows a person, three new nicknames, and an open invitation to a wedding you cannot identify the couple for.",
+    "bgadvmax.parking_witnesses.text": "The balconies confer amongst themselves in a dialect reserved entirely for property disputes. Somewhere a grandmother produces a folding chair of her own, purely to observe the proceedings in comfort. Bulgarian oral law enters formal deliberation, quorum achieved by shouting distance.",
+    "bgadvmax.pen_shop.borrow": "Borrow a pen from the next person in the queue and, in the process, become temporary, honorary family",
+    "bgadvmax.pen_shop.buy": "Buy three blue pens on principle, so this exact humiliation can never happen to you again",
+    "bgadvmax.pen_shop.text": "The nearest shop sells pens, lottery tickets, artisanal coffee, phone cases of debatable provenance, small religious icons, batteries in four different voltages, and exactly one tomato, alone, on its own shelf, for reasons nobody working there can or will explain. The blue pens themselves are kept behind the counter, under lock, as though they are controlled municipal equipment, which, functionally, today, they are.",
+    "bgadvmax.prologue.local": "Call one person who knows one person who allegedly knows the mayor's cousin's dentist, before anything has gone wrong, purely as a hedge",
+    "bgadvmax.prologue.optimistic": "Begin with confidence. Surely five errands, one country, and one immortal tradesman fit inside a single Tuesday",
+    "bgadvmax.prologue.prepared": "Bring a folder of documents, a spare folder in case the first folder is deemed insufficiently thick, and the sacred blue pen",
+    "bgadvmax.prologue.text": "BULGARIAN ADVENTURES: EVERYTHING IS EXTREMELY FINE\n\nIt is 08:07. The sun has not yet decided how hot it intends to be, which is also true of the municipal government. Your objectives are modest: park the car, receive a parcel from a courier who exists in a superposition of locations, let a майстор who has outlived three regimes fix one pipe, visit a village with a surveillance apparatus that would make several intelligence agencies request a meeting, and submit one document before the municipality closes.\n\nThe municipality closes at 17:00, except when it closes at 14:30 for a wedding nobody official was invited to. You have brought optimism, a Thermos, and a single blue pen wrapped in a sock for protection. This was, historically speaking, not enough.",
+    "bgadvmax.var.absurdity": "Documented Absurdity (Notarized)",
+    "bgadvmax.var.connections": "People Who Know A Person Who Knows God",
+    "bgadvmax.var.documents": "Potentially Correct Documents",
+    "bgadvmax.var.patience": "Patience Remaining (Theoretical)",
+    "bgadvmax.var.rakia": "One Rakia (Undefined Unit)",
+    "bgadvmax.village.accept_source": "Accept the source as fully, independently peer-reviewed by a village council of one grandmother and her landline",
+    "bgadvmax.village.coffee": "Put the coffee on immediately and formally request full read-access to the intelligence network",
+    "bgadvmax.village.correct": "Attempt to issue a formal factual correction to the village's oral internet, a request logged and instantly ignored",
+    "bgadvmax.village.define": "Ask, bravely, exactly how large this particular ‘one’ is intended to be, a question no one has ever successfully answered",
+    "bgadvmax.village.deny": "Deny everything, calmly and completely, in a last, doomed attempt to preserve the concept of privacy as an institution",
+    "bgadvmax.village.intelligence": "Memorize only the operationally useful parts and quietly abandon your commitment to epistemology for the day",
+    "bgadvmax.village.one": "Accept precisely one rakia, understood in the traditional, non-Euclidean, load-bearing sense of the word ‘one’",
+    "bgadvmax.village.refuse": "Politely refuse, thereby triggering an immediate, informal, and deeply concerned village medical inquiry into your health",
+    "bgadvmax.village.source": "Ask, purely for research purposes, how she possibly knows any of this",
+    "bgadvmax.village.surrender": "Accept the Terms of Service, unread, as one does",
+    "bgadvmax.village.text": "ACT IV — THE VILLAGE API\n\nYou arrive at the village. Before you have finished closing the gate, a neighbour materializes to ask, in a single uninterrupted breath, whether the pipe is fixed, why the courier was so late, whether the man from the city is still upset about the chair incident, and whether it's true you're getting a dog.\n\nYou told absolutely none of this to anyone here. You have not, in fact, spoken to a single soul in this village since Easter.",
+    "bgadvmax.village_feast.text": "You attempt to stand and leave. Food materializes on the table with the speed and inevitability of a natural law. Refusing the food, you understand instinctively, would imply illness, personal hostility, or susceptibility to foreign influence. A bottle bearing no label whatsoever is placed, without comment, beside your plate. Your host refers to its contents as ‘one rakia,’ a unit of measurement with a well-documented lower bound and, as far as anyone has determined, no upper one."
+  }
+}

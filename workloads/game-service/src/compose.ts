@@ -42,6 +42,8 @@ import type { ContractPackage } from "@subzerodev/service-contract";
 import { renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { canonicalEncode } from "./canonical.js";
 import { bootActivation, startGate } from "./catalogue.js";
+import { startImportSchedule } from "./import.js";
+import type { ImportSchedule } from "./import.js";
 import { createInMemoryCatalogueStore } from "./catalogue-store.js";
 import { acquireInstanceLock, instanceLockWaitMs, tryInstanceLock } from "./instance-lock.js";
 import type { InstanceLock } from "./instance-lock.js";
@@ -538,6 +540,17 @@ export async function compose(
     const booted = await bootActivation(catalogueStore, registry.value, kindRegistry, liveArchive);
     if (!booted.ok) return err(bootCompositionError(booted.error));
     const activation = booted.value;
+    // G4 S11: the import runs once after boot and then on its interval.
+    const importSettings = configuration.catalogue.import;
+    const importSchedule =
+      importSettings === undefined
+        ? null
+        : startImportSchedule({
+            settings: importSettings,
+            owner: configuration.catalogue.owner,
+            ready: () => ({ activation, store: catalogueStore }),
+          });
+    importSchedule?.trigger();
 
     // S13.9: the in-memory configuration's no-op probe is composed behind the same seam as its
     // persistence and profiles, so invariant 74 is not a durable-only property. One long-lived layer
@@ -589,7 +602,8 @@ export async function compose(
         return { status: "healthy" };
       },
       async close(): Promise<void> {
-        // The only timer under this profile is a reload a fault scheduled.
+        // The timers under this profile are the import's interval and a reload a fault scheduled.
+        await importSchedule?.stop();
         activation.close();
       },
     });
@@ -633,6 +647,20 @@ export async function compose(
   let lockRefused = false;
   let retakeHandle: ReturnType<typeof setTimeout> | null = null;
   let retakeDelayMs = DURABLE_RECONNECT_INTERVAL_MS;
+  // G4 S11: runs only against a booted catalogue whose lock this process holds; triggered once each
+  // time the catalogue boots, then on its interval.
+  const importSettings = configuration.catalogue.import;
+  const importSchedule: ImportSchedule | null =
+    importSettings === undefined
+      ? null
+      : startImportSchedule({
+          settings: importSettings,
+          owner: configuration.catalogue.owner,
+          ready: () =>
+            closed || activation === undefined || durableStore === null || (lockEnforced && instanceLock === null)
+              ? undefined
+              : { activation, store: durableStore.catalogue },
+        });
 
   /** The lock's connection ended: every campaign pauses, and the lock is asked for again with
    *  backoff. Once it is held, a reload in the lane makes the campaigns live again (invariant 161). */
@@ -783,6 +811,7 @@ export async function compose(
       if (lockEnforced && instanceLock === null) activation.suspend();
       durableStore = opened.value;
       notReadyDetail = null;
+      importSchedule?.trigger();
       return;
     }
     notReadyDetail = storeNotReadyDetail(opened.error);
@@ -913,6 +942,7 @@ export async function compose(
       // still in flight underneath it.
       if (connecting) await connecting;
       if (retakeHandle !== null) clearTimeout(retakeHandle);
+      await importSchedule?.stop();
       activation?.close();
       if (durableStore) await durableStore.close();
       // Released last, so no other process takes the catalogue while this one still serves it.
