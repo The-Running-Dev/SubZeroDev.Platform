@@ -26,9 +26,10 @@ Adventures' tunnel route for `adventures-api.subzerodev.com` has pointed at `htt
 since 2026-11-26 (SubZeroDev.Adventures #107, #111). Cloudflare terminates TLS.
 
 [`workloads/adventures-proof/scripts/live-smoke.ts`](../../workloads/adventures-proof/scripts/live-smoke.ts)
-last passed on 2026-12-04, 16 checks of 16, right after the edge was redeployed with its budget of 300
-requests a minute per caller (`design/90-decisions.md`, 2026-12-04). It signs in through the `members`
-realm by default, so run it without `--provider`:
+last passed on 2026-12-04, 16 checks of 16, against the edge on `180d2c0`. That revision includes #458,
+which keeps the caller's connection open after a bodyless answer such as a preflight's `204`. The edge
+also admits 300 requests a minute per caller (`design/90-decisions.md`, 2026-12-04). The smoke signs in
+through the `members` realm by default, so run it without `--provider`:
 
 ```
 npx tsx scripts/live-smoke.ts --api https://adventures-api.subzerodev.com --site https://adventures.subzerodev.com
@@ -38,16 +39,16 @@ Run it from `workloads/adventures-proof`. It spaces its calls 1.1 s apart, insid
 default budget of 60 a minute, so it does not exercise the higher limit. It prints a report with no
 cookie or token in it.
 
-- **Revisions.** The edge reported `9af2235` and Adventures `f5b3077`, read through the edge.
+- **Revisions.** The edge reported `180d2c0` and Adventures `f5b3077`, read through the edge.
 - **Routes.** Adventures itself answered each of its 60 routes. None came back as route-not-found,
   and none was answered by the edge, so there was no `502`, `503 workload_unreachable` or `429`.
 - **Path not found.** A path Adventures has no route for came back as Fastify's own route-not-found.
 - **Guest.** One guest was minted, started a session from the campaigns list and read it back. Its
   next call recognised it without minting a second one, and the run logged it out at the end.
   Adventures refused the guest with `403` on each of the 13 routes a guest may not use.
-- **Cross-origin write.** A preflight from Adventures' site was allowed with credentials, a write
-  from the site was answered to that origin, and a write from a foreign origin was refused with
-  `origin_check/forbidden_origin`.
+- **Cross-origin write.** A preflight from Adventures' site was answered `204` and allowed with
+  credentials. The write from the site that followed it was answered `200` to that origin, and a write
+  from a foreign origin was refused with `origin_check/forbidden_origin`.
 - **Sign-in start.** It redirects to `id.subzerodev.com`'s `members` realm, back to this host, and keeps
   its state in an `HttpOnly`, `SameSite=Lax`, `Secure` cookie. A callback with no code or state goes
   back to the site with `invalid_oauth_state`.
