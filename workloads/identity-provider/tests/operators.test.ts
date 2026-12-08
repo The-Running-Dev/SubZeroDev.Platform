@@ -261,7 +261,7 @@ describe.skipIf(!ops || !members)("the operators realm", () => {
       return r.status === 200 ? { status: 200, token: (JSON.parse(body) as { refresh_token: string }).refresh_token, body } : { status: r.status, body };
     };
 
-    it.each(["claude", "chatgpt"])("the owner's passkey and consent give %s a token the Dashboard accepts: its issuer, the MCP audience, dashboard:read and the owner", async (clientId) => {
+    it.each(["claude", "chatgpt", "codex"])("the owner's passkey and consent give %s a token the Dashboard accepts: its issuer, the MCP audience, dashboard:read and the owner", async (clientId) => {
       const w = await walk(env, clientId, operator.username, { passkey: operator.passkey, consent: "accept", client: assistant(clientId), extra: { scope: `openid ${SCOPE}` } });
       expect(w.tokens, describeWalk(w)).toBeDefined();
       expect(w.trail).toContain("login-login-oauth-grant");
@@ -282,6 +282,16 @@ describe.skipIf(!ops || !members)("the operators realm", () => {
       // The consent is a stored grant the owner reset removes.
       const consents = await env.kc.get<{ clientId: string; grantedClientScopes: string[] }[]>(`/realms/${env.realm}/users/${operator.id}/consents`);
       expect(consents.find((c) => c.clientId === clientId)?.grantedClientScopes).toContain(SCOPE);
+    });
+
+    it("codex's port-less loopback registration matches the callback Codex listens on at any port", async () => {
+      for (const redirect of ["http://127.0.0.1:4411/callback", "http://127.0.0.1:53682/callback"]) {
+        const w = await walk(env, "codex", operator.username, { passkey: operator.passkey, consent: "accept", client: { redirect }, extra: { scope: `openid ${SCOPE}` } });
+        expect(w.tokens, describeWalk(w)).toBeDefined();
+        expect(audOf(decode(w.tokens!.access_token).payload)).toContain(audience);
+      }
+      const elsewhere = await walk(env, "codex", operator.username, { passkey: operator.passkey, consent: "accept", client: { redirect: "http://127.0.0.1:4411/other" }, extra: { scope: `openid ${SCOPE}` } });
+      expect(elsewhere.tokens, describeWalk(elsewhere)).toBeUndefined();
     });
 
     it("without dashboard:read an assistant's token carries no MCP audience", async () => {
@@ -309,7 +319,7 @@ describe.skipIf(!ops || !members)("the operators realm", () => {
       expect(audOf(decode(plain.tokens!.access_token).payload)).not.toContain(audience);
     });
 
-    it.each(["claude", "chatgpt"])("%s cannot ask for an offline session, and its code needs the S256 verifier", async (clientId) => {
+    it.each(["claude", "chatgpt", "codex"])("%s cannot ask for an offline session, and its code needs the S256 verifier", async (clientId) => {
       const offline = await walk(env, clientId, operator.username, { passkey: operator.passkey, consent: "accept", client: assistant(clientId), extra: { scope: `openid ${SCOPE} offline_access` } });
       expect(offline.tokens, describeWalk(offline)).toBeUndefined();
       expect(offline.status).toMatch(/error=invalid_scope/);
