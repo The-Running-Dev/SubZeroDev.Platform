@@ -17,6 +17,29 @@ belongs in `docs/docs/adr/`.
 
 ---
 
+### 2026-12-08 — Codex gets an assistant client of its own, `codex`, with a port-less loopback redirect
+
+Context: the 2026-12-03 entry ([`g3/90-decisions.md`](g3/90-decisions.md)) gave Claude and ChatGPT
+one pre-registered public client each for the Dashboard's MCP endpoint. ChatGPT's custom MCP
+connectors are not available on the owner's account, so the second assistant the Dashboard verifies
+against is Codex (CLI 0.158.0). Codex is a native client: it
+takes a pre-registered `oauth.client_id`, listens for the callback on `127.0.0.1`, and with no
+`scopes` setting asks for every scope discovery lists, which this realm refuses as `invalid_scope`
+(checked against production on 2026-12-08).
+Chosen: a third public client, `codex`, the same as `claude` and `chatgpt` in every setting (standard
+flow, PKCE S256 only, consent, optional `dashboard:read`, no offline session), registering the
+port-less loopback `http://127.0.0.1/callback`, which Keycloak matches on any port (RFC 8252 §7.3), as
+`game-owner` already does. The operator's Codex entry pins the listener to that path with
+`callback_url` and names `dashboard:read` as its only scope; that is the Dashboard's install guide.
+`chatgpt` stays, unused until ChatGPT offers custom connectors on the account.
+Rejected: **reusing `game-owner` or another existing loopback client**, which would carry the game
+audience or another client's consent into Codex, against the one-client-per-assistant rule.
+**A fixed port in the registration**, which fails whenever the operator's chosen port is taken and
+buys nothing a loopback listener can be held to. **Codex's default callback path**
+(`/callback/<suffix>`, a generated path segment), which would need a wildcard redirect.
+**Dynamic registration**, rejected on 2026-12-03 for the same reasons.
+Reversibility: cheap. The client is one definition entry `configure` creates and removes.
+
 ### 2026-12-04 — The owner signs in through an operators client of its own, `game-owner`
 
 Context: S12 needs a live owner token, and no operators client issued the game audience (S7 shipped
