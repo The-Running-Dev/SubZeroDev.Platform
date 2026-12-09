@@ -5,8 +5,8 @@ Two packed npm tarballs, declared as `file:` dependencies in
 
 | Tarball | Built from |
 |---|---|
-| `subzerodev-service-contract-0.11.0.tgz` | `SubZeroDev.ServiceContract`, `npm pack` of `main` at [`47199fc`](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/commit/47199fc80114e8b3bc328489f69875ea83416986) ([ServiceContract #21](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/pull/21)); sha256 `ccc021f68ac752a15ffd48a7054d4627166a1a15611d834dd8d788a5a023cc8b` |
-| `the-running-dev-game-engine-0.16.0.tgz` | `SubZeroDev.GameEngine`, the `0.16.0` release candidate, commit `68b8acb5e047b778bae3054805a23d2c3b9958ab`, the archive the engine's release validation run `47341563423` packed and recorded (byte-identical to the copy vendored in `SubZeroDev.ServiceContract`); sha256 `6ae69e3e522161602fb3d84f6da469710d66775a17d19c2cfe49e4671cebda79` |
+| `subzerodev-service-contract-0.12.0.tgz` | `SubZeroDev.ServiceContract`, `npm pack` of `main` at [`70da8ed`](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/commit/70da8ed) ([ServiceContract #22](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/pull/22)); sha256 `7027eaf8b9d5f4ad0280ab3098fca6a0413e3b401569a2b708babd551041db6c` |
+| `the-running-dev-game-engine-0.17.0.tgz` | `SubZeroDev.GameEngine`, the `0.17.0` release candidate, commit `0559f781ca2271a5c61e370f98b366cf72d2f1c0`, the archive the engine's release validation run `48381054441` packed and recorded (byte-identical to the copy vendored in `SubZeroDev.ServiceContract`); sha256 `929553bbb0c1e394cbe2b5e3b52b537f4f35532f72e571591c722c49d5f02116` |
 
 **Neither package is published to a public registry yet.** The `@subzerodev` npm organisation is
 still unreserved — [Platform issue #81](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/81)
@@ -30,9 +30,16 @@ Both tarballs are replaced wholesale on a version bump — never edited in place
 schedule.** `compose()` asserts the loaded contract's recorded `engineVersion` against
 `ENGINE_VERSION`, resolved from whichever engine package is actually installed
 (`20-contract.md`, "the artifact cannot claim a version the resolved engine does not have").
-`SubZeroDev.ServiceContract` generates its `0.11.0` contract against the engine's `0.16.0`
-candidate, so this repository's own engine pin moves to the same `0.16.0` in the same commit —
+`SubZeroDev.ServiceContract` generates its `0.12.0` contract against the engine's `0.17.0`
+candidate, so this repository's own engine pin moves to the same `0.17.0` in the same commit —
 otherwise every startup fails `EngineVersionMismatch` before the listener ever binds.
+
+**At `0.17.0` nothing this workload implements changes.** The session store, its error codes, the
+host ports and every exported type are as at `0.16.0`; the record format stays 2. What moves is
+content and kind behaviour this workload passes through: the bundled `hollow-moon` campaign goes to
+`1.2.0` (its whole journey, ending at the King's fall), and the engine's tier 3 reachability search
+enumerates named choice parameters and host results. The golden transcript does not change. The
+adapter, migrations and conformance allowlist are untouched.
 
 **At `0.16.0` the session store's record shape and its error codes grow, and the adapter is
 unchanged.**
@@ -55,7 +62,7 @@ changes (`revision`, `initialization`, profile `kindData`) landed in #353 and ar
 
 **The engine tarball is a release candidate, not yet a published release.** The engine's release
 workflow runs this workload against the exact archive it is about to publish, so the archive is
-vendored first. Publishing `0.16.0` re-packs the tagged commit and refuses unless the digest
+vendored first. Publishing `0.17.0` re-packs the tagged commit and refuses unless the digest
 matches, so once published this file is the published archive byte for byte. The contract tarball is
 still unpublished (above). Its digest is not reproducible across checkouts: the content contract's
 generated definition names carry a structure hash that differs between builds of the same commit,
