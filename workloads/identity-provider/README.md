@@ -543,8 +543,9 @@ the key set. They advertise S256 and `authorization_response_iss_parameter_suppo
 
 On every call the Dashboard checks that the access token's `iss` is exactly the operators issuer,
 its `aud` contains the MCP URL, its `scope` (or `scp`) contains `dashboard:read`, its `sub` is the
-owner, its `exp` is present and in the future, and its signature is RS256, PS256 or ES256 by a key
-from `jwks_uri` (this realm signs ES256).
+owner, its `exp` is present and in the future, and its signature is ES256 by a key from `jwks_uri`.
+The Dashboard refuses every other algorithm (its D80), so a fallback key Keycloak creates for another
+algorithm cannot sign a token it accepts; `check` reports such a key.
 
 `reset USERNAME --realm operators --state DIR` starts an operator again, as for a member. It ends
 the operator's sessions by logout, so every Dashboard and assistant refresh token stops working, and
