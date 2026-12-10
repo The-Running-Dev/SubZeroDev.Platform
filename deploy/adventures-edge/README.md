@@ -9,7 +9,7 @@ Platform's edge in `PassThrough` mode in front of Adventures, as its own stack o
 - a Cloudflare tunnel and DNS record for the edge's **own** health hostname, `adventures-edge.subzerodev.com`,
   which the deploy checks. Players never use it;
 - the repository variable `DEPLOY_ADVENTURES_EDGE_ENABLED`, which turns on the `deploy-adventures-edge` job;
-- the repository's GitHub `production` environment and its `INFRA_DISPATCH_TOKEN`, which both deploy jobs use.
+- the repository's GitHub `production` environment and its `INFRA_DISPATCH_APP_CLIENT_ID` and `INFRA_DISPATCH_APP_KEY`, which both deploy jobs use.
   This root owns them, so apply it before `deploy/game-api`.
 
 It does **not** move players. They keep reaching Adventures at `adventures-api.subzerodev.com`, whose tunnel
@@ -108,15 +108,16 @@ builds and pushes the images and skips both deploy jobs.
 
 Credentials, from User-scope environment variables: `CLOUDFLARE_API_TOKEN`, `R2_ACCOUNT_ID`,
 `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `TF_VAR_state_passphrase`, `TF_VAR_portainer_api_key`,
-`TF_VAR_cf_access_client_id`, `TF_VAR_cf_access_client_secret`, and `TF_VAR_dispatch_token` (a token with
-Actions write on SubZeroDev.Infra only). `GITHUB_TOKEN` falls back to `gh auth token`.
+`TF_VAR_cf_access_client_id`, `TF_VAR_cf_access_client_secret`, `TF_VAR_dispatch_app_client_id` (the Client ID, `Iv...`, of the GitHub
+App with only Actions: read and write, installed on SubZeroDev.Infra only) and `DISPATCH_APP_KEY_PATH` (the path
+of that App's `.pem`, which `tofu.ps1` reads). `GITHUB_TOKEN` falls back to `gh auth token`.
 
 ## First apply
 
 1. SubZeroDev.Infra's `modules/app` must be at `v2.6.0` (the `ref` in `main.tf`); `tofu init` fails until
    that tag exists.
 2. `./deploy/tofu.ps1 adventures-edge plan`. Expect the stack, the tunnel and its DNS record, the
-   `production` environment, `INFRA_DISPATCH_TOKEN` and `DEPLOY_ADVENTURES_EDGE_ENABLED` to be created.
+   `production` environment, `INFRA_DISPATCH_APP_CLIENT_ID` and `INFRA_DISPATCH_APP_KEY` and `DEPLOY_ADVENTURES_EDGE_ENABLED` to be created.
 3. `./deploy/tofu.ps1 adventures-edge apply`. Then `GET https://adventures-edge.subzerodev.com/health/deployed` answers
    `200` with the commit of `initial_image`, `docker network inspect adventures-edge-ingress` shows the
    subnet above, and a second `plan` shows no changes.

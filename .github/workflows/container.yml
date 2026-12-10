@@ -14,7 +14,7 @@ name: Container
 #   game-api         DEPLOY_GAME_API_ENABLED         the edge in Terminate mode and game-service
 #
 # The Portainer credentials live only in the Infra repository. This repository holds
-# INFRA_DISPATCH_TOKEN (production environment), which can start that workflow and nothing else. Each
+# INFRA_DISPATCH_APP_CLIENT_ID and INFRA_DISPATCH_APP_KEY (production environment), which can start that workflow and nothing else. Each
 # deploy waits for the stack's /health/deployed to report this commit.
 #
 # The checks to require are `edge / Result` and `service / Result`.
@@ -108,12 +108,20 @@ jobs:
     permissions:
       contents: read
     steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: infra
+        with:
+          client-id: ${{ vars.INFRA_DISPATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.INFRA_DISPATCH_APP_KEY }}
+          owner: AbsoluteZeroDev
+          repositories: SubZeroDev.Infra
+          permission-actions: write
       # v2.4.1 retries a run read that answers 404 just after dispatch (ActionTemplates #59).
       - uses: The-Running-Dev/GitHub-ActionTemplates/actions/infra-deploy@a5f124ede36c9e823fc8a7092c791a662cb5b016 # v2.4.1
         with:
           app: adventures-edge
           digest: ${{ needs.edge.outputs.digest }}
-          token: ${{ secrets.INFRA_DISPATCH_TOKEN }}
+          token: ${{ steps.infra.outputs.token }}
           infra-repository: AbsoluteZeroDev/SubZeroDev.Infra
 
   deploy-game-api:
@@ -126,6 +134,14 @@ jobs:
     permissions:
       contents: read
     steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: infra
+        with:
+          client-id: ${{ vars.INFRA_DISPATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.INFRA_DISPATCH_APP_KEY }}
+          owner: AbsoluteZeroDev
+          repositories: SubZeroDev.Infra
+          permission-actions: write
       # Both images come from this commit and deploy in one redeploy (`images`, ActionTemplates v2.4.0).
       # Pinned with the edge deploy, for the same 404 retry (v2.4.1).
       - uses: The-Running-Dev/GitHub-ActionTemplates/actions/infra-deploy@a5f124ede36c9e823fc8a7092c791a662cb5b016 # v2.4.1
@@ -134,5 +150,5 @@ jobs:
           images: |
             ghcr.io/the-running-dev/platform-game-edge@${{ needs.edge.outputs.digest }}
             ghcr.io/the-running-dev/platform-game-service@${{ needs.service.outputs.digest }}
-          token: ${{ secrets.INFRA_DISPATCH_TOKEN }}
+          token: ${{ steps.infra.outputs.token }}
           infra-repository: AbsoluteZeroDev/SubZeroDev.Infra

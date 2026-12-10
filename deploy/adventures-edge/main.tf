@@ -1,7 +1,7 @@
 # The adventures-edge stack: Platform's edge in PassThrough mode in front of Adventures, through
 # modules/app of SubZeroDev.Infra. It creates the Portainer Git stack, a Cloudflare tunnel and DNS
 # record for the edge's own health hostname, and, as the call that owns this repository's settings,
-# the GitHub `production` environment with INFRA_DISPATCH_TOKEN. Apply it before deploy/game-api.
+# the GitHub `production` environment with INFRA_DISPATCH_APP_CLIENT_ID and INFRA_DISPATCH_APP_KEY. Apply it before deploy/game-api.
 # Run through ./tofu.ps1; see README.md.
 terraform {
   required_version = ">= 1.10"
@@ -67,7 +67,7 @@ provider "portainer" {
 }
 
 module "app" {
-  source = "git::https://github.com/The-Running-Dev/SubZeroDev.Infra.git//modules/app?ref=v2.6.0"
+  source = "git::https://github.com/The-Running-Dev/SubZeroDev.Infra.git//modules/app?ref=v2.8.0"
 
   name          = "adventures-edge" # Stack and Compose project name; never changes
   repository    = "The-Running-Dev/SubZeroDev.Platform"
@@ -85,8 +85,11 @@ module "app" {
   }
 
   deploy_switch       = "DEPLOY_ADVENTURES_EDGE_ENABLED"
-  repository_settings = true               # this call owns the production environment and the token
-  dispatch_token      = var.dispatch_token # stored as INFRA_DISPATCH_TOKEN; starts the Infra deploy workflow
+  repository_settings = true # this call owns the production environment and the token
+  # The deploy job mints a short-lived token from this GitHub App (Actions write on Infra only) to start the
+  # Infra deploy workflow; stored as INFRA_DISPATCH_APP_CLIENT_ID and INFRA_DISPATCH_APP_KEY.
+  dispatch_app_client_id   = var.dispatch_app_client_id
+  dispatch_app_private_key = var.dispatch_app_private_key
 
   portainer_url = var.portainer_url
   portainer_credentials = {

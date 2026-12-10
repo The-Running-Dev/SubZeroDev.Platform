@@ -2,7 +2,7 @@
 # game-api.subzerodev.com, through modules/app of SubZeroDev.Infra. Two Portainer Git stacks: game-api
 # (the edge and game-service, both pinned by every deploy) and game-api-platform (Postgres and the
 # tunnel connector, which deploys never restart). Apply deploy/adventures-edge first: it owns this
-# repository's production environment and INFRA_DISPATCH_TOKEN. Run through ./tofu.ps1; see README.md.
+# repository's production environment and INFRA_DISPATCH_APP_CLIENT_ID and INFRA_DISPATCH_APP_KEY. Run through ./tofu.ps1; see README.md.
 terraform {
   required_version = ">= 1.10"
 
@@ -103,7 +103,7 @@ module "app" {
   }
 
   deploy_switch       = "DEPLOY_GAME_API_ENABLED"
-  repository_settings = false # deploy/adventures-edge owns the environment and INFRA_DISPATCH_TOKEN
+  repository_settings = false # deploy/adventures-edge owns the environment and INFRA_DISPATCH_APP_CLIENT_ID and INFRA_DISPATCH_APP_KEY
 
   portainer_url = var.portainer_url
   portainer_credentials = {
