@@ -114,7 +114,7 @@ of that App's `.pem`, which `tofu.ps1` reads). `GITHUB_TOKEN` falls back to `gh 
 
 ## First apply
 
-1. SubZeroDev.Infra's `modules/app` must be at `v2.6.0` (the `ref` in `main.tf`); `tofu init` fails until
+1. SubZeroDev.Infra's `modules/app` must be at `v2.8.0` (the `ref` in `main.tf`); `tofu init` fails until
    that tag exists.
 2. `./deploy/tofu.ps1 adventures-edge plan`. Expect the stack, the tunnel and its DNS record, the
    `production` environment, `INFRA_DISPATCH_APP_CLIENT_ID` and `INFRA_DISPATCH_APP_KEY` and `DEPLOY_ADVENTURES_EDGE_ENABLED` to be created.

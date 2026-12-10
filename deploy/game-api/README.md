@@ -115,7 +115,7 @@ Credentials are the same User-scope variables as `deploy/adventures-edge`, witho
 
 ## First apply
 
-1. `deploy/adventures-edge` is applied, and SubZeroDev.Infra's `modules/app` is at `v2.6.0`. Nothing on
+1. `deploy/adventures-edge` is applied, and SubZeroDev.Infra's `modules/app` is at `v2.8.0`. Nothing on
    the host already uses `10.213.82.0/28` (`docker network ls`, then `docker network inspect`). Docker
    refuses an overlapping network, so a clash fails the apply; it does not shadow anything. Choosing
    another subnet means changing it in `compose.platform.yaml` and the trusted address in `compose.yaml`.

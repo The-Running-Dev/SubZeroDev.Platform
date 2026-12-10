@@ -121,7 +121,7 @@ The first apply is an operator step.
    `docker network inspect`). Docker refuses to create an overlapping network, so a clash fails the
    stack; it does not shadow anything. Choosing another subnet means changing the subnet, the range,
    the proxy's address and `--proxy-trusted-addresses` in `compose.yaml` together.
-2. SubZeroDev.Infra's `modules/app` must be at `v2.6.0` (the `ref` in `main.tf`).
+2. SubZeroDev.Infra's `modules/app` must be at `v2.8.0` (the `ref` in `main.tf`).
 3. `./deploy/tofu.ps1 identity-provider plan`. Expect the stack, the tunnel and its configuration, the
    `id` DNS record and the two passwords to be created, and nothing in GitHub.
 4. `./deploy/tofu.ps1 identity-provider apply`. Then
