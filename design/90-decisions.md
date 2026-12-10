@@ -17,6 +17,23 @@ belongs in `docs/docs/adr/`.
 
 ---
 
+### 2026-12-10 — Identity pins Microsoft.Bcl.Cryptography 10.0.16 over IdentityModel's 10.0.2
+
+Context: GHSA-jhxf-6qff-p2jg (CVE-2026-128145, high, published 2026-12-10) covers
+Microsoft.Bcl.Cryptography 10.0.0 through 10.0.15. `SubZeroDev.Platform.Identity` reaches 10.0.2
+through Microsoft.IdentityModel.Tokens 8.23.0, so NuGet audit raises NU1903, which
+`TreatWarningsAsErrors` makes a restore failure: Identity, GameEdge and every build that restores
+them stopped, the engine's consumer matrix included. The newest IdentityModel, 8.25.0, still
+depends on 10.0.2.
+Chosen: a direct `PackageReference` to Microsoft.Bcl.Cryptography 10.0.16, the first patched
+version, in the Identity project only, commented to be dropped once IdentityModel depends on a
+patched version. It adds no package to the graph; it lifts one already there.
+Rejected: bumping IdentityModel to 8.25.0, which leaves the vulnerable dependency in place;
+suppressing NU1903 for this advisory (`NuGetAuditSuppress`), which keeps shipping the vulnerable
+assembly; central package management with transitive pinning, a repository-wide change for one
+package.
+Reversibility: cheap
+
 ### 2026-12-08 — Codex gets an assistant client of its own, `codex`, with a port-less loopback redirect
 
 Context: the 2026-12-03 entry ([`g3/90-decisions.md`](g3/90-decisions.md)) gave Claude and ChatGPT
