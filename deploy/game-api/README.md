@@ -11,7 +11,7 @@ Platform's edge in `Terminate` mode in front of game-service, at `game-api.subze
 This root also creates the tunnel route and DNS record for `game-api.subzerodev.com`, generates
 `POSTGRES_PASSWORD` once (shared with the platform stack), and writes the repository variable
 `DEPLOY_GAME_API_ENABLED`, which turns on the `deploy-game-api` job. The `production` environment and
-`INFRA_DISPATCH_TOKEN` belong to `deploy/adventures-edge`: **apply that root first.**
+`INFRA_DISPATCH_APP_CLIENT_ID` and `INFRA_DISPATCH_APP_KEY` belong to `deploy/adventures-edge`: **apply that root first.**
 
 Run everything through `./deploy/tofu.ps1 game-api <command>`.
 
@@ -111,7 +111,7 @@ missing one. Both `initial_images` come from one
 when the stacks are created. The plan refuses a missing value, a tag in place of a digest, and a key id that
 could name a path.
 
-Credentials are the same User-scope variables as `deploy/adventures-edge`, without `TF_VAR_dispatch_token`.
+Credentials are the same User-scope variables as `deploy/adventures-edge`, without `TF_VAR_dispatch_app_client_id` and `DISPATCH_APP_KEY_PATH`.
 
 ## First apply
 
