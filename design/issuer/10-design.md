@@ -28,21 +28,24 @@ The package owns:
 - the issuer's database and its signing and encryption keys;
 - the administration operations a host's command line wraps.
 
-It depends on Platform Abstractions, Hosting and Identity. The Identity dependency exists only to
-register the host key source, below. It takes three vendor dependencies:
+It depends on the framework packages only: Abstractions, Core and Hosting. It does not reference
+Identity, because no module references another (I-C7). The host key source it implements is an
+Abstractions interface, below. It takes three vendor dependencies:
 
 - OpenIddict (server, ASP.NET Core host, EF Core stores);
 - ASP.NET Core Identity on EF Core;
 - QRCoder.
 
 All of them stay behind the package's public surface (I-K1). This is the ADR-009 rule, "depend on
-the protocol, not the vendor", applied to the issuing side. A consumer that names an OpenIddict or
+the protocol, not the vendor", applied to the issuing side. OpenIddict brings `Microsoft.IdentityModel`
+with it. The issuer's own code names no IdentityModel type, so Identity remains the only package
+whose code references those libraries (I-I12, as amended). A consumer that names an OpenIddict or
 Identity type could not later move to another issuer without code changes.
 
 ### `SubZeroDev.Platform.Identity` (amended)
 
 A bearer provider gains a third way to find its keys: **from the host**. A provider configured
-`KeySource: Host` asks a registered `IBearerKeySource` for its key set, as a JWKS document, on the
+`KeySource: Host` asks a registered `IBearerKeySource` (an Abstractions interface) for its key set, as a JWKS document, on the
 same refresh schedule discovery uses. It uses no network.
 
 The amendment exists because self-discovery fails in-process:

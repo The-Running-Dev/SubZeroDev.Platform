@@ -1,4 +1,4 @@
-namespace SubZeroDev.Platform.Identity;
+namespace SubZeroDev.Platform.Abstractions;
 
 /// <summary>Supplies a bearer provider's verification keys from inside the host, for a provider
 /// configured with <c>Platform:Identity:Bearer:&lt;name&gt;:KeySource = Host</c>. An issuer composed
