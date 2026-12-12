@@ -41,7 +41,7 @@ Acceptance:
 Out of scope: anything about the issuer itself.
 
 ## K2 — A password account signs in through code + PKCE and reaches a protected route
-Status: todo
+Status: done
 Delivers: the `SubZeroDev.Platform.Issuer` package with discovery, JWKS, authorize, token and end-session; the issuer database and migrations; a persisted signing key; the host key source; password sign-in page; `IssuerAdministration.OpenAsync`, `EnrolAsync` and `ListAsync`; the enrolment page setting a password; a test host that composes the issuer beside a bearer-protected route; the dependency decision.
 Touches: new `src/SubZeroDev.Platform.Issuer`, new test host and tests under `tests/`, `Directory.Packages.props`, the solution, the packages workflow if it lists packages.
 Depends on: K1

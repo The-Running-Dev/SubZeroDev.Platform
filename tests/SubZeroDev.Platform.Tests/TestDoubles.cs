@@ -306,7 +306,8 @@ internal static class WebHostUnderTest
         string environment = "Production",
         bool composeOperatedDefaults = true,
         Action<IServiceCollection>? postCompose = null,
-        Action<WebApplication>? mapEndpoints = null)
+        Action<WebApplication>? mapEndpoints = null,
+        Action<WebApplicationBuilder>? configureHost = null)
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
         {
@@ -331,6 +332,7 @@ internal static class WebHostUnderTest
         services?.Invoke(builder.Services);
 
         builder.WebHost.UseUrls("http://127.0.0.1:0");
+        configureHost?.Invoke(builder);
         builder.AddPlatformWebHost();
         postCompose?.Invoke(builder.Services);
 

@@ -39,12 +39,13 @@ public sealed class PackageGraphTests
     }
 
     [Fact]
-    public void S43_9_the_graph_holds_fourteen_packages_and_RuntimeSettings_references_only_three_and_is_referenced_by_none()
+    public void S43_9_the_graph_holds_every_package_and_RuntimeSettings_references_only_three_and_is_referenced_by_none()
     {
         var graph = PackageGraph.Resolve(AllPlatformAssemblies());
         const string runtimeSettings = "SubZeroDev.Platform.RuntimeSettings";
 
-        Assert.Equal(14, graph.Count);
+        // Fourteen at S43; the issuer package (issuer K2) is the fifteenth.
+        Assert.Equal(15, graph.Count);
         Assert.Equal(
             ["SubZeroDev.Platform.Abstractions", "SubZeroDev.Platform.Core", "SubZeroDev.Platform.Persistence"],
             graph[runtimeSettings].Order(StringComparer.Ordinal));
@@ -384,6 +385,7 @@ public sealed class PackageGraphTests
         typeof(SubZeroDev.Platform.Mcp.McpModule).Assembly,
         typeof(SubZeroDev.Platform.SignIn.SignInModule).Assembly,
         typeof(SubZeroDev.Platform.RuntimeSettings.RuntimeSettingsModule).Assembly,
+        typeof(SubZeroDev.Platform.Issuer.IssuerAdministration).Assembly,
     ];
 
     private static IReadOnlyCollection<Assembly> FrameworkAssemblies() =>

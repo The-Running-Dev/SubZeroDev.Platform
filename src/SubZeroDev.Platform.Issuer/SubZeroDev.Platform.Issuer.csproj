@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <!-- Framework packages only (I-C7): the host key source implements Abstractions' IBearerKeySource,
+         so the issuer never references Identity, and Identity never references the issuer. -->
+    <ProjectReference Include="..\SubZeroDev.Platform.Abstractions\SubZeroDev.Platform.Abstractions.csproj" />
+    <ProjectReference Include="..\SubZeroDev.Platform.Core\SubZeroDev.Platform.Core.csproj" />
+    <ProjectReference Include="..\SubZeroDev.Platform.Hosting\SubZeroDev.Platform.Hosting.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Issuer K2: the dependency decision in design/issuer/90-decisions.md — OpenIddict 7.x for the
+         protocol, ASP.NET Core Identity on EF Core SQLite for accounts. OpenIddict brings
+         Microsoft.IdentityModel transitively; this project names none of its types (I-I12, as
+         amended 2026-12-12), and none of these packages' types reach the public surface (I-K1). -->
+    <PackageReference Include="OpenIddict.Server.AspNetCore" Version="7.10.1" />
+    <PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.10.1" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
+    <!-- The .Core provider, with the same native bundle Persistence ships, so one process never
+         loads two SQLite bundles. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite.Core" Version="10.0.16" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.1" />
+    <!-- Migrations are generated with the repository's dotnet-ef tool (.config/dotnet-tools.json);
+         the design-time package never flows to a consumer. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" PrivateAssets="all" />
+    <!-- GHSA-jhxf-6qff-p2jg: as in Identity — Microsoft.IdentityModel.Tokens, which OpenIddict brings,
+         depends on Microsoft.Bcl.Cryptography 10.0.2, which NU1903 refuses under
+         TreatWarningsAsErrors. Drop it once IdentityModel depends on >= 10.0.16. Per
+         design/90-decisions.md, 2026-12-10. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SubZeroDev.Platform.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -15,12 +15,12 @@ defines the bounded capability set.
 ## Packages and the sample
 
 All .NET packages share one explicitly unstable 0.x version. The six framework packages are
-Abstractions, Core, Hosting, Observability, Persistence and Testing. The eight module packages are
-Identity, SignIn, Organizations, Billing, Licensing, Audit, Mcp and RuntimeSettings. Each package name starts with
+Abstractions, Core, Hosting, Observability, Persistence and Testing. The nine module packages are
+Identity, SignIn, Organizations, Billing, Licensing, Audit, Mcp, RuntimeSettings and Issuer. Each package name starts with
 `SubZeroDev.Platform.`. Authorization and entitlement are framework seams, not additional packages.
 The web shell is a separate frontend and is not a backend package dependency.
 
-The **Package Consumers** CI workflow uploads the fourteen checked `.nupkg` files as the
+The **Package Consumers** CI workflow uploads the fifteen checked `.nupkg` files as the
 `d5-packages` artifact. A separate job downloads them into a fresh checkout, restores the
 sample solution using an isolated package cache, checks that every Platform reference resolved
 as a package at that version, then builds and runs the assertions and web/worker round trip.

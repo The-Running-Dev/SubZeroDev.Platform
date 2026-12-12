@@ -11,6 +11,7 @@
     <Project Path="src/SubZeroDev.Platform.Core/SubZeroDev.Platform.Core.csproj" />
     <Project Path="src/SubZeroDev.Platform.Hosting/SubZeroDev.Platform.Hosting.csproj" />
     <Project Path="src/SubZeroDev.Platform.Identity/SubZeroDev.Platform.Identity.csproj" />
+    <Project Path="src/SubZeroDev.Platform.Issuer/SubZeroDev.Platform.Issuer.csproj" />
     <Project Path="src/SubZeroDev.Platform.Licensing/SubZeroDev.Platform.Licensing.csproj" />
     <Project Path="src/SubZeroDev.Platform.Mcp/SubZeroDev.Platform.Mcp.csproj" />
     <Project Path="src/SubZeroDev.Platform.Observability/SubZeroDev.Platform.Observability.csproj" />

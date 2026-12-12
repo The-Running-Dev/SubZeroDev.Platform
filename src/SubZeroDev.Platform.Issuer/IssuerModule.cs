@@ -1,0 +1,244 @@
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
+using OpenIddict.Abstractions;
+using OpenIddict.Server;
+using SubZeroDev.Platform.Abstractions;
+using SubZeroDev.Platform.Core;
+using SubZeroDev.Platform.Hosting;
+using static OpenIddict.Abstractions.OpenIddictConstants;
+
+namespace SubZeroDev.Platform.Issuer;
+
+/// <summary>The optional bundled issuer: OpenID Connect authorization code with a proof key, for the
+/// accounts its administrator enrols (<c>design/issuer/</c>). The host's bearer provider takes its
+/// keys from it in-process (I-I22); the issuer widens no seam and changes no default scheme (I-K9).</summary>
+internal sealed class IssuerModule : IPlatformModule
+{
+    /// <inheritdoc/>
+    public ModuleName Name { get; } = new("Issuer");
+
+    // No dependency on Identity: a module references no other module (I-C7). The host composes both.
+    /// <inheritdoc/>
+    public IReadOnlyCollection<ModuleName> DependsOn { get; } = [];
+
+    /// <inheritdoc/>
+    public void Register(IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        var configuration = services
+            .LastOrDefault(descriptor => descriptor.ServiceType == typeof(IConfiguration))
+            ?.ImplementationInstance as IConfiguration
+            ?? throw new PlatformStartupException(HostStartupError.Configuration(
+                ConfigurationError.MissingRequiredSetting($"{IssuerSettings.SectionPath}:Issuer", "the host's configuration")));
+
+        var settings = IssuerSettings.Read(configuration);
+        services.AddSingleton(settings);
+
+        services.AddDbContext<IssuerDbContext>(options => IssuerDbContext.Configure(options, settings.DatabasePath));
+
+        // The host's Data Protection persists in the issuer's key ring, so a backup of the data
+        // directory carries every key that protects something in it. On Windows the ring itself is
+        // protected for the current user.
+        var protection = services.AddDataProtection()
+            .SetApplicationName("SubZeroDev.Platform.Issuer")
+            .PersistKeysToFileSystem(new DirectoryInfo(settings.KeyRingDirectory));
+        if (OperatingSystem.IsWindows())
+        {
+            protection.ProtectKeysWithDpapi();
+        }
+
+        services.AddIdentityCore<IssuerUser>(options =>
+            {
+                options.Lockout.AllowedForNewUsers = true;
+                options.Lockout.MaxFailedAccessAttempts = 5;
+                options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+                options.User.RequireUniqueEmail = false;
+            })
+            .AddSignInManager()
+            .AddEntityFrameworkStores<IssuerDbContext>();
+
+        // Schemes are added without defaults: the issuer's cookies authenticate only where its own
+        // endpoints ask for them by name (I-K9).
+        services.AddAuthentication().AddIdentityCookies(cookies =>
+        {
+            cookies.ApplicationCookie?.Configure(cookie =>
+            {
+                cookie.Cookie.Name = "__Host-issuer";
+                cookie.Cookie.Path = "/";
+                cookie.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+                cookie.Cookie.HttpOnly = true;
+                cookie.Cookie.SameSite = SameSiteMode.Lax;
+                cookie.ExpireTimeSpan = IssuerSettings.SessionLifetime;
+                cookie.SlidingExpiration = false;
+                cookie.LoginPath = "/account/sign-in";
+            });
+            cookies.TwoFactorUserIdCookie?.Configure(cookie => cookie.Cookie.SecurePolicy = CookieSecurePolicy.Always);
+            cookies.TwoFactorRememberMeCookie?.Configure(cookie => cookie.Cookie.SecurePolicy = CookieSecurePolicy.Always);
+            cookies.ExternalCookie?.Configure(cookie => cookie.Cookie.SecurePolicy = CookieSecurePolicy.Always);
+        });
+
+        services.AddAntiforgery(options =>
+        {
+            options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+            options.Cookie.SameSite = SameSiteMode.Strict;
+        });
+
+        services.AddOpenIddict()
+            .AddCore(core => core.UseEntityFrameworkCore().UseDbContext<IssuerDbContext>())
+            .AddServer(server =>
+            {
+                server.SetIssuer(settings.Issuer);
+                server.SetAuthorizationEndpointUris("connect/authorize")
+                    .SetTokenEndpointUris("connect/token")
+                    .SetEndSessionEndpointUris("connect/endsession");
+
+                server.AllowAuthorizationCodeFlow().RequireProofKeyForCodeExchange();
+                server.Configure(options => options.CodeChallengeMethods.Remove(CodeChallengeMethods.Plain));
+
+                // Signed, never encrypted, so the host's bearer provider validates them as it would
+                // any issuer's (I-K4).
+                server.DisableAccessTokenEncryption();
+                server.SetAccessTokenLifetime(IssuerSettings.AccessTokenLifetime);
+                server.RegisterScopes(Scopes.OpenId, Scopes.Profile);
+
+                server.UseAspNetCore()
+                    .EnableAuthorizationEndpointPassthrough()
+                    .EnableTokenEndpointPassthrough()
+                    .EnableEndSessionEndpointPassthrough();
+            });
+
+        services.TryAddSingleton<IssuerKeyStore>();
+        services.AddSingleton<IConfigureOptions<OpenIddictServerOptions>, IssuerServerKeys>();
+        services.AddSingleton<IBearerKeySource, IssuerKeySource>();
+        services.AddSingleton<IHealthCheck, IssuerReadinessCheck>();
+    }
+
+    /// <inheritdoc/>
+    public async Task InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        // An unreadable key ring stops the host here with its named reason; nothing is minted over it.
+        services.GetRequiredService<IssuerKeyStore>().EnsureReady();
+
+        var settings = services.GetRequiredService<IssuerSettings>();
+        await using var scope = services.CreateAsyncScope();
+        await IssuerClients.SyncAsync(
+            scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>(), settings, cancellationToken)
+            .ConfigureAwait(false);
+    }
+}
+
+/// <summary>Makes the registered clients match configuration: each configured client is created or
+/// updated, and a client no longer configured is deleted (I-K8).</summary>
+internal static class IssuerClients
+{
+    internal static async Task SyncAsync(
+        IOpenIddictApplicationManager applications,
+        IssuerSettings settings,
+        CancellationToken cancellationToken)
+    {
+        foreach (var client in settings.Clients)
+        {
+            var descriptor = Describe(client);
+            var existing = await applications.FindByClientIdAsync(client.ClientId, cancellationToken).ConfigureAwait(false);
+            if (existing is null)
+            {
+                await applications.CreateAsync(descriptor, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await applications.UpdateAsync(existing, descriptor, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        var configured = settings.Clients.Select(client => client.ClientId).ToHashSet(StringComparer.Ordinal);
+        var stale = new List<object>();
+        await foreach (var application in applications.ListAsync(count: null, offset: null, cancellationToken).ConfigureAwait(false))
+        {
+            var clientId = await applications.GetClientIdAsync(application, cancellationToken).ConfigureAwait(false);
+            if (clientId is null || !configured.Contains(clientId))
+            {
+                stale.Add(application);
+            }
+        }
+
+        foreach (var application in stale)
+        {
+            await applications.DeleteAsync(application, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static OpenIddictApplicationDescriptor Describe(IssuerClientSettings client)
+    {
+        var descriptor = new OpenIddictApplicationDescriptor
+        {
+            ClientId = client.ClientId,
+            ClientType = ClientTypes.Public,
+            ApplicationType = client.Kind == IssuerClientKind.Native ? ApplicationTypes.Native : ApplicationTypes.Web,
+            ConsentType = ConsentTypes.Implicit,
+            DisplayName = client.ClientId,
+        };
+
+        descriptor.Permissions.UnionWith(
+        [
+            Permissions.Endpoints.Authorization,
+            Permissions.Endpoints.Token,
+            Permissions.Endpoints.EndSession,
+            Permissions.GrantTypes.AuthorizationCode,
+            Permissions.ResponseTypes.Code,
+            Permissions.Scopes.Profile,
+        ]);
+        descriptor.Requirements.Add(Requirements.Features.ProofKeyForCodeExchange);
+
+        foreach (var uri in client.RedirectUris)
+        {
+            descriptor.RedirectUris.Add(uri);
+        }
+
+        foreach (var uri in client.PostLogoutRedirectUris)
+        {
+            descriptor.PostLogoutRedirectUris.Add(uri);
+        }
+
+        return descriptor;
+    }
+}
+
+/// <summary>The registration and mapping calls a host makes to take the issuer.</summary>
+public static class IssuerExtensions
+{
+    /// <summary>Takes the issuer module. Call before <c>AddPlatformWebHost</c>, like any module; the
+    /// issuer is configured from <c>Platform:Issuer</c>.</summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same collection, so calls chain.</returns>
+    public static IServiceCollection AddPlatformIssuer(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPlatformModule, IssuerModule>());
+        return services;
+    }
+
+    /// <summary>Maps the issuer's endpoints: <c>/connect/*</c> and <c>/account/*</c>. The discovery
+    /// document and key set at <c>/.well-known/*</c> are served by the issuer's middleware. Call it
+    /// before any catch-all route.</summary>
+    /// <param name="endpoints">The endpoint route builder.</param>
+    /// <returns>The same builder, so calls chain.</returns>
+    public static IEndpointRouteBuilder MapPlatformIssuer(this IEndpointRouteBuilder endpoints)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+
+        IssuerEndpoints.Map(endpoints);
+        AccountPages.Map(endpoints);
+        return endpoints;
+    }
+}

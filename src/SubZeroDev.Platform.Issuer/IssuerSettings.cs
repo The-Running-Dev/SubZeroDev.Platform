@@ -1,0 +1,136 @@
+using Microsoft.Extensions.Configuration;
+using SubZeroDev.Platform.Core;
+using SubZeroDev.Platform.Hosting;
+
+namespace SubZeroDev.Platform.Issuer;
+
+/// <summary>What kind of application a registered client is.</summary>
+internal enum IssuerClientKind
+{
+    /// <summary>A browser application: exact redirect URIs.</summary>
+    Browser,
+
+    /// <summary>A native application: loopback redirect URIs (RFC 8252 §7.3, issuer K7).</summary>
+    Native,
+}
+
+/// <summary>One registered client, as <c>Platform:Issuer:Clients:&lt;clientId&gt;</c> names it.</summary>
+internal sealed record IssuerClientSettings(
+    string ClientId,
+    IssuerClientKind Kind,
+    IReadOnlyList<Uri> RedirectUris,
+    IReadOnlyList<Uri> PostLogoutRedirectUris);
+
+/// <summary>The issuer's settings, read once at composition from <c>Platform:Issuer</c>
+/// (<c>design/issuer/20-contract.md</c> § Configuration). The lifetimes are fixed, not settings.</summary>
+internal sealed record IssuerSettings(
+    Uri Issuer,
+    string DataDirectory,
+    string Audience,
+    string BearerProvider,
+    IReadOnlyList<IssuerClientSettings> Clients)
+{
+    internal const string SectionPath = "Platform:Issuer";
+
+    /// <summary>Access tokens last 5 minutes (I-K4).</summary>
+    internal static readonly TimeSpan AccessTokenLifetime = TimeSpan.FromMinutes(5);
+
+    /// <summary>The issuer's own session lasts 8 hours from sign-in and does not slide.</summary>
+    internal static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(8);
+
+    /// <summary>An enrolment ticket works for 15 minutes (I-K3).</summary>
+    internal static readonly TimeSpan TicketLifetime = TimeSpan.FromMinutes(15);
+
+    /// <summary>The database file, inside the data directory.</summary>
+    internal string DatabasePath => Path.Combine(DataDirectory, "issuer.db");
+
+    /// <summary>The Data Protection key ring, inside the data directory.</summary>
+    internal string KeyRingDirectory => Path.Combine(DataDirectory, "keys");
+
+    /// <summary>Reads and validates the section, throwing the host's named configuration error.</summary>
+    internal static IssuerSettings Read(IConfiguration configuration)
+    {
+        var section = configuration.GetSection(SectionPath);
+
+        var issuerText = Required(section, "Issuer");
+        if (!Uri.TryCreate(issuerText, UriKind.Absolute, out var issuer) || issuer.Scheme != Uri.UriSchemeHttps
+            || !string.IsNullOrEmpty(issuer.Query) || !string.IsNullOrEmpty(issuer.Fragment))
+        {
+            throw Invalid("Issuer", "must be an absolute https URI with no query or fragment");
+        }
+
+        // OpenIddict and the bearer provider compare the issuer as a string: one spelling, with the
+        // trailing slash, is what both see.
+        if (!issuer.AbsoluteUri.EndsWith('/'))
+        {
+            issuer = new Uri(issuer.AbsoluteUri + "/");
+        }
+
+        var dataDirectory = Required(section, "DataDirectory");
+        if (!Path.IsPathFullyQualified(dataDirectory))
+        {
+            throw Invalid("DataDirectory", "must be an absolute path");
+        }
+
+        var audience = Required(section, "Audience");
+        var bearerProvider = Required(section, "BearerProvider");
+
+        var clients = new List<IssuerClientSettings>();
+        foreach (var client in section.GetSection("Clients").GetChildren())
+        {
+            clients.Add(ReadClient(client));
+        }
+
+        return new IssuerSettings(issuer, dataDirectory, audience, bearerProvider, clients);
+    }
+
+    private static IssuerClientSettings ReadClient(IConfigurationSection client)
+    {
+        var key = $"Clients:{client.Key}";
+        var kindText = client["Kind"];
+        if (!Enum.TryParse<IssuerClientKind>(kindText, ignoreCase: false, out var kind) || !Enum.IsDefined(kind))
+        {
+            throw Invalid($"{key}:Kind", "must be Browser or Native");
+        }
+
+        var redirects = Uris(client.GetSection("RedirectUris"), $"{key}:RedirectUris");
+        if (redirects.Count == 0)
+        {
+            throw Invalid($"{key}:RedirectUris", "a client registers at least one redirect URI");
+        }
+
+        var postLogout = Uris(client.GetSection("PostLogoutRedirectUris"), $"{key}:PostLogoutRedirectUris");
+        return new IssuerClientSettings(client.Key, kind, redirects, postLogout);
+    }
+
+    private static List<Uri> Uris(IConfigurationSection section, string key)
+    {
+        var uris = new List<Uri>();
+        foreach (var child in section.GetChildren())
+        {
+            if (!Uri.TryCreate(child.Value, UriKind.Absolute, out var uri) || !string.IsNullOrEmpty(uri.Fragment))
+            {
+                throw Invalid($"{key}:{child.Key}", "must be an absolute URI with no fragment");
+            }
+
+            uris.Add(uri);
+        }
+
+        return uris;
+    }
+
+    private static string Required(IConfigurationSection section, string name)
+    {
+        var value = section[name];
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new PlatformStartupException(HostStartupError.Configuration(
+                ConfigurationError.MissingRequiredSetting($"{SectionPath}:{name}", "the host's configuration")));
+        }
+
+        return value;
+    }
+
+    private static PlatformStartupException Invalid(string name, string constraint) =>
+        new(HostStartupError.Configuration(ConfigurationError.InvalidSetting($"{SectionPath}:{name}", constraint)));
+}

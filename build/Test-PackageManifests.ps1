@@ -7,7 +7,7 @@
     produced .nupkg set rather than trusting the build to have produced the
     right thing implicitly:
 
-    - Exactly the fourteen framework and module packages are produced -- no sample
+    - Exactly the fifteen framework and module packages are produced -- no sample
       project is packable, so a passing `dotnet pack` over the solution
       already proves this; this script asserts it rather than assuming it.
     - Every package's version is 0.x (S9.6) -- the brief's stated
@@ -69,6 +69,7 @@ $expectedPackages = @(
     'SubZeroDev.Platform.Mcp'
     'SubZeroDev.Platform.SignIn'
     'SubZeroDev.Platform.RuntimeSettings'
+    'SubZeroDev.Platform.Issuer'
 )
 
 $temporary = -not $OutputDirectory
@@ -151,7 +152,7 @@ try {
         }
     }
 
-    Write-Host "All fourteen package manifests passed at $sharedVersion (S18.1)." -ForegroundColor Green
+    Write-Host "All fifteen package manifests passed at $sharedVersion (S18.1)." -ForegroundColor Green
 }
 finally {
     if ($temporary) { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
