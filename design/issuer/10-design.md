@@ -189,6 +189,16 @@ update.
 
 A wrong passphrase changes nothing.
 
+| What | How |
+|---|---|
+| Envelope | 12-byte nonce, 16-byte tag, ciphertext. The associated data names the row (`IssuerKeys:<id>`, `AuthenticatorKey:<user id>`), so an envelope moved to another row does not open |
+| Passphrase check | an envelope of nothing, associated data `backup`, in the `backup` table |
+| Key derivation | PBKDF2-SHA256, 600,000 iterations for a new backup, 16-byte salt; a restore uses the count the file records |
+| Backup file | written as `<file>.partial`, journal mode DELETE and vacuumed so no freed page keeps a replaced payload, then moved into place |
+| Host lock | `<data>/issuer.lock`, held open with no sharing by the running host from its first database access until it stops |
+| Restore order | the file must be a backup (`NotABackup`), the passphrase must open it (`WrongPassphrase`), then the lock must be free (`HostRunning`); only then is anything written in the data directory |
+| Replacement | the backup is copied to `issuer.db.restoring` beside the database, re-protected and vacuumed there, and moved over `issuer.db`; the host migrates it when it starts |
+
 ### 5. Start-up
 
 The module's initialization:

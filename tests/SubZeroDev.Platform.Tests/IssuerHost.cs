@@ -29,6 +29,21 @@ internal sealed class IssuerDirectory : IDisposable
         Directory.CreateDirectory(Path);
         Port = FreePort();
         Issuer = new Uri($"https://127.0.0.1:{Port}/");
+        Clock = NowClock();
+        AuthenticatorKeys = new(StringComparer.Ordinal);
+    }
+
+    /// <summary>A fresh, empty data directory, with its own key ring, for the same issuer as
+    /// <paramref name="sameIssuerAs"/>: the same port, issuer URI, clock and authenticators, as a
+    /// machine the issuer is restored onto would have. Run one host at a time across the two.</summary>
+    internal IssuerDirectory(IssuerDirectory sameIssuerAs)
+    {
+        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"platform-issuer-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path);
+        Port = sameIssuerAs.Port;
+        Issuer = sameIssuerAs.Issuer;
+        Clock = sameIssuerAs.Clock;
+        AuthenticatorKeys = sameIssuerAs.AuthenticatorKeys;
     }
 
     internal string Path { get; }
@@ -44,10 +59,10 @@ internal sealed class IssuerDirectory : IDisposable
     /// <summary>The issuer's clock, shared by every host on this directory so a restart never runs
     /// it backwards past a code already accepted. It starts at the real time: OpenIddict and Identity
     /// keep their own.</summary>
-    internal FakeClock Clock { get; } = NowClock();
+    internal FakeClock Clock { get; }
 
     /// <summary>Each enrolled account's authenticator key, as the enrolment page showed it.</summary>
-    internal Dictionary<string, string> AuthenticatorKeys { get; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, string> AuthenticatorKeys { get; }
 
     /// <summary>The next code from <paramref name="name"/>'s authenticator: the clock moves one time
     /// step first, so the code is never one the issuer has already accepted.</summary>

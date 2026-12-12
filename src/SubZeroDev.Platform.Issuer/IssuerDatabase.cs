@@ -100,8 +100,12 @@ internal sealed class IssuerDbContext(DbContextOptions<IssuerDbContext> options)
     internal static void Configure(DbContextOptionsBuilder options, string path)
     {
         // OpenIddict's entities come in through the model (OnModelCreating), not the options.
-        options.UseSqlite($"Data Source={path};Foreign Keys=True");
+        options.UseSqlite(ConnectionString(path));
     }
+
+    /// <summary>The connection string for a database at <paramref name="path"/>; also the key of its
+    /// connection pool.</summary>
+    internal static string ConnectionString(string path) => $"Data Source={path};Foreign Keys=True";
 }
 
 /// <summary>Lets <c>dotnet ef migrations add</c> build the context without a host.</summary>
