@@ -33,8 +33,14 @@ internal static class IssuerEndpoints
     /// <summary>The private claim carrying <see cref="Stamp"/> in codes and refresh tokens.</summary>
     private const string StampClaim = "issuer_stamp";
 
+    /// <summary>The published key set, relative to the issuer.</summary>
+    internal const string KeySetPath = ".well-known/jwks";
+
     internal static void Map(IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapGet("/" + KeySetPath, (Func<HttpContext, IResult>)(context =>
+                Results.Text(context.RequestServices.GetRequiredService<IssuerKeyStore>().KeySet, "application/json")))
+            .ExemptFromPlatformAuthorization("The issuer's published key set: public keys, read by any validator.");
         endpoints.MapMethods("/connect/authorize", [HttpMethods.Get, HttpMethods.Post], (Func<HttpContext, Task<IResult>>)AuthorizeAsync)
             .ExemptFromPlatformAuthorization(Exemption);
         endpoints.MapPost("/connect/token", (Func<HttpContext, Task<IResult>>)TokenAsync)

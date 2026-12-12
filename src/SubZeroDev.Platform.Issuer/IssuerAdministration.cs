@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +15,13 @@ public sealed record IssuerLocation(string DataDirectory, Uri Issuer);
 /// <param name="Link">The link to hand to the person enrolling.</param>
 /// <param name="Expires">The link does not work at or after this instant.</param>
 public sealed record EnrolmentLink(Uri Link, DateTimeOffset Expires);
+
+/// <summary>A signing-key rotation.</summary>
+/// <param name="NewKeyId">The new key's identifier, as the key set names it.</param>
+/// <param name="Activates">When the new key starts signing. It is published until then.</param>
+/// <param name="RetiringKeyId">The key it replaces, which stops signing at <paramref name="Activates"/>
+/// and stays published until its last access token has expired; null on a first key.</param>
+public sealed record KeyRotation(string NewKeyId, DateTimeOffset Activates, string? RetiringKeyId);
 
 /// <summary>One account, as the administrator sees it.</summary>
 /// <param name="Name">The account's name.</param>
@@ -111,6 +119,7 @@ public sealed class IssuerAdministration : IAsyncDisposable
         services.AddDbContext<IssuerDbContext>(options => IssuerDbContext.Configure(options, database));
         services.AddIdentityCore<IssuerUser>().AddEntityFrameworkStores<IssuerDbContext>();
         services.AddOpenIddict().AddCore(core => core.UseEntityFrameworkCore().UseDbContext<IssuerDbContext>());
+        IssuerKeyRing.Add(services, IssuerSettings.KeyRingOf(location.DataDirectory));
         var provider = services.BuildServiceProvider();
 
         try
@@ -185,6 +194,23 @@ public sealed class IssuerAdministration : IAsyncDisposable
 
     /// <inheritdoc/>
     public ValueTask DisposeAsync() => _services.DisposeAsync();
+
+    /// <summary>Writes a new signing key. It is published at once and signs two days later; the key
+    /// it replaces stops signing then and stays published until its last access token has expired
+    /// (I-K5). A running host picks up both instants without a restart. When a new key is already
+    /// waiting to sign, nothing is written and that key is returned. Run it as the host's user: the
+    /// key is protected with the host's key ring.</summary>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>The new key, when it signs, and the key it replaces.</returns>
+    public Task<KeyRotation> RotateKeysAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var scope = _services.CreateScope();
+        var database = scope.ServiceProvider.GetRequiredService<IssuerDbContext>();
+        var protector = scope.ServiceProvider.GetRequiredService<IDataProtectionProvider>()
+            .CreateProtector(IssuerKeyRing.Purpose);
+        return Task.FromResult(IssuerSigningKeys.Rotate(database, protector, _time.GetUtcNow()));
+    }
 
     /// <summary>Takes an account back to the start of enrolment and returns its new one-time link.
     /// The person's sessions and refresh tokens stop working, their password and authenticator are

@@ -109,6 +109,24 @@ There is one RSA 2048 signing key (RS256) and one encryption key at any time. A 
 - Rotation is automatic when the active key passes its age. It is also manual, through the
   administration API, so that the brief's rollover can be shown on demand.
 
+The figures:
+
+| Figure | Value | Why |
+|---|---|---|
+| Key age | 90 days from activation | Rotation by age, not by event. |
+| Activation delay | 2 days | Longer than the host's 1-minute reload plus the longest bearer key refresh interval (1 day). |
+| Clock tolerance | 5 minutes | The largest a bearer provider accepts. |
+| Publication after replacement | 10 minutes | The 5-minute access token plus clock tolerance. |
+| Host reload | 1 minute | Picks up a rotation written through the administration API, and each key's activation and retirement instant, without a restart. |
+
+The published key set holds the waiting key, the active key, and each replaced key until its
+publication ends. OpenIddict is given the active key to sign with and, to verify its own refresh
+tokens, each replaced key for 8 hours after its retirement; a waiting key is in neither list. When
+that list changes the host rebuilds OpenIddict's options, so the new key signs at its activation.
+The key set is the issuer's own endpoint rather than OpenIddict's, so it can publish a key before
+OpenIddict holds it. A stored key the host's key ring cannot unprotect fails start-up, or readiness
+on a running host, with the reason; the host never writes a key beside one it cannot read.
+
 Refresh tokens are **reference tokens**: their payload lives in the database. Rotating the
 encryption key therefore never invalidates a live refresh token's row, and revocation is a row
 update.

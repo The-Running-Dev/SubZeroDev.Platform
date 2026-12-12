@@ -81,7 +81,7 @@ Acceptance:
 Out of scope: access tokens already issued, which run out within 5 minutes by design.
 
 ## K5 — Signing keys roll over without a restart
-Status: todo
+Status: done
 Delivers: automatic rotation by key age, `RotateKeysAsync`, prepublication by the activation delay, retirement after the longest token's expiry.
 Touches: `src/SubZeroDev.Platform.Issuer`, its tests.
 Depends on: K2
