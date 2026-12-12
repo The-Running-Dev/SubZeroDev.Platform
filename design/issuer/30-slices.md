@@ -27,7 +27,7 @@ None. The owner's answers of 2026-12-12 settle every question the start conditio
 ([`90-decisions.md`](90-decisions.md)).
 
 ## K1 — The bearer validator takes its keys from the host
-Status: todo
+Status: done
 Delivers: `IBearerKeySource` and `Platform:Identity:Bearer:<name>:KeySource = Host` in Identity, refreshed on the discovery schedule; the I-I22 record.
 Touches: `src/SubZeroDev.Platform.Identity` (settings, key discovery, health), its tests, the Identity public-API baseline and version.
 Depends on: —

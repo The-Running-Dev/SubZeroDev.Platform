@@ -141,21 +141,24 @@ which wrote them; where two write one key, the host's configuration precedence d
 |---|---|---|---|
 | `Issuer` | exactly one of `Issuer` and `IssuerPattern` | none | The expected `iss`, compared ordinally. An absolute URI. |
 | `IssuerPattern` | exactly one of `Issuer` and `IssuerPattern` | none | An issuer string containing `{tenantid}` exactly once. The placeholder matches one or more characters, none of them `/`; every other character matches ordinally. |
-| `Discovery` | exactly one of `Discovery` and `SigningKeys` | none | The issuer's OpenID Connect discovery address: an absolute `https` URI. |
-| `SigningKeys` | exactly one of `Discovery` and `SigningKeys` | none | A fixed JSON Web Key Set, inline as one string. Public keys only. |
+| `Discovery` | exactly one of `Discovery`, `SigningKeys` and `KeySource` | none | The issuer's OpenID Connect discovery address: an absolute `https` URI. |
+| `SigningKeys` | exactly one of `Discovery`, `SigningKeys` and `KeySource` | none | A fixed JSON Web Key Set, inline as one string. Public keys only. |
+| `KeySource` | exactly one of `Discovery`, `SigningKeys` and `KeySource` | none | `Host`, exactly: the keys come from the `IBearerKeySource` registered in the same host under this provider's name. |
 | `Audiences` | yes | none | A non-empty array of non-empty strings; a token must name one in `aud`. |
 | `Algorithms` | no | `[RS256]` | Drawn from `RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`, `ES256`, `ES384`, `ES512`. Never `HS*` or `none`. |
 | `ClockTolerance` | no | `00:01:00` | A non-negative duration of at most `00:05:00`. |
 | `SubjectClaim` | no | `sub` | The claim that becomes the principal's subject. |
 | `DisplayNameClaim` | no | none | The claim that becomes the display name. |
-| `KeyRefreshInterval` | no | `00:05:00` | Only with `Discovery`. From `00:00:30` to `1.00:00:00`. |
+| `KeyRefreshInterval` | no | `00:05:00` | Only with `Discovery` or `KeySource`. From `00:00:30` to `1.00:00:00`. |
 
 A defect fails startup naming the full key, `Platform:Identity:Bearer:<name>:<setting>`, before any
 key is fetched. A missing required key, or neither of an either-or pair, is `MissingRequiredSetting`.
 Two keys that exclude each other, or `KeyRefreshInterval` beside `SigningKeys`, are
 `InconsistentSettings`. A value that breaks its constraint, and any key not in the table, are
 `InvalidSetting`. A failed key fetch never fails startup; it degrades readiness and the provider
-refuses tokens until keys arrive.
+refuses tokens until keys arrive. A `KeySource: Host` provider with no `IBearerKeySource` registered
+under its name, or with two, fails startup before the listener opens, as `InvalidSetting` on its
+`KeySource` key.
 
 **An issuer with fixed keys.**
 
@@ -174,6 +177,18 @@ refuses tokens until keys arrive.
 { "Platform": { "Identity": { "Bearer": { "corp": {
   "Issuer": "https://login.example.com",
   "Discovery": "https://login.example.com/.well-known/openid-configuration",
+  "Audiences": [ "platform-api" ]
+} } } } }
+```
+
+**An issuer in the same host.** An issuer composed into the host registers an `IBearerKeySource`
+naming the provider; the validator reads its key set before the listener opens and again on
+`KeyRefreshInterval`, with the same rules as a discovery fetch, and never over the network.
+
+```json
+{ "Platform": { "Identity": { "Bearer": { "local": {
+  "Issuer": "https://files.example.com",
+  "KeySource": "Host",
   "Audiences": [ "platform-api" ]
 } } } } }
 ```
