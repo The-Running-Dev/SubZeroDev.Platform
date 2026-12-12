@@ -1,7 +1,6 @@
 # Cloudflare Tunnel connector for this stack's own hostname (deploy/adventures-edge routes). It joins
 # `tunnel`, compose.yaml's own network, beside the edge, so nothing is published on the host.
-# TUNNEL_TOKEN comes from the stack environment (OpenTofu). The service keeps the name it had when it
-# shared `proxy-net` with Adventures' `cloudflared`. Layer it over compose.yaml.
+# TUNNEL_TOKEN comes from the stack environment (OpenTofu). Layer it over compose.yaml.
 services:
   adventures-edge-tunnel:
     image: cloudflare/cloudflared:2025.11.1
