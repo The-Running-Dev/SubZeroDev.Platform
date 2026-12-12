@@ -81,12 +81,14 @@ public sealed class IssuerAdministration : IAsyncDisposable
     private readonly ServiceProvider _services;
     private readonly Uri _issuer;
     private readonly TimeProvider _time;
+    private readonly string _database;
 
-    private IssuerAdministration(ServiceProvider services, Uri issuer, TimeProvider time)
+    private IssuerAdministration(ServiceProvider services, Uri issuer, TimeProvider time, string database)
     {
         _services = services;
         _issuer = issuer;
         _time = time;
+        _database = database;
     }
 
     /// <summary>Opens the issuer's data directory, bringing its database up to date.</summary>
@@ -134,7 +136,7 @@ public sealed class IssuerAdministration : IAsyncDisposable
             throw;
         }
 
-        return new IssuerAdministration(provider, issuer, time);
+        return new IssuerAdministration(provider, issuer, time, database);
     }
 
     /// <summary>Creates an account and returns its one-time enrolment link. The person sets their
@@ -210,6 +212,43 @@ public sealed class IssuerAdministration : IAsyncDisposable
         var protector = scope.ServiceProvider.GetRequiredService<IDataProtectionProvider>()
             .CreateProtector(IssuerKeyRing.Purpose);
         return Task.FromResult(IssuerSigningKeys.Rotate(database, protector, _time.GetUtcNow()));
+    }
+
+    /// <summary>Writes a backup of the issuer's database to <paramref name="file"/>: every account,
+    /// authenticator and key, with each private key and authenticator key sealed under
+    /// <paramref name="passphrase"/> in place of this machine's key ring, so the backup restores on
+    /// any machine that has the passphrase (I-K6). The host may be running. Run it as the host's user:
+    /// it reads the keys with the host's key ring.</summary>
+    /// <param name="file">The backup file; replaced when it exists.</param>
+    /// <param name="passphrase">The passphrase a restore will need.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>A task that completes when the backup is written.</returns>
+    public Task BackupAsync(string file, string passphrase, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(file);
+        ArgumentException.ThrowIfNullOrEmpty(passphrase);
+        cancellationToken.ThrowIfCancellationRequested();
+        IssuerBackup.Write(_database, Path.GetFullPath(file), passphrase, _services.GetRequiredService<IDataProtectionProvider>());
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Replaces the issuer's database with the backup in <paramref name="file"/>, protecting
+    /// its keys again with this machine's key ring. The host must be stopped; start it afterwards.
+    /// A refused restore leaves the data directory as it was.</summary>
+    /// <param name="file">A file written by <see cref="BackupAsync"/>.</param>
+    /// <param name="passphrase">The passphrase the backup was written with.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>A task that completes when the database is replaced.</returns>
+    /// <exception cref="IssuerAdministrationException"><see cref="IssuerAdministrationError.NotABackup"/>,
+    /// <see cref="IssuerAdministrationError.WrongPassphrase"/> or
+    /// <see cref="IssuerAdministrationError.HostRunning"/>.</exception>
+    public Task RestoreAsync(string file, string passphrase, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(file);
+        ArgumentNullException.ThrowIfNull(passphrase);
+        cancellationToken.ThrowIfCancellationRequested();
+        IssuerBackup.Restore(Path.GetFullPath(file), passphrase, _database, _services.GetRequiredService<IDataProtectionProvider>());
+        return Task.CompletedTask;
     }
 
     /// <summary>Takes an account back to the start of enrolment and returns its new one-time link.
