@@ -39,6 +39,11 @@ true.
 | `unit/document/g3-90-decisions` | document | `design/g3/90-decisions.md` |
 | `unit/document/issue-template-bug` | document | `.github/ISSUE_TEMPLATE/bug.md` |
 | `unit/document/issue-template-story` | document | `.github/ISSUE_TEMPLATE/story.md` |
+| `unit/document/issuer-00-brief` | document | `design/issuer/00-brief.md` |
+| `unit/document/issuer-10-design` | document | `design/issuer/10-design.md` |
+| `unit/document/issuer-20-contract` | document | `design/issuer/20-contract.md` |
+| `unit/document/issuer-30-slices` | document | `design/issuer/30-slices.md` |
+| `unit/document/issuer-90-decisions` | document | `design/issuer/90-decisions.md` |
 | `unit/document/README` | document | `README.md` |
 | `unit/document/state-index` | document | `design/state-index.md` |
 | `unit/script/read-designstate` | script | `tools/Read-DesignState.ps1` |
@@ -291,6 +296,8 @@ true.
 | decision/2026-11-01-d5-s-set-archives-to-design-d5-the-root-s-five-document-units-stay-as-role-slots | `unit/document/d5-90-decisions` |
 | decision/2026-11-01-the-public-roadmap-renders-a-between-efforts-state-when-no-ledger-is-active | `unit/document/d5-90-decisions` |
 | decision/2026-12-03-g3-s-set-archives-to-design-g3-each-inbound-citation-is-repointed-to-the-set-that-holds-it | `unit/document/g3-90-decisions` |
+| decision/2026-12-12-filemanager-is-the-bundled-issuer-s-first-consumer-and-the-issuer-runs-as-a-module-in-its-host | `unit/document/issuer-90-decisions` |
+| decision/2026-12-12-the-issuer-s-set-lives-in-design-issuer-beside-the-root-effort-with-k-slices | `unit/document/issuer-90-decisions` |
 <!-- decision-affects:end -->
 
 ## Questions — blocks and answered
