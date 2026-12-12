@@ -6,8 +6,8 @@
 > **Provenance of this draft:** typed by `/agentkit:interview` on 2026-12-03 from eight answers I
 > gave that day. A re-run the same day, after `/brief` listed what the first draft was missing,
 > added eight more. Both sets are recorded below as stated, alongside documents I wrote:
-> - the G4 entry in [`implementation-plan.md`](../docs/docs/implementation-plan.md) §5;
-> - [`engine-hosting-contract.md`](../docs/docs/engine-hosting-contract.md) §2 and §4;
+> - the G4 entry in [`implementation-plan.md`](../../docs/docs/implementation-plan.md) §5;
+> - [`engine-hosting-contract.md`](../../docs/docs/engine-hosting-contract.md) §2 and §4;
 > - the engine's content-pack and content-epoch designs.
 >
 > Readings the interview proceeded on are under *Assumptions and open questions*, labelled.
@@ -132,7 +132,7 @@ or a member, is not stated.
   (`16-content-epochs.md`): a game adopts the new content at a safe point or stays pinned, and a
   pinned game's content must stay resolvable.
 - **One VPS and one owner**, reachable from the public internet as since G3. Deployment
-  constraints are those in [AGENTS.md](../AGENTS.md#hard-rules).
+  constraints are those in [AGENTS.md](../../AGENTS.md#hard-rules).
 
 ## Lifespan
 

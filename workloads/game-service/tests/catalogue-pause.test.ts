@@ -2,7 +2,7 @@
  * G4 S2 — a failure after commit pauses instead of serving a stale pointer. When the runtime cannot
  * activate what the store committed, the campaigns the change touched are paused (new starts are
  * refused `503 content_paused`) until a reload succeeds; every other campaign keeps serving
- * (`design/30-slices.md`, S2).
+ * (`design/g4/30-slices.md`, S2).
  *
  * S2.1–S2.5 inject their faults at the activation's own seams — a wrapped `CatalogueStore` and a
  * wrapped live archive — because neither fault can be produced over HTTP without a database that

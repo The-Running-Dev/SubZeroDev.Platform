@@ -1,4 +1,4 @@
-/** G4: the catalogue, the publishing record and the start ledger (`design/20-contract.md`,
+/** G4: the catalogue, the publishing record and the start ledger (`design/g4/20-contract.md`,
  * "Persisted schemas").
  *
  * Adds tables and one sequence and changes no existing row. A campaign with no `campaign_pointer`

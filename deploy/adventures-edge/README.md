@@ -28,7 +28,7 @@ since 2026-11-26 (SubZeroDev.Adventures #107, #111). Cloudflare terminates TLS.
 [`workloads/adventures-proof/scripts/live-smoke.ts`](../../workloads/adventures-proof/scripts/live-smoke.ts)
 last passed on 2026-12-04, 16 checks of 16, against the edge on `180d2c0`. That revision includes #458,
 which keeps the caller's connection open after a bodyless answer such as a preflight's `204`. The edge
-also admits 300 requests a minute per caller (`design/90-decisions.md`, 2026-12-04). The smoke signs in
+also admits 300 requests a minute per caller (`design/g4/90-decisions.md`, 2026-12-04). The smoke signs in
 through the `members` realm by default, so run it without `--provider`:
 
 ```

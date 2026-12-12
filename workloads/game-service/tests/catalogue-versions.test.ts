@@ -1,5 +1,5 @@
 /**
- * G4 S4 — pack versions, pack ownership and the live-pack limit (`design/30-slices.md`, S4). A
+ * G4 S4 — pack versions, pack ownership and the live-pack limit (`design/g4/30-slices.md`, S4). A
  * version once published means one thing forever (invariant 133), a pack id stays with the account
  * that first published it (134), the latest publish provides a campaign (136), and an account holds
  * no more live packs than its limit (149).

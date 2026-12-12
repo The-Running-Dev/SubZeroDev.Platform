@@ -1,5 +1,5 @@
 /**
- * The catalogue's activation and the start gate (G4, `design/20-contract.md`, "Catalogue,
+ * The catalogue's activation and the start gate (G4, `design/g4/20-contract.md`, "Catalogue,
  * activation and the start gate (TypeScript)").
  *
  * One live archive holds every epoch the process can play. Boot restores the stored epochs into it
@@ -68,7 +68,7 @@ import type {
 // ------------------------------------------------------------------------------------ the pack wire form
 
 /** What `POST /account/packs` reads: a pack whose campaigns are portable campaign bodies and whose
- *  strings are one record (`design/90-decisions.md`, "The pack's wire form"). */
+ *  strings are one record (`design/g4/90-decisions.md`, "The pack's wire form"). */
 export interface DecodedPack {
   readonly pack: ContentPack;
   readonly body: JsonValue;
@@ -312,7 +312,7 @@ function orderedPacks(
   return packs;
 }
 
-/** The built-in campaign as a pack, so attachments to it can be composed (`design/90-decisions.md`,
+/** The built-in campaign as a pack, so attachments to it can be composed (`design/g4/90-decisions.md`,
  *  "A built-in host is composed as a pack of its own"). It is never a ref in any resolution. */
 function builtInPack(builtIn: ContentRegistry, campaignId: string): ContentPack | undefined {
   const campaign = builtIn.campaigns.get(campaignId);

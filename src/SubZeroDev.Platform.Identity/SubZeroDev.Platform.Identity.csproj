@@ -21,7 +21,7 @@
     <!-- GHSA-jhxf-6qff-p2jg: Microsoft.IdentityModel.Tokens 8.23.0 (and 8.25.0, the newest) depends on
          Microsoft.Bcl.Cryptography 10.0.2, which NU1903 refuses under TreatWarningsAsErrors. This lifts
          the transitive package to the patched version; drop it once IdentityModel depends on >= 10.0.16.
-         Per design/90-decisions.md, 2026-12-10. -->
+         Per design/g4/90-decisions.md, 2026-12-10. -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 

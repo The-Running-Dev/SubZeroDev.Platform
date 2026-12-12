@@ -37,6 +37,11 @@ true.
 | `unit/document/g3-20-contract` | document | `design/g3/20-contract.md` |
 | `unit/document/g3-30-slices` | document | `design/g3/30-slices.md` |
 | `unit/document/g3-90-decisions` | document | `design/g3/90-decisions.md` |
+| `unit/document/g4-00-brief` | document | `design/g4/00-brief.md` |
+| `unit/document/g4-10-design` | document | `design/g4/10-design.md` |
+| `unit/document/g4-20-contract` | document | `design/g4/20-contract.md` |
+| `unit/document/g4-30-slices` | document | `design/g4/30-slices.md` |
+| `unit/document/g4-90-decisions` | document | `design/g4/90-decisions.md` |
 | `unit/document/issue-template-bug` | document | `.github/ISSUE_TEMPLATE/bug.md` |
 | `unit/document/issue-template-story` | document | `.github/ISSUE_TEMPLATE/story.md` |
 | `unit/document/README` | document | `README.md` |
@@ -291,6 +296,7 @@ true.
 | decision/2026-11-01-d5-s-set-archives-to-design-d5-the-root-s-five-document-units-stay-as-role-slots | `unit/document/d5-90-decisions` |
 | decision/2026-11-01-the-public-roadmap-renders-a-between-efforts-state-when-no-ledger-is-active | `unit/document/d5-90-decisions` |
 | decision/2026-12-03-g3-s-set-archives-to-design-g3-each-inbound-citation-is-repointed-to-the-set-that-holds-it | `unit/document/g3-90-decisions` |
+| decision/2026-12-12-g4-s-set-archives-to-design-g4-each-inbound-citation-is-repointed-to-the-set-that-holds-it | `unit/document/g4-90-decisions` |
 <!-- decision-affects:end -->
 
 ## Questions — blocks and answered

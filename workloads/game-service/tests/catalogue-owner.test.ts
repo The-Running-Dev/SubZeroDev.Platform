@@ -1,5 +1,5 @@
 /**
- * G4 S7 — the owner is recognised, and sees the catalogue (`design/30-slices.md`, S7). The owner is
+ * G4 S7 — the owner is recognised, and sees the catalogue (`design/g4/30-slices.md`, S7). The owner is
  * one exact issuer and subject (invariant 157). Their `GET /account/owner/packs` lists every pack
  * and every campaign (S7.2); to anyone else every owner route answers exactly as an unrouted path
  * does (S7.3). S7.1 and S7.4 are the edge's, in `SubZeroDev.Platform.GameEdge.Tests`.

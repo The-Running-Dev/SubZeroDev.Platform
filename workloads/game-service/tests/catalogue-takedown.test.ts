@@ -1,5 +1,5 @@
 /**
- * G4 S8 — the owner takes down any pack (`design/30-slices.md`, S8). `POST
+ * G4 S8 — the owner takes down any pack (`design/g4/30-slices.md`, S8). `POST
  * /account/owner/packs/{packId}/take-down` removes a live pack whoever published it: the campaigns it
  * provided fall back to the next provider or the built-in, or are withdrawn (S8.1, S8.2); games
  * already playing it keep going (S8.3, decision A); its dependents drop with it (S8.4); its id takes

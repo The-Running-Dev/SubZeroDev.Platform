@@ -2,7 +2,7 @@
  * G4 S1 — the catalogue goes live from an upload and every fresh start is metered. A member uploads
  * a pack over `POST /account/packs`; the activation publishes it and the next start plays it. Each
  * fresh start writes one `session_start` row in the same transaction as the session, and the
- * (N+1)th start in a UTC month is refused with nothing written (`design/30-slices.md`, S1).
+ * (N+1)th start in a UTC month is refused with nothing written (`design/g4/30-slices.md`, S1).
  */
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";

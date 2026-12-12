@@ -14,4 +14,4 @@ Evidence:
 The active effort's problem statement, who it is for, its scope and its definition of done —
 hand-authored and outranking every other design document of that effort. The slot is empty between
 efforts: no file exists at the anchor until the next effort's brief is written. The last occupant,
-G3's, is `unit/document/g3-00-brief`.
+G4's, is `unit/document/g4-00-brief`.
