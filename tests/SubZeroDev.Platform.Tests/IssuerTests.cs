@@ -2,15 +2,18 @@ using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SubZeroDev.Platform.Issuer;
 
 namespace SubZeroDev.Platform.Tests;
 
-/// <summary>Issuer K2: a password account signs in through code + PKCE and reaches a protected route.</summary>
+/// <summary>Issuer K2 and K3: an account signs in through code + PKCE with its password and a code
+/// from its authenticator, and reaches a protected route.</summary>
 public sealed class IssuerTests
 {
     private const string Password = "Correct-Horse-9-battery";
@@ -329,6 +332,266 @@ public sealed class IssuerTests
         using var database = new IssuerDbContext(options.Options);
 
         Assert.False(database.Database.HasPendingModelChanges());
+    }
+
+    // K3.1 --------------------------------------------------------------------------------------
+
+    /// <summary>K3.1 — enrolment is not complete until a code from the new authenticator verifies: a
+    /// password with no code or a wrong one sets nothing, and the link still works until it expires.</summary>
+    [Fact]
+    public async Task K3_1_enrolment_completes_only_when_a_code_from_the_new_authenticator_verifies()
+    {
+        using var directory = new IssuerDirectory();
+        await using var host = await IssuerHost.StartAsync(directory);
+        EnrolmentLink link;
+        await using (var administration = await IssuerAdministration.OpenAsync(directory.Location, CancellationToken.None))
+        {
+            link = await administration.EnrolAsync("alice", CancellationToken.None);
+        }
+
+        // The page offers the key as a QR code and as text, and a field for the code.
+        using (var page = await host.Client.GetAsync(link.Link))
+        {
+            var html = await page.Content.ReadAsStringAsync();
+            Assert.Matches("^[A-Z2-7]{32}$", IssuerHost.AuthenticatorKey(html));
+            Assert.Contains("<img id=\"authenticator-qr\" alt=\"QR code of the authenticator key\" src=\"data:image/svg+xml;base64,", html, StringComparison.Ordinal);
+            Assert.Contains("autocomplete=\"one-time-code\"", html, StringComparison.Ordinal);
+        }
+
+        foreach (var code in new[] { string.Empty, "000000", "12345" })
+        {
+            using var refused = await host.EnrolAsync(link.Link, Password, code);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
+
+        // A code from another key is as wrong as any.
+        using (var stranger = await host.EnrolAsync(link.Link, Password, TestTotp.Code("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", directory.Clock.UtcNow)))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, stranger.StatusCode);
+        }
+
+        await using (var administration = await IssuerAdministration.OpenAsync(directory.Location, CancellationToken.None))
+        {
+            Assert.False(Assert.Single(await administration.ListAsync(CancellationToken.None)).Enrolled);
+        }
+
+        Assert.Null(await StoredUserAsync(directory, "alice", user => user.PasswordHash));
+        Assert.False(await StoredUserAsync(directory, "alice", user => user.TwoFactorEnabled));
+
+        using (var enrolled = await host.EnrolAsync(link.Link, Password))
+        {
+            Assert.Equal(HttpStatusCode.OK, enrolled.StatusCode);
+        }
+
+        await using var after = await IssuerAdministration.OpenAsync(directory.Location, CancellationToken.None);
+        Assert.True(Assert.Single(await after.ListAsync(CancellationToken.None)).Enrolled);
+        Assert.True(await StoredUserAsync(directory, "alice", user => user.TwoFactorEnabled));
+    }
+
+    // K3.2 --------------------------------------------------------------------------------------
+
+    /// <summary>K3.2 — sign-in is the password and then a current code: the password alone reaches
+    /// the code step, never a session, and an account without a verified authenticator gets no token
+    /// either from the page or from a session it already holds (I-K2).</summary>
+    [Fact]
+    public async Task K3_2_sign_in_requires_the_password_then_a_current_code_and_no_account_without_one_gets_a_token()
+    {
+        using var directory = new IssuerDirectory();
+        await using var host = await IssuerHost.StartAsync(directory);
+        await EnrolAsync(directory, host, "alice");
+
+        // The password moves to the code step and no further: authorize still sends the browser back.
+        var (_, fields) = await host.BeginSignInAsync();
+        fields["name"] = "alice";
+        fields["password"] = Password;
+        using (var passwordStep = await host.Client.PostAsync("/account/sign-in", new FormUrlEncodedContent(fields)))
+        {
+            Assert.Equal(HttpStatusCode.OK, passwordStep.StatusCode);
+            Assert.Contains("name=\"code\"", await passwordStep.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+
+        using (var authorize = await host.Client.GetAsync(IssuerHost.AuthorizeUri(Challenge())))
+        {
+            Assert.Equal("/account/sign-in", host.Resolve(authorize.Headers.Location!).AbsolutePath);
+        }
+
+        // With both, the token reaches the route.
+        host.NewBrowser();
+        var token = (await host.SignInAsync("alice", Password)).GetProperty("access_token").GetString();
+        Assert.Equal(HttpStatusCode.OK, await host.ProtectedAsync(token));
+
+        // An account with a password and no authenticator, made behind the pages' back, cannot sign in.
+        await using (var scope = host.App.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<IssuerUser>>();
+            var bare = new IssuerUser { UserName = "bare" };
+            Assert.True((await users.CreateAsync(bare, Password)).Succeeded);
+        }
+
+        host.NewBrowser();
+        (_, fields) = await host.BeginSignInAsync();
+        fields["name"] = "bare";
+        fields["password"] = Password;
+        using (var bareStep = await host.Client.PostAsync("/account/sign-in", new FormUrlEncodedContent(fields)))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, bareStep.StatusCode);
+            Assert.Contains("Sign-in failed.", await bareStep.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+
+        // A session that outlives its account's authenticator reaches no code: authorize sends it back.
+        host.NewBrowser();
+        _ = await host.SignInAsync("alice", Password);
+        await using (var scope = host.App.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<IssuerUser>>();
+            var alice = (await users.FindByNameAsync("alice"))!;
+            Assert.True((await users.SetTwoFactorEnabledAsync(alice, false)).Succeeded);
+        }
+
+        using var again = await host.Client.GetAsync(IssuerHost.AuthorizeUri(Challenge()));
+        Assert.Equal(HttpStatusCode.Redirect, again.StatusCode);
+        Assert.Equal("/account/sign-in", host.Resolve(again.Headers.Location!).AbsolutePath);
+    }
+
+    // K3.3 --------------------------------------------------------------------------------------
+
+    /// <summary>K3.3 — five failures across the two steps lock the account for 15 minutes, and a
+    /// locked account reads exactly as a wrong password does.</summary>
+    [Fact]
+    public async Task K3_3_five_failures_across_either_step_lock_the_account_with_the_wrong_password_message()
+    {
+        using var directory = new IssuerDirectory();
+        await using var host = await IssuerHost.StartAsync(directory);
+        await EnrolAsync(directory, host, "alice");
+
+        var (_, fields) = await host.BeginSignInAsync();
+        var wrongPassword = await PasswordStepAsync(fields, "Wrong-Horse-9-battery");
+        Assert.Equal(HttpStatusCode.BadRequest, wrongPassword.Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await PasswordStepAsync(fields, "Wrong-Horse-9-battery")).Status);
+
+        // The right password reaches the code step; three wrong codes make five failures.
+        var codeStep = await PasswordStepAsync(fields, Password);
+        Assert.Equal(HttpStatusCode.OK, codeStep.Status);
+        var codeFields = IssuerHost.HiddenFields(codeStep.Body);
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            codeFields["code"] = "000000";
+            using var wrongCode = await host.Client.PostAsync("/account/sign-in", new FormUrlEncodedContent(codeFields));
+            Assert.Equal(HttpStatusCode.BadRequest, wrongCode.StatusCode);
+            Assert.Contains("Sign-in failed.", await wrongCode.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+
+        await using (var administration = await IssuerAdministration.OpenAsync(directory.Location, CancellationToken.None))
+        {
+            var until = Assert.Single(await administration.ListAsync(CancellationToken.None)).LockedOutUntil;
+            Assert.NotNull(until);
+            Assert.InRange(until.Value - DateTimeOffset.UtcNow, TimeSpan.FromMinutes(14), TimeSpan.FromMinutes(15));
+        }
+
+        // Locked: the right password and the right code both fail, with the wrong password's page.
+        host.NewBrowser();
+        (_, fields) = await host.BeginSignInAsync();
+        var locked = await PasswordStepAsync(fields, Password);
+        Assert.Equal(wrongPassword.Status, locked.Status);
+        Assert.Equal(Message(wrongPassword.Body), Message(locked.Body));
+        Assert.DoesNotContain("name=\"code\"", locked.Body, StringComparison.Ordinal);
+
+        async Task<(HttpStatusCode Status, string Body)> PasswordStepAsync(Dictionary<string, string> page, string password)
+        {
+            var form = new Dictionary<string, string>(page, StringComparer.Ordinal) { ["name"] = "alice", ["password"] = password };
+            using var response = await host.Client.PostAsync("/account/sign-in", new FormUrlEncodedContent(form));
+            return (response.StatusCode, await response.Content.ReadAsStringAsync());
+        }
+
+        // The page less its hidden values (antiforgery token, return URL), which differ per request.
+        static string Message(string body) =>
+            System.Text.RegularExpressions.Regex.Replace(body, "<input type=\"hidden\" name=\"([^\"]+)\" value=\"[^\"]*\">", "$1");
+    }
+
+    // K3.4 --------------------------------------------------------------------------------------
+
+    /// <summary>K3.4 — a code accepted once is refused in its time step, whether it was accepted at
+    /// enrolment or at sign-in; the next step's code works.</summary>
+    [Fact]
+    public async Task K3_4_a_code_already_accepted_in_its_time_step_is_refused()
+    {
+        using var directory = new IssuerDirectory();
+        await using var host = await IssuerHost.StartAsync(directory);
+        await EnrolAsync(directory, host, "alice");
+
+        // The enrolment code, again, at once.
+        Assert.Equal(HttpStatusCode.BadRequest, await CodeStepAsync(directory.CurrentCode("alice")));
+
+        // A sign-in code, again, in its step.
+        var code = directory.NextCode("alice");
+        Assert.Equal(HttpStatusCode.Redirect, await CodeStepAsync(code));
+        Assert.Equal(HttpStatusCode.BadRequest, await CodeStepAsync(code));
+
+        Assert.Equal(HttpStatusCode.Redirect, await CodeStepAsync(directory.NextCode("alice")));
+
+        async Task<HttpStatusCode> CodeStepAsync(string value)
+        {
+            host.NewBrowser();
+            var (_, fields) = await host.BeginSignInAsync();
+            fields["name"] = "alice";
+            fields["password"] = Password;
+            using var passwordStep = await host.Client.PostAsync("/account/sign-in", new FormUrlEncodedContent(fields));
+            Assert.Equal(HttpStatusCode.OK, passwordStep.StatusCode);
+            var codeFields = IssuerHost.HiddenFields(await passwordStep.Content.ReadAsStringAsync());
+            codeFields["code"] = value;
+            using var response = await host.Client.PostAsync("/account/sign-in", new FormUrlEncodedContent(codeFields));
+            return response.StatusCode;
+        }
+    }
+
+    // K3.5 --------------------------------------------------------------------------------------
+
+    /// <summary>K3.5 — what the database holds of the authenticator key is a Data Protection payload,
+    /// not the key.</summary>
+    [Fact]
+    public async Task K3_5_the_authenticator_key_is_stored_as_a_Data_Protection_payload()
+    {
+        using var directory = new IssuerDirectory();
+        await using (var host = await IssuerHost.StartAsync(directory))
+        {
+            await EnrolAsync(directory, host, "alice");
+        }
+
+        var options = new DbContextOptionsBuilder<IssuerDbContext>();
+        IssuerDbContext.Configure(options, Path.Combine(directory.Path, "issuer.db"));
+        await using var database = new IssuerDbContext(options.Options);
+        var stored = await database.Set<IdentityUserToken<string>>().AsNoTracking()
+            .SingleAsync(token => token.Name == "AuthenticatorKey");
+
+        var key = directory.AuthenticatorKeys["alice"];
+        Assert.DoesNotContain(key, stored.Value!, StringComparison.Ordinal);
+        Assert.Equal([0x09, 0xF0, 0xC9, 0xF0], System.Buffers.Text.Base64Url.DecodeFromChars(stored.Value)[..4]);
+
+        // And the account still signs in after a restart: the payload opens with the stored keys.
+        await using var restarted = await IssuerHost.StartAsync(directory);
+        var token = (await restarted.SignInAsync("alice", Password)).GetProperty("access_token").GetString();
+        Assert.Equal(HttpStatusCode.OK, await restarted.ProtectedAsync(token));
+    }
+
+    /// <summary>The issuer's TOTP gives RFC 6238's SHA-1 vector, and so does the tests' own.</summary>
+    [Fact]
+    public void K3_the_issuer_TOTP_matches_the_RFC_6238_vector()
+    {
+        var secret = Encoding.ASCII.GetBytes("12345678901234567890");
+        Assert.Equal("287082", Totp.Code(secret, 59 / 30));
+        Assert.Equal("287082", TestTotp.Code(secret, 59 / 30));
+        Assert.Equal("081804", Totp.Code(secret, 1111111109 / 30));
+    }
+
+    private static string Challenge() =>
+        IssuerHost.Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(IssuerHost.Base64Url(RandomNumberGenerator.GetBytes(32)))));
+
+    private static async Task<T> StoredUserAsync<T>(IssuerDirectory directory, string name, Func<IssuerUser, T> read)
+    {
+        var options = new DbContextOptionsBuilder<IssuerDbContext>();
+        IssuerDbContext.Configure(options, Path.Combine(directory.Path, "issuer.db"));
+        await using var database = new IssuerDbContext(options.Options);
+        return read(await database.Users.AsNoTracking().SingleAsync(user => user.UserName == name));
     }
 
     private static readonly HashSet<string> ProtocolClaims = new(StringComparer.Ordinal)

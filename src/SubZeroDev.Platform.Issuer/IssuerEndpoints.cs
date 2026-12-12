@@ -42,7 +42,7 @@ internal static class IssuerEndpoints
         var users = context.RequestServices.GetRequiredService<UserManager<IssuerUser>>();
         var user = session.Succeeded ? await users.GetUserAsync(session.Principal).ConfigureAwait(false) : null;
 
-        if (user is null || await users.IsLockedOutAsync(user).ConfigureAwait(false))
+        if (user is null || !await MaySignInAsync(users, user).ConfigureAwait(false))
         {
             // The sign-in page sends the browser back here, with the same request, once signed in.
             var returnUrl = context.Request.PathBase + context.Request.Path + (HttpMethods.IsPost(context.Request.Method)
@@ -72,8 +72,8 @@ internal static class IssuerEndpoints
         var subject = redeemed.Principal?.GetClaim(Claims.Subject);
         var user = subject is null ? null : await users.FindByIdAsync(subject).ConfigureAwait(false);
 
-        // The account may have been removed or locked since the code was issued.
-        if (user is null || await users.IsLockedOutAsync(user).ConfigureAwait(false))
+        // The account may have been removed, reset or locked since the code was issued.
+        if (user is null || !await MaySignInAsync(users, user).ConfigureAwait(false))
         {
             return Refuse(Errors.InvalidGrant, "The account is no longer allowed to sign in.");
         }
@@ -91,6 +91,15 @@ internal static class IssuerEndpoints
             new AuthenticationProperties { RedirectUri = "/" },
             [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
     }
+
+    /// <summary>Whether a token may be issued for the account: not locked out, with a password and a
+    /// verified authenticator (I-K2). The sign-in page already demands both; this holds the endpoints to
+    /// it whatever session or code reaches them.</summary>
+    internal static async Task<bool> MaySignInAsync(UserManager<IssuerUser> users, IssuerUser user) =>
+        user.PasswordHash is not null
+        && user.TwoFactorEnabled
+        && !string.IsNullOrEmpty(await users.GetAuthenticatorKeyAsync(user).ConfigureAwait(false))
+        && !await users.IsLockedOutAsync(user).ConfigureAwait(false);
 
     /// <summary>The account's identity as tokens carry it: <c>sub</c> and <c>name</c>, nothing else
     /// of the account's own (I-K7).</summary>

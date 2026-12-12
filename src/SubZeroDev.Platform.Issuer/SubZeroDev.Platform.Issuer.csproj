@@ -20,6 +20,8 @@
          loads two SQLite bundles. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite.Core" Version="10.0.16" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.1" />
+    <!-- Issuer K3: the enrolment page's QR code, as SVG (design/issuer/90-decisions.md). -->
+    <PackageReference Include="QRCoder" Version="1.9.0" />
     <!-- Migrations are generated with the repository's dotnet-ef tool (.config/dotnet-tools.json);
          the design-time package never flows to a consumer. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" PrivateAssets="all" />
