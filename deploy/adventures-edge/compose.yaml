@@ -1,8 +1,8 @@
 # Platform's edge in front of Adventures, in PassThrough mode: Adventures keeps authenticating its own
-# cookie, and the edge forwards to `adventures-api:8787` over `proxy-net`, where the Adventures stack
-# already runs it. That call moves to `adventures-edge-upstream` (below) once the Adventures API joins
-# it, and the edge then leaves `proxy-net` (SubZeroDev.Infra issue 30). Nothing is published on the
-# host. The image is pinned by digest by each deploy (deploy/adventures-edge, OpenTofu; container.yml).
+# cookie, and the edge forwards to `adventures-api:8787` over `adventures-edge-upstream` (below), which
+# the Adventures API joins. The stack does not join the shared `proxy-net` (SubZeroDev.Infra issue 30).
+# Nothing is published on the host. The image is pinned by digest by each deploy
+# (deploy/adventures-edge, OpenTofu; container.yml).
 # Layer compose.tunnel.yaml over this file.
 #
 # This stack serves only its own health hostname until Adventures' tunnel route for
@@ -43,11 +43,12 @@ services:
       driver: json-file
       options: { max-size: 10m, max-file: "3" }
     networks:
-      proxy-net: {}
+      # This stack's own connector reaches the edge here, as `adventures-edge`, for the health hostname.
+      tunnel: {}
       adventures-edge-ingress:
         # The name Adventures' connector routes players to. It resolves on this network only, so the
-        # connector always arrives from its trusted address; `adventures-edge` resolves on proxy-net too,
-        # where the connector's address is not fixed.
+        # connector always arrives from its trusted address; `adventures-edge` resolves on `tunnel` too,
+        # which Adventures' connector does not join.
         aliases: [adventures-edge-ingress]
       # The edge's own network to the Adventures API (below).
       adventures-edge-upstream: {}
@@ -56,12 +57,11 @@ volumes:
   adventures-edge-logs:
 
 networks:
-  # Created outside every stack (`docker network create proxy-net`); external, so Compose fails fast
-  # rather than starting an edge that cannot reach Adventures.
-  proxy-net:
-    external: true
+  # This stack's own network: its tunnel connector and the edge. Not `internal`, because the
+  # connector reaches Cloudflare through it.
+  tunnel:
   # Adventures' tunnel connector <-> the edge, and nothing else. This stack creates it; Adventures'
-  # compose.edge.yaml joins it as external at 10.213.80.10, outside `ip_range`, so Docker never hands
+  # compose.tunnel.yaml joins it as external at 10.213.80.10, outside `ip_range`, so Docker never hands
   # the trusted address to another container. Docker refuses to create it if the subnet overlaps a
   # network already on the host. While Adventures' connector is attached, Compose cannot remove it:
   # detach Adventures first (its deploy/README.md, "Platform's edge").

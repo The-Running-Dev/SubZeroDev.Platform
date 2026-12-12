@@ -3,11 +3,11 @@
 Platform's edge in `PassThrough` mode in front of Adventures, as its own stack on the VPS, through
 `modules/app` of SubZeroDev.Infra. This root manages:
 
-- the Portainer Git stack `adventures-edge` (`compose.yaml` and `compose.tunnel.yaml`), on `proxy-net` beside
-  Adventures, reaching it at `http://adventures-api:8787`. The stack also creates `adventures-edge-ingress`,
-  the network Adventures' tunnel connector reaches the edge on (see "Trusted proxy"), and
-  `adventures-edge-upstream`, an internal network the Adventures API joins so that the edge can reach it
-  without `proxy-net` (SubZeroDev.Infra issue 30);
+- the Portainer Git stack `adventures-edge` (`compose.yaml` and `compose.tunnel.yaml`), reaching Adventures at
+  `http://adventures-api:8787` over `adventures-edge-upstream`, an internal network the stack creates and the
+  Adventures API joins. The stack also creates `adventures-edge-ingress`, the network Adventures' tunnel
+  connector reaches the edge on (see "Trusted proxy"), and `tunnel`, its own connector's network to the edge.
+  It does not join the shared `proxy-net` (SubZeroDev.Infra issue 30);
 - a Cloudflare tunnel and DNS record for the edge's **own** health hostname, `adventures-edge.subzerodev.com`,
   which the deploy checks. Players never use it;
 - the repository variable `DEPLOY_ADVENTURES_EDGE_ENABLED`, which turns on the `deploy-adventures-edge` job;
@@ -74,20 +74,21 @@ connection always comes from Adventures' `cloudflared`, so the edge trusts that 
 (`GameEdge:TrustedProxies`) and counts the visitor's address that Cloudflare appends to `X-Forwarded-For`.
 Each player then has a budget of their own instead of all of them sharing one.
 
-`TrustedProxies` takes exact addresses, and a container's address on `proxy-net` is not fixed, so the
+`TrustedProxies` takes exact addresses, and a container's address on a shared network is not fixed, so the
 connector reaches the edge on a network of their own:
 
 - `adventures-edge-ingress`, created by this stack: subnet `10.213.80.0/28`, with dynamic addresses limited
   to `10.213.80.0/29`.
-- Adventures' `compose.edge.yaml` attaches its `cloudflared` at `10.213.80.10`, the address the edge trusts.
+- Adventures' `compose.tunnel.yaml` attaches its `cloudflared` at `10.213.80.10`, the address the edge trusts.
   Nothing else joins the network, and Docker never assigns that address dynamically.
 - Its route is `http://adventures-edge-ingress:8080`, an alias that resolves on this network only, so the
-  connector always arrives from the trusted address. `adventures-edge` would also resolve on `proxy-net`.
+  connector always arrives from the trusted address. `adventures-edge` also resolves on `tunnel`, which
+  only this stack's own connector joins.
 
 Before the first apply, check that nothing on the host already uses `10.213.80.0/28` (`docker network ls`,
 then `docker network inspect`). Docker refuses to create an overlapping network, so a clash fails the
 deploy; it does not shadow anything. Choosing another subnet means changing the address here, in
-`compose.yaml`, and in Adventures' `compose.edge.yaml`.
+`compose.yaml`, and in Adventures' `compose.tunnel.yaml`.
 
 While Adventures' connector is attached, Compose cannot remove the network, and the same holds for
 `adventures-edge-upstream` once the Adventures API joins it. To take this stack down, first detach Adventures
