@@ -61,9 +61,14 @@ internal sealed class IssuerModule : IPlatformModule
                 options.Lockout.MaxFailedAccessAttempts = 5;
                 options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
                 options.User.RequireUniqueEmail = false;
+                options.Tokens.AuthenticatorTokenProvider = IssuerAuthenticatorTokenProvider.Name;
             })
             .AddSignInManager()
-            .AddEntityFrameworkStores<IssuerDbContext>();
+            .AddEntityFrameworkStores<IssuerDbContext>()
+            .AddTokenProvider<IssuerAuthenticatorTokenProvider>(IssuerAuthenticatorTokenProvider.Name);
+
+        // Identity's store, but with authenticator keys protected at rest (I-K6).
+        services.Replace(ServiceDescriptor.Scoped<IUserStore<IssuerUser>, IssuerUserStore>());
 
         // Schemes are added without defaults: the issuer's cookies authenticate only where its own
         // endpoints ask for them by name (I-K9).
@@ -80,7 +85,12 @@ internal sealed class IssuerModule : IPlatformModule
                 cookie.SlidingExpiration = false;
                 cookie.LoginPath = "/account/sign-in";
             });
-            cookies.TwoFactorUserIdCookie?.Configure(cookie => cookie.Cookie.SecurePolicy = CookieSecurePolicy.Always);
+            cookies.TwoFactorUserIdCookie?.Configure(cookie =>
+            {
+                cookie.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+                cookie.Cookie.HttpOnly = true;
+                cookie.Cookie.SameSite = SameSiteMode.Strict;
+            });
             cookies.TwoFactorRememberMeCookie?.Configure(cookie => cookie.Cookie.SecurePolicy = CookieSecurePolicy.Always);
             cookies.ExternalCookie?.Configure(cookie => cookie.Cookie.SecurePolicy = CookieSecurePolicy.Always);
         });

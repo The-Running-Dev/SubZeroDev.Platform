@@ -16,6 +16,7 @@ using SubZeroDev.Platform.Abstractions;
 using SubZeroDev.Platform.Hosting;
 using SubZeroDev.Platform.Identity;
 using SubZeroDev.Platform.Issuer;
+using SubZeroDev.Platform.Testing;
 
 namespace SubZeroDev.Platform.Tests;
 
@@ -39,6 +40,32 @@ internal sealed class IssuerDirectory : IDisposable
     internal Uri Issuer { get; }
 
     internal IssuerLocation Location => new(Path, Issuer);
+
+    /// <summary>The issuer's clock, shared by every host on this directory so a restart never runs
+    /// it backwards past a code already accepted. It starts at the real time: OpenIddict and Identity
+    /// keep their own.</summary>
+    internal FakeClock Clock { get; } = NowClock();
+
+    /// <summary>Each enrolled account's authenticator key, as the enrolment page showed it.</summary>
+    internal Dictionary<string, string> AuthenticatorKeys { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The next code from <paramref name="name"/>'s authenticator: the clock moves one time
+    /// step first, so the code is never one the issuer has already accepted.</summary>
+    internal string NextCode(string name)
+    {
+        Clock.Advance(TimeSpan.FromSeconds(TestTotp.StepSeconds));
+        return CurrentCode(name);
+    }
+
+    /// <summary>The code <paramref name="name"/>'s authenticator shows now.</summary>
+    internal string CurrentCode(string name) => TestTotp.Code(AuthenticatorKeys[name], Clock.UtcNow);
+
+    private static FakeClock NowClock()
+    {
+        var clock = new FakeClock();
+        clock.SetTo(DateTimeOffset.UtcNow);
+        return clock;
+    }
 
     public void Dispose()
     {
@@ -74,16 +101,26 @@ internal sealed class IssuerHost : IAsyncDisposable
 
     private static readonly X509Certificate2 Certificate = CreateCertificate();
 
-    private IssuerHost(WebApplication app, HttpClient client)
+    private readonly IssuerDirectory _directory;
+
+    private IssuerHost(WebApplication app, IssuerDirectory directory)
     {
         App = app;
-        Client = client;
+        _directory = directory;
+        Client = NewClient(directory);
     }
 
     internal WebApplication App { get; }
 
     /// <summary>A browser: cookies kept, redirects not followed, the test certificate trusted.</summary>
-    internal HttpClient Client { get; }
+    internal HttpClient Client { get; private set; }
+
+    /// <summary>Replaces the browser with a fresh one: no cookies, so no session.</summary>
+    internal void NewBrowser()
+    {
+        Client.Dispose();
+        Client = NewClient(_directory);
+    }
 
     /// <summary>Starts a host on <paramref name="directory"/>. With <paramref name="composeIssuer"/>
     /// false the host has the same bearer route and provider, but its keys come from
@@ -122,6 +159,7 @@ internal sealed class IssuerHost : IAsyncDisposable
             postCompose: services =>
             {
                 services.AddSingleton<IAuditSink>(new RecordingAuditSink("test-durable", isDurable: true));
+                services.AddSingleton<IClock>(directory.Clock);
                 if (keySet is not null)
                 {
                     services.AddSingleton<IBearerKeySource>(new StaticKeySource(Provider, keySet));
@@ -149,6 +187,11 @@ internal sealed class IssuerHost : IAsyncDisposable
                     kestrel.Listen(IPAddress.Loopback, directory.Port, listen => listen.UseHttps(Certificate)));
             });
 
+        return new IssuerHost(app, directory);
+    }
+
+    private static HttpClient NewClient(IssuerDirectory directory)
+    {
 #pragma warning disable CA2000 // The handler is owned by the client, which the host disposes.
         var handler = new HttpClientHandler
         {
@@ -158,8 +201,7 @@ internal sealed class IssuerHost : IAsyncDisposable
             ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
         };
 #pragma warning restore CA2000
-        var client = new HttpClient(handler, disposeHandler: true) { BaseAddress = directory.Issuer };
-        return new IssuerHost(app, client);
+        return new HttpClient(handler, disposeHandler: true) { BaseAddress = directory.Issuer };
     }
 
     public async ValueTask DisposeAsync()
@@ -169,20 +211,59 @@ internal sealed class IssuerHost : IAsyncDisposable
         SqliteConnection.ClearAllPools();
     }
 
-    /// <summary>Follows an enrolment link and sets the password.</summary>
-    internal async Task<HttpResponseMessage> EnrolAsync(Uri link, string password)
+    /// <summary>Follows an enrolment link, sets the password and enters a code from the key the page
+    /// shows — the next one, or <paramref name="code"/> when given. On success the key is kept for the
+    /// account's later sign-ins.</summary>
+    internal async Task<HttpResponseMessage> EnrolAsync(Uri link, string password, string? code = null)
     {
         using var form = await Client.GetAsync(link);
         Assert.Equal(HttpStatusCode.OK, form.StatusCode);
-        var fields = HiddenFields(await form.Content.ReadAsStringAsync());
+        var html = await form.Content.ReadAsStringAsync();
+        var name = WebUtility.HtmlDecode(Regex.Match(html, "<strong id=\"account\">([^<]+)</strong>").Groups[1].Value);
+        var key = AuthenticatorKey(html);
+
+        var fields = HiddenFields(html);
         fields["password"] = password;
         fields["confirm"] = password;
-        return await Client.PostAsync("/account/enrol", new FormUrlEncodedContent(fields));
+        _directory.Clock.Advance(TimeSpan.FromSeconds(TestTotp.StepSeconds));
+        fields["code"] = code ?? TestTotp.Code(key, _directory.Clock.UtcNow);
+
+        var response = await Client.PostAsync("/account/enrol", new FormUrlEncodedContent(fields));
+        if (response.StatusCode == HttpStatusCode.OK)
+        {
+            _directory.AuthenticatorKeys[name] = key;
+        }
+
+        return response;
     }
 
+    /// <summary>The authenticator key an enrolment page shows, without its grouping spaces.</summary>
+    internal static string AuthenticatorKey(string html) =>
+        Regex.Match(html, "<code id=\"authenticator-key\">([A-Z2-7 ]+)</code>").Groups[1].Value.Replace(" ", string.Empty, StringComparison.Ordinal);
+
     /// <summary>Runs code + PKCE S256 from the authorize request to the token response, signing in
-    /// with <paramref name="name"/> and <paramref name="password"/> on the way.</summary>
+    /// with <paramref name="name"/>, <paramref name="password"/> and the next authenticator code.</summary>
     internal async Task<JsonElement> SignInAsync(string name, string password)
+    {
+        var (verifier, fields) = await BeginSignInAsync();
+        fields["name"] = name;
+        fields["password"] = password;
+
+        using var passwordStep = await Client.PostAsync("/account/sign-in", new FormUrlEncodedContent(fields));
+        var codePage = await passwordStep.Content.ReadAsStringAsync();
+        Assert.True(passwordStep.StatusCode == HttpStatusCode.OK, codePage);
+
+        var codeFields = HiddenFields(codePage);
+        codeFields["code"] = _directory.NextCode(name);
+        using var signedIn = await Client.PostAsync("/account/sign-in", new FormUrlEncodedContent(codeFields));
+        Assert.Equal(HttpStatusCode.Redirect, signedIn.StatusCode);
+
+        return await FinishSignInAsync(signedIn.Headers.Location!, verifier);
+    }
+
+    /// <summary>Starts code + PKCE S256: the authorize request, and the sign-in page it sends the
+    /// browser to. Returns the verifier and the page's hidden fields.</summary>
+    internal async Task<(string Verifier, Dictionary<string, string> Fields)> BeginSignInAsync()
     {
         var verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
         var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
@@ -194,14 +275,14 @@ internal sealed class IssuerHost : IAsyncDisposable
 
         using var page = await Client.GetAsync(signInPage);
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
-        var fields = HiddenFields(await page.Content.ReadAsStringAsync());
-        fields["name"] = name;
-        fields["password"] = password;
+        return (verifier, HiddenFields(await page.Content.ReadAsStringAsync()));
+    }
 
-        using var signedIn = await Client.PostAsync("/account/sign-in", new FormUrlEncodedContent(fields));
-        Assert.Equal(HttpStatusCode.Redirect, signedIn.StatusCode);
-
-        using var resumed = await Client.GetAsync(Resolve(signedIn.Headers.Location!));
+    /// <summary>From a signed-in redirect back to authorize, through the callback, to the token
+    /// response.</summary>
+    internal async Task<JsonElement> FinishSignInAsync(Uri location, string verifier)
+    {
+        using var resumed = await Client.GetAsync(Resolve(location));
         Assert.Equal(HttpStatusCode.Redirect, resumed.StatusCode);
         var callback = resumed.Headers.Location!;
         Assert.StartsWith(RedirectUri, callback.AbsoluteUri, StringComparison.Ordinal);
@@ -288,5 +369,47 @@ internal sealed class IssuerHost : IAsyncDisposable
         public string Provider => provider;
 
         public ValueTask<string> GetKeySetAsync(CancellationToken cancellationToken) => ValueTask.FromResult(document);
+    }
+}
+
+/// <summary>RFC 6238 TOTP written for the tests from the RFC, apart from the issuer's own: SHA-1, six
+/// digits, 30-second steps, base32 keys.</summary>
+internal static class TestTotp
+{
+    internal const int StepSeconds = 30;
+
+    internal static string Code(string base32Key, DateTimeOffset instant) =>
+        Code(FromBase32(base32Key), instant.ToUnixTimeSeconds() / StepSeconds);
+
+    internal static string Code(byte[] secret, long step)
+    {
+        Span<byte> counter = stackalloc byte[8];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(counter, step);
+#pragma warning disable CA5350 // RFC 6238's default, and what authenticator apps compute.
+        var hash = HMACSHA1.HashData(secret, counter);
+#pragma warning restore CA5350
+        var offset = hash[^1] & 0x0F;
+        var binary = ((hash[offset] & 0x7F) << 24) | (hash[offset + 1] << 16) | (hash[offset + 2] << 8) | hash[offset + 3];
+        return (binary % 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static byte[] FromBase32(string text)
+    {
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        var bytes = new List<byte>();
+        int buffer = 0, bits = 0;
+        foreach (var character in text)
+        {
+            buffer = (buffer << 5) | alphabet.IndexOf(character, StringComparison.Ordinal);
+            bits += 5;
+            if (bits >= 8)
+            {
+                bits -= 8;
+                bytes.Add((byte)(buffer >> bits));
+                buffer &= (1 << bits) - 1;
+            }
+        }
+
+        return [.. bytes];
     }
 }

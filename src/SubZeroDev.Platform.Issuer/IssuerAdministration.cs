@@ -17,7 +17,8 @@ public sealed record EnrolmentLink(Uri Link, DateTimeOffset Expires);
 /// <summary>One account, as the administrator sees it.</summary>
 /// <param name="Name">The account's name.</param>
 /// <param name="Subject">The <c>sub</c> its tokens carry.</param>
-/// <param name="Enrolled">Whether the person has finished enrolling.</param>
+/// <param name="Enrolled">Whether the person has finished enrolling: a password and a verified
+/// authenticator.</param>
 /// <param name="LockedOutUntil">When a lockout ends, or null when the account is not locked out.</param>
 public sealed record IssuerAccount(string Name, string Subject, bool Enrolled, DateTimeOffset? LockedOutUntil);
 
@@ -175,7 +176,7 @@ public sealed class IssuerAdministration : IAsyncDisposable
             .Select(user => new IssuerAccount(
                 user.UserName!,
                 user.Id,
-                user.PasswordHash is not null,
+                user.PasswordHash is not null && user.TwoFactorEnabled,
                 user.LockoutEnd is { } end && end > now ? end : null))
             .ToList();
     }

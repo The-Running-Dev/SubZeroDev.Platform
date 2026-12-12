@@ -56,7 +56,7 @@ Acceptance:
 Out of scope: TOTP (K3), refresh tokens (K4), rollover (K5), backup (K6), native loopback (K7).
 
 ## K3 — Every account signs in with password and TOTP
-Status: todo
+Status: done
 Delivers: authenticator enrolment (QR code and text key) on the enrolment page, the TOTP sign-in step, authenticator keys protected at rest, lockout across both steps, refusal of a reused code.
 Touches: `src/SubZeroDev.Platform.Issuer`, its tests.
 Depends on: K2
