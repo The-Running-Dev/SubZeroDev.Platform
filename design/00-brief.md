@@ -81,8 +81,8 @@ every player of its campaign.
 
 ## Narrowest useful version
 
-A member publishes a private pack, and only the players they name see it in the catalogue and play
-it *(visibility and catalogue first, 2026-12-12)*.
+A member publishes a pack shared with players they name, and only those players see it in the
+catalogue and play it *(visibility and catalogue first, 2026-12-12)*.
 
 ## Environment
 
