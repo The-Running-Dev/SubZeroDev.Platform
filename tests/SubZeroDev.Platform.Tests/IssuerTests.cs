@@ -12,11 +12,13 @@ using SubZeroDev.Platform.Issuer;
 
 namespace SubZeroDev.Platform.Tests;
 
-/// <summary>Issuer K2 and K3: an account signs in through code + PKCE with its password and a code
-/// from its authenticator, and reaches a protected route.</summary>
+/// <summary>Issuer K2 to K4: an account signs in through code + PKCE with its password and a code
+/// from its authenticator, and reaches a protected route; its refresh tokens and session last 8 hours
+/// from sign-in, and a reset ends them.</summary>
 public sealed class IssuerTests
 {
     private const string Password = "Correct-Horse-9-battery";
+    private const string NewPassword = "Second-Horse-7-stapler";
 
     // K2.1 --------------------------------------------------------------------------------------
 
@@ -273,7 +275,7 @@ public sealed class IssuerTests
         await using (var administration = await IssuerAdministration.OpenAsync(directory.Location, CancellationToken.None))
         {
             var first = await administration.EnrolAsync("replaced", CancellationToken.None);
-            var second = await administration.ReissueAsync("replaced", CancellationToken.None);
+            var second = await administration.ResetAsync("replaced", CancellationToken.None);
             refusals.Add(await RefusedAsync(first.Link));
 
             using var enrolled = await host.EnrolAsync(second.Link, Password);
@@ -573,6 +575,140 @@ public sealed class IssuerTests
         Assert.Equal(HttpStatusCode.OK, await restarted.ProtectedAsync(token));
     }
 
+    // K4.1 --------------------------------------------------------------------------------------
+
+    /// <summary>K4.1 — a refresh token is an opaque reference, redeemable once; each new one keeps the
+    /// chain's expiry, so none is honoured 8 hours after the sign-in, however recently refreshed.</summary>
+    [Fact]
+    public async Task K4_1_a_refresh_token_works_once_and_the_chain_ends_eight_hours_after_sign_in()
+    {
+        using var directory = new IssuerDirectory();
+        await using var host = await IssuerHost.StartAsync(directory);
+        await EnrolAsync(directory, host, "alice");
+
+        var first = RefreshToken(await host.SignInAsync("alice", Password, IssuerHost.OfflineScope));
+        Assert.DoesNotContain(".", first, StringComparison.Ordinal);
+
+        var second = RefreshToken(await RefreshedAsync(host, first));
+        Assert.NotEqual(first, second);
+        _ = await RefreshedAsync(host, second);
+        await AssertRefusedAsync(host, first);
+
+        // A second sign-in, refreshed two minutes before its eighth hour: the new token ends with it.
+        host.NewBrowser();
+        var chain = RefreshToken(await host.SignInAsync("alice", Password, IssuerHost.OfflineScope));
+        directory.Clock.Advance(IssuerSettings.SessionLifetime - TimeSpan.FromMinutes(2));
+        var late = RefreshToken(await RefreshedAsync(host, chain));
+        directory.Clock.Advance(TimeSpan.FromMinutes(3));
+        await AssertRefusedAsync(host, late);
+    }
+
+    // K4.2 --------------------------------------------------------------------------------------
+
+    /// <summary>K4.2 — after <c>ResetAsync</c> the account's earlier refresh tokens, its issuer session
+    /// and its earlier links are refused, and the new link sets a password and an authenticator again.</summary>
+    [Fact]
+    public async Task K4_2_a_reset_refuses_earlier_tokens_sessions_and_links_and_its_link_enrols_again()
+    {
+        using var directory = new IssuerDirectory();
+        await using var host = await IssuerHost.StartAsync(directory);
+        await EnrolAsync(directory, host, "alice");
+        var refresh = RefreshToken(await host.SignInAsync("alice", Password, IssuerHost.OfflineScope));
+        Assert.True(await host.SessionAuthorizesAsync());
+        var formerKey = directory.AuthenticatorKeys["alice"];
+
+        await using var administration = await IssuerAdministration.OpenAsync(directory.Location, CancellationToken.None);
+        var earlier = await administration.ResetAsync("alice", CancellationToken.None);
+        var link = await administration.ResetAsync("alice", CancellationToken.None);
+
+        Assert.False(Assert.Single(await administration.ListAsync(CancellationToken.None)).Enrolled);
+        Assert.False(await host.SessionAuthorizesAsync());
+        await AssertRefusedAsync(host, refresh);
+        using (var refused = await host.Client.GetAsync(earlier.Link))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
+
+        await Assert.ThrowsAsync<IssuerAdministrationException>(() => administration.ResetAsync("nobody", CancellationToken.None));
+
+        using (var enrolled = await host.EnrolAsync(link.Link, NewPassword))
+        {
+            Assert.Equal(HttpStatusCode.OK, enrolled.StatusCode);
+        }
+
+        Assert.NotEqual(formerKey, directory.AuthenticatorKeys["alice"]);
+        Assert.True(Assert.Single(await administration.ListAsync(CancellationToken.None)).Enrolled);
+
+        // Re-enrolled, the account's earlier session and refresh token stay refused, and so does its
+        // former password; the new password and authenticator sign in.
+        Assert.False(await host.SessionAuthorizesAsync());
+        await AssertRefusedAsync(host, refresh);
+
+        var (_, fields) = await host.BeginSignInAsync();
+        fields["name"] = "alice";
+        fields["password"] = Password;
+        using (var former = await host.Client.PostAsync("/account/sign-in", new FormUrlEncodedContent(fields)))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, former.StatusCode);
+        }
+
+        var token = (await host.SignInAsync("alice", NewPassword)).GetProperty("access_token").GetString();
+        Assert.Equal(HttpStatusCode.OK, await host.ProtectedAsync(token));
+    }
+
+    // K4.3 --------------------------------------------------------------------------------------
+
+    /// <summary>K4.3 — <c>/connect/revoke</c> makes a refresh token unusable, and
+    /// <c>/connect/endsession</c> ends the issuer session.</summary>
+    [Fact]
+    public async Task K4_3_revocation_ends_a_refresh_token_and_end_session_ends_the_issuer_session()
+    {
+        using var directory = new IssuerDirectory();
+        await using var host = await IssuerHost.StartAsync(directory);
+        await EnrolAsync(directory, host, "alice");
+        var refresh = RefreshToken(await host.SignInAsync("alice", Password, IssuerHost.OfflineScope));
+
+        using (var revoked = await host.Client.PostAsync("/connect/revoke", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["token"] = refresh,
+            ["token_type_hint"] = "refresh_token",
+            ["client_id"] = IssuerHost.ClientId,
+        })))
+        {
+            Assert.Equal(HttpStatusCode.OK, revoked.StatusCode);
+        }
+
+        await AssertRefusedAsync(host, refresh);
+
+        Assert.True(await host.SessionAuthorizesAsync());
+        using (var ended = await host.Client.GetAsync($"/connect/endsession?client_id={IssuerHost.ClientId}"))
+        {
+            Assert.True((int)ended.StatusCode < 400, $"end-session answered {ended.StatusCode}");
+        }
+
+        Assert.False(await host.SessionAuthorizesAsync());
+    }
+
+    // K4.4 --------------------------------------------------------------------------------------
+
+    /// <summary>K4.4 — the issuer session authorizes for 8 hours from sign-in, and using it does not
+    /// move that end.</summary>
+    [Fact]
+    public async Task K4_4_the_issuer_session_lasts_eight_hours_from_sign_in_and_does_not_slide()
+    {
+        using var directory = new IssuerDirectory();
+        await using var host = await IssuerHost.StartAsync(directory);
+        await EnrolAsync(directory, host, "alice");
+        _ = await host.SignInAsync("alice", Password);
+
+        directory.Clock.Advance(TimeSpan.FromHours(4));
+        Assert.True(await host.SessionAuthorizesAsync());
+        directory.Clock.Advance(TimeSpan.FromHours(4) - TimeSpan.FromMinutes(1));
+        Assert.True(await host.SessionAuthorizesAsync());
+        directory.Clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.False(await host.SessionAuthorizesAsync());
+    }
+
     /// <summary>The issuer's TOTP gives RFC 6238's SHA-1 vector, and so does the tests' own.</summary>
     [Fact]
     public void K3_the_issuer_TOTP_matches_the_RFC_6238_vector()
@@ -581,6 +717,22 @@ public sealed class IssuerTests
         Assert.Equal("287082", Totp.Code(secret, 59 / 30));
         Assert.Equal("287082", TestTotp.Code(secret, 59 / 30));
         Assert.Equal("081804", Totp.Code(secret, 1111111109 / 30));
+    }
+
+    private static string RefreshToken(JsonElement tokens) => tokens.GetProperty("refresh_token").GetString()!;
+
+    private static async Task<JsonElement> RefreshedAsync(IssuerHost host, string refreshToken)
+    {
+        var (status, body) = await host.RefreshAsync(refreshToken);
+        Assert.True(status == HttpStatusCode.OK, body.ToString());
+        return body;
+    }
+
+    private static async Task AssertRefusedAsync(IssuerHost host, string refreshToken)
+    {
+        var (status, body) = await host.RefreshAsync(refreshToken);
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal("invalid_grant", body.GetProperty("error").GetString());
     }
 
     private static string Challenge() =>

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using OpenIddict.Abstractions;
 
 namespace SubZeroDev.Platform.Issuer;
 
@@ -109,6 +110,7 @@ public sealed class IssuerAdministration : IAsyncDisposable
         services.AddSingleton(time);
         services.AddDbContext<IssuerDbContext>(options => IssuerDbContext.Configure(options, database));
         services.AddIdentityCore<IssuerUser>().AddEntityFrameworkStores<IssuerDbContext>();
+        services.AddOpenIddict().AddCore(core => core.UseEntityFrameworkCore().UseDbContext<IssuerDbContext>());
         var provider = services.BuildServiceProvider();
 
         try
@@ -184,9 +186,15 @@ public sealed class IssuerAdministration : IAsyncDisposable
     /// <inheritdoc/>
     public ValueTask DisposeAsync() => _services.DisposeAsync();
 
-    /// <summary>Issues a new ticket for an existing account, replacing its earlier ones: the path
-    /// <c>ResetAsync</c> takes (issuer K6).</summary>
-    internal async Task<EnrolmentLink> ReissueAsync(string name, CancellationToken cancellationToken)
+    /// <summary>Takes an account back to the start of enrolment and returns its new one-time link.
+    /// The person's sessions and refresh tokens stop working, their password and authenticator are
+    /// removed, and earlier links are refused; the new link sets both again, within 15 minutes. The
+    /// host may be running.</summary>
+    /// <param name="name">The account's name.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>The new enrolment link.</returns>
+    /// <exception cref="IssuerAdministrationException"><see cref="IssuerAdministrationError.NoSuchAccount"/>.</exception>
+    public async Task<EnrolmentLink> ResetAsync(string name, CancellationToken cancellationToken)
     {
         await using var scope = _services.CreateAsyncScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<IssuerUser>>();
@@ -195,6 +203,28 @@ public sealed class IssuerAdministration : IAsyncDisposable
             ?? throw new IssuerAdministrationException(IssuerAdministrationError.NoSuchAccount, $"No account is named '{name}'.");
 
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+        // The authenticator key and its last accepted step are the account's only stored tokens.
+        await database.UserTokens.Where(row => row.UserId == user.Id)
+            .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+
+        user.PasswordHash = null;
+        user.TwoFactorEnabled = false;
+        user.AccessFailedCount = 0;
+        user.LockoutEnd = null;
+
+        // A new stamp ends the issuer session at its next check, which is every request, and
+        // refuses any code or refresh token issued before now (I-K4).
+        await Require(users.UpdateSecurityStampAsync(user)).ConfigureAwait(false);
+
+        // Every authorization and token for the subject is revoked as well, so nothing issued
+        // before the reset is redeemable even by its own record.
+        var subject = await users.GetUserIdAsync(user).ConfigureAwait(false);
+        await scope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>()
+            .RevokeBySubjectAsync(subject, cancellationToken).ConfigureAwait(false);
+        await scope.ServiceProvider.GetRequiredService<IOpenIddictTokenManager>()
+            .RevokeBySubjectAsync(subject, cancellationToken).ConfigureAwait(false);
+
         var link = await IssueTicketAsync(database, user.Id, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         return link;
@@ -210,6 +240,15 @@ public sealed class IssuerAdministration : IAsyncDisposable
         database.EnrolmentTickets.Add(row);
         await database.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return new EnrolmentLink(new Uri(_issuer, $"account/enrol?ticket={value}"), row.Expires);
+    }
+
+    private static async Task Require(Task<IdentityResult> operation)
+    {
+        var result = await operation.ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            throw new InvalidOperationException(string.Join(" ", result.Errors.Select(e => e.Description)));
+        }
     }
 
     private static void RequireValidName(string name, string? allowed)

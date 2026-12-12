@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using OpenIddict.Abstractions;
+using OpenIddict.Core;
 using OpenIddict.Server;
 using SubZeroDev.Platform.Abstractions;
 using SubZeroDev.Platform.Core;
@@ -95,6 +96,17 @@ internal sealed class IssuerModule : IPlatformModule
             cookies.ExternalCookie?.Configure(cookie => cookie.Cookie.SecurePolicy = CookieSecurePolicy.Always);
         });
 
+        // The session is re-checked against the account's security stamp on every request that
+        // reads it, so a reset ends it at once rather than at the next half-hourly validation (I-K4).
+        services.Configure<SecurityStampValidatorOptions>(options => options.ValidationInterval = TimeSpan.Zero);
+
+        // The issuer's session, its stamp checks and its tokens all read the host's clock, so one
+        // instant decides when a session, a code or a refresh-token chain ends.
+        services.AddSingleton<IConfigureOptions<SecurityStampValidatorOptions>, IssuerTime>();
+        services.AddSingleton<IConfigureOptions<CookieAuthenticationOptions>, IssuerTime>();
+        services.AddSingleton<IConfigureOptions<OpenIddictServerOptions>, IssuerTime>();
+        services.AddSingleton<IConfigureOptions<OpenIddictCoreOptions>, IssuerTime>();
+
         services.AddAntiforgery(options =>
         {
             options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
@@ -108,16 +120,26 @@ internal sealed class IssuerModule : IPlatformModule
                 server.SetIssuer(settings.Issuer);
                 server.SetAuthorizationEndpointUris("connect/authorize")
                     .SetTokenEndpointUris("connect/token")
-                    .SetEndSessionEndpointUris("connect/endsession");
+                    .SetEndSessionEndpointUris("connect/endsession")
+                    .SetRevocationEndpointUris("connect/revoke");
 
                 server.AllowAuthorizationCodeFlow().RequireProofKeyForCodeExchange();
+
+                // Refresh tokens are references to a stored row, so a reset or a revocation reaches
+                // them. Each is redeemable once (no reuse leeway) and the chain keeps the expiry of
+                // its first token (I-K4).
+                server.AllowRefreshTokenFlow()
+                    .UseReferenceRefreshTokens()
+                    .SetRefreshTokenLifetime(IssuerSettings.RefreshTokenLifetime)
+                    .DisableSlidingRefreshTokenExpiration()
+                    .SetRefreshTokenReuseLeeway(null);
                 server.Configure(options => options.CodeChallengeMethods.Remove(CodeChallengeMethods.Plain));
 
                 // Signed, never encrypted, so the host's bearer provider validates them as it would
                 // any issuer's (I-K4).
                 server.DisableAccessTokenEncryption();
                 server.SetAccessTokenLifetime(IssuerSettings.AccessTokenLifetime);
-                server.RegisterScopes(Scopes.OpenId, Scopes.Profile);
+                server.RegisterScopes(Scopes.OpenId, Scopes.Profile, Scopes.OfflineAccess);
 
                 server.UseAspNetCore()
                     .EnableAuthorizationEndpointPassthrough()
@@ -203,7 +225,9 @@ internal static class IssuerClients
             Permissions.Endpoints.Authorization,
             Permissions.Endpoints.Token,
             Permissions.Endpoints.EndSession,
+            Permissions.Endpoints.Revocation,
             Permissions.GrantTypes.AuthorizationCode,
+            Permissions.GrantTypes.RefreshToken,
             Permissions.ResponseTypes.Code,
             Permissions.Scopes.Profile,
         ]);
@@ -250,5 +274,52 @@ public static class IssuerExtensions
         IssuerEndpoints.Map(endpoints);
         AccountPages.Map(endpoints);
         return endpoints;
+    }
+}
+
+/// <summary>Points the issuer's session cookie, its security-stamp checks and OpenIddict at the
+/// host's clock. Other schemes keep their own time.</summary>
+internal sealed class IssuerTime(IClock clock) :
+    TimeProvider,
+    IConfigureNamedOptions<CookieAuthenticationOptions>,
+    IConfigureOptions<SecurityStampValidatorOptions>,
+    IConfigureOptions<OpenIddictServerOptions>,
+    IConfigureOptions<OpenIddictCoreOptions>
+{
+    /// <inheritdoc/>
+    public override DateTimeOffset GetUtcNow() => clock.UtcNow;
+
+    /// <inheritdoc/>
+    public void Configure(string? name, CookieAuthenticationOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (name == IdentityConstants.ApplicationScheme)
+        {
+            options.TimeProvider = this;
+        }
+    }
+
+    /// <inheritdoc/>
+    public void Configure(CookieAuthenticationOptions options) => Configure(Options.DefaultName, options);
+
+    /// <inheritdoc/>
+    public void Configure(SecurityStampValidatorOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        options.TimeProvider = this;
+    }
+
+    /// <inheritdoc/>
+    public void Configure(OpenIddictServerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        options.TimeProvider = this;
+    }
+
+    /// <inheritdoc/>
+    public void Configure(OpenIddictCoreOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        options.TimeProvider = this;
     }
 }
