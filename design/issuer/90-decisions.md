@@ -7,6 +7,32 @@ session relitigates the same choice.
 
 None.
 
+### 2026-12-12 — The host key source lives in Abstractions, and the issuer carries IdentityModel only transitively
+
+Context: K2 found two conflicts between the design and accepted invariants.
+- The design had the Issuer package reference Identity so that it could implement
+  `IBearerKeySource`. I-C7 says no module references another module, and `PackageGraphTests`
+  enforces it.
+- OpenIddict's server depends on `Microsoft.IdentityModel` 8.23.0, the version Identity pins. I-I12
+  said those libraries are "referenced by Identity and by nothing else".
+The owner answered both on 2026-12-12.
+Chosen:
+- `IBearerKeySource` moves to `SubZeroDev.Platform.Abstractions`, unchanged except for its
+  namespace. Identity reads it and the Issuer implements it, and I-C7 holds unchanged. Nothing had
+  been released, so no consumer breaks.
+- I-I12 is reworded: Identity is the only package **whose code** references `Microsoft.IdentityModel`.
+  The Issuer may carry the libraries transitively through OpenIddict, but it names none of their
+  types in code or on its surface. It uses certificate-based keys, so it needs none. The existing
+  direct-reference test and the public-surface test enforce exactly this. No test changes.
+Rejected:
+- **Exempting the Issuer → Identity edge from I-C7.** It weakens an accepted invariant for every
+  later module that wants the same exception.
+- **A public key-set type in the Issuer, adapted by each consumer.** It adds a signature to the
+  contract and glue code to every consumer.
+- **Making the Issuer a second direct owner of IdentityModel.** Containment would be wider, and
+  both packages would have to move IdentityModel versions together.
+Reversibility: cheap. It is a namespace and a sentence.
+
 ### 2026-12-12 — Backups re-protect every secret under a passphrase, so they restore on any machine
 
 Context: the brief requires that a restore keep the existing users' passwords and authenticators.

@@ -42,10 +42,13 @@ invariant's record is added to `design/state/invariants/` by the slice whose tes
 
 ## Public surface
 
-### Identity (C#, amended)
+### Abstractions and Identity (C#, amended)
+
+The interface lives in Abstractions, a framework package, so that Identity reads it and the Issuer
+module implements it without either module referencing the other (I-C7).
 
 ```csharp
-namespace SubZeroDev.Platform.Identity;
+namespace SubZeroDev.Platform.Abstractions;
 
 /// Supplies a bearer provider's verification keys from inside the host.
 public interface IBearerKeySource
