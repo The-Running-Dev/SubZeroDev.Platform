@@ -432,7 +432,8 @@ case-insensitively, so two sections whose names differ only in case are one sect
   the request path (*Public surface* § 10).
 - **No `Microsoft.IdentityModel.*` type appears in Platform's public surface** (I-I12). The libraries
   are referenced by `SubZeroDev.Platform.Identity` and by nothing else, on the same terms, and for the
-  same reason, as the MCP SDK (*Types* § 10).
+  same reason, as the MCP SDK (*Types* § 10). `SubZeroDev.Platform.Issuer` carries them transitively
+  through OpenIddict and names none of their types (amended 2026-12-12, `design/issuer/90-decisions.md`).
 
 ### 13. The sign-in module — `SubZeroDev.Platform.SignIn`
 
@@ -2216,7 +2217,7 @@ means this document is the only thing holding it, and a reviewer is the enforcem
 | **I-I9** | A key-set refresh takes no lease, writes nothing durable, and replaces the cached set in one atomic swap; a failed refresh keeps the previous set and degrades readiness, and never empties the cache (Owner: Identity.) | — | code | tests/SubZeroDev.Platform.Tests/KeyDiscoveryTests.cs |
 | **I-I10** | A generic-path settings defect — missing, inconsistent, malformed or unrecognised key — fails startup naming the full key, before any key fetch; a key-fetch failure never fails startup (Owner: Identity.) Enforced by code — the settings half, before any provider is registered, and the fetch half, where a failed fetch starts the host with no keys. | — | code | tests/SubZeroDev.Platform.Tests/ConfiguredBearerTests.cs, tests/SubZeroDev.Platform.Tests/KeyDiscoveryTests.cs |
 | **I-I11** | A generic-path principal is `Account`, and its `PrincipalId` is the concrete validated `iss` paired with the configured subject claim's value, both exactly as the token carries them — never an issuer pattern (Owner: Identity.) | — | code | tests/SubZeroDev.Platform.Tests/ConfiguredBearerTests.cs, tests/SubZeroDev.Platform.Tests/IssuerPatternTests.cs |
-| **I-I12** | No `Microsoft.IdentityModel.*` type appears in Platform's public surface; those libraries are referenced by `SubZeroDev.Platform.Identity` and by nothing else (Owner: Identity.) | — | code | tests/SubZeroDev.Platform.Tests/PackageGraphTests.cs |
+| **I-I12** | No `Microsoft.IdentityModel.*` type appears in Platform's public surface; those libraries are referenced by `SubZeroDev.Platform.Identity` and by nothing else; `SubZeroDev.Platform.Issuer` carries them only transitively (Owner: Identity; amended 2026-12-12.) | — | code | tests/SubZeroDev.Platform.Tests/PackageGraphTests.cs |
 | **I-I13** | A vendor configuration package references no Platform package (Owner: each vendor configuration package.) | — | code | tests/SubZeroDev.Platform.Tests/PackageGraphTests.cs |
 | **I-I14** | Identity reads the generic path's settings without knowing which configuration source wrote them: the same keys and values from a vendor configuration source and from a settings file yield equal validated settings (Owner: Identity.) | — | code | tests/SubZeroDev.Platform.Tests/VendorConfigurationSourceTests.cs |
 | **I-I15** | A request presenting a credential that no registered provider claims ends the authentication chain `CredentialRejected`, never `Principal.Anonymous`; `CredentialNotClaimed` is consumed by the chain and never reaches a caller (Owner: Core, every authentication provider.) | — | code | tests/SubZeroDev.Platform.Tests/AuthenticationTests.cs, tests/SubZeroDev.Platform.Tests/IdentityTests.cs |
