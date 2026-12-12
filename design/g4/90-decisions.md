@@ -4,8 +4,8 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 session relitigates the same choice.
 
 Completed efforts keep their logs with their design sets:
-[`g3/90-decisions.md`](g3/90-decisions.md), [`g2/90-decisions.md`](g2/90-decisions.md),
-[`g1/90-decisions.md`](g1/90-decisions.md), [`d5/90-decisions.md`](d5/90-decisions.md).
+[`g3/90-decisions.md`](../g3/90-decisions.md), [`g2/90-decisions.md`](../g2/90-decisions.md),
+[`g1/90-decisions.md`](../g1/90-decisions.md), [`d5/90-decisions.md`](../d5/90-decisions.md).
 
 **This log is effort-local.** `AGENTS.md`, *Decision logging*, decides what belongs here and what
 belongs in `docs/docs/adr/`.
@@ -36,7 +36,7 @@ Reversibility: cheap
 
 ### 2026-12-08 — Codex gets an assistant client of its own, `codex`, with a port-less loopback redirect
 
-Context: the 2026-12-03 entry ([`g3/90-decisions.md`](g3/90-decisions.md)) gave Claude and ChatGPT
+Context: the 2026-12-03 entry ([`g3/90-decisions.md`](../g3/90-decisions.md)) gave Claude and ChatGPT
 one pre-registered public client each for the Dashboard's MCP endpoint. ChatGPT's custom MCP
 connectors are not available on the owner's account, so the second assistant the Dashboard verifies
 against is Codex (CLI 0.158.0). Codex is a native client: it
@@ -779,3 +779,32 @@ Rejected: **refusing the take-down when no fallback exists**, which lets a pack'
 campaign shield it from abuse handling. **Ending games in progress**, which breaks the brief's rule
 that a game stays on content it started with when moving is unsafe.
 Reversibility: cheap.
+
+### 2026-12-12 — G4's set archives to `design/g4/`; each inbound citation is repointed to the set that holds it
+
+Context: G4 is complete (S1–S13 shipped), and the owner has started G5's brief. The 2026-08-21
+convention (`../g2/90-decisions.md`) archives a completed set on completion, and the 2026-11-01 entry
+(`../d5/90-decisions.md`) keeps the five root `unit/document/*` units as role slots. The 2026-12-03
+entry (`../g3/90-decisions.md`) did the same for G3. Repointing checked each explicit
+`design/<doc>.md` citation outside the archived sets against the heading, slice or invariant it
+names. Every one in `workloads/game-service/`, `deploy/` and the Identity project file names G4:
+slices S1–S11, invariants 134 onward, or a 2026-12-03/04/10 entry in this log. The only citations of
+earlier sets' content are the frozen release snapshots under `workloads/game-service/tests/fixtures/`,
+which name G2's documents and stay as written. No `design/state/` decision record names a G4
+document, so no `StatedIn` changes.
+Chosen: the five documents move to `design/g4/`, links re-based for the extra depth, and the root
+returns to stage 0. Five units `unit/document/g4-*` are anchored at the moved files; the root slots
+name G4's as their last occupant. Each explicit inbound citation is repointed to the archived set that
+actually holds what it cites, here `design/g4/`, found by searching the sets for the cited heading,
+slice or invariant rather than assuming. The roadmap's `lastArchivedLedger` becomes
+`design/g4/30-slices.md`. Left as written: bare-filename citations; the role-slot paths in
+`AGENTS.md`, `agent.md`, `build/`, `tools/`, `.claude/`, the site's reading of the active slot and the
+design-state units; `design/redteam/`, which records its target as it was reviewed; and the frozen
+release snapshots under `workloads/game-service/tests/fixtures/`, which must stay byte-for-byte what
+shipped.
+Rejected: **repointing every citation to one set without checking it**, the mechanical reading of the
+convention; it would turn any stale earlier-set citation into a wrong G4 one that looks current.
+**Leaving the citations at the root**, which would point them at G5's documents once its design and
+contract land.
+Reversibility: cheap. Moving the files back and reversing the repointing restores the layout; the
+`g4-` units are additive.

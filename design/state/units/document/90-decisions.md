@@ -15,4 +15,4 @@ The active effort's append-only decision log — context, chosen, rejected and r
 design question resolved outside the brief/design/contract/slices chain — and the `## Open` staging
 area for work not yet filed as an issue. Every entry, once written, is never touched. The slot is
 empty between efforts: no file exists at the anchor until the next effort's log is started. The last
-occupant, G3's, is `unit/document/g3-90-decisions`.
+occupant, G4's, is `unit/document/g4-90-decisions`.

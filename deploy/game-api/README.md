@@ -172,7 +172,7 @@ waits until `/health/deployed` reports that commit. It needs the `images` input 
 
 ## One instance
 
-G4 runs exactly one game-service process per catalogue (`design/30-slices.md`, S3). Activation, the
+G4 runs exactly one game-service process per catalogue (`design/g4/30-slices.md`, S3). Activation, the
 live snapshot and the import schedule are process state, so two processes over one database would
 run two activation lanes. On start game-service takes a Postgres advisory lock keyed by its schema,
 on a connection of its own, before it migrates or serves.

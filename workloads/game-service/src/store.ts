@@ -999,7 +999,7 @@ function connectionLost(error: unknown): boolean {
   return code === "Unreachable";
 }
 
-/** The durable `CatalogueStore` (`design/20-contract.md`, "Persisted schemas"). Every change is one
+/** The durable `CatalogueStore` (`design/g4/20-contract.md`, "Persisted schemas"). Every change is one
  *  transaction under one `catalogue_change_seq` value (invariants 136, 139). `loadAll` returns the
  *  epochs in change order, the order boot restores them in (invariant 145). */
 export function createDurableCatalogueStore(pool: Pool, tenantId: TenantId, defaults: Limits): CatalogueStore {
@@ -1142,7 +1142,7 @@ export function createDurableCatalogueStore(pool: Pool, tenantId: TenantId, defa
         return ok({ changeSeq, committedAt });
       } catch (error) {
         // A commit whose connection dropped may have committed: its outcome is unknown, and only a
-        // reload can say (`design/20-contract.md`, *Error semantics*, `outcome_unknown`).
+        // reload can say (`design/g4/20-contract.md`, *Error semantics*, `outcome_unknown`).
         if (committing && connectionLost(error)) return err({ kind: "outcome_unknown" });
         if (client) await client.query("rollback").catch(() => {});
         return err({ kind: "refused", error: classifyStoreError(error, "other") });

@@ -1,5 +1,5 @@
 /**
- * G4 pack fixtures in the wire form `POST /account/packs` reads (`design/90-decisions.md`, "The
+ * G4 pack fixtures in the wire form `POST /account/packs` reads (`design/g4/90-decisions.md`, "The
  * pack's wire form"): `{ id, version, kindId, dependsOn, campaigns: PortableCampaignBody[], strings }`.
  * Every one is derived from the built-in world-graph campaign through the engine's own `toPortable`,
  * so a fixture is valid content exactly when the engine says so.

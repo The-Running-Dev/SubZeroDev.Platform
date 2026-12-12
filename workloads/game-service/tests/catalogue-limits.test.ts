@@ -1,5 +1,5 @@
 /**
- * G4 S9 — the owner sets one account's limits and stops it publishing (`design/30-slices.md`, S9).
+ * G4 S9 — the owner sets one account's limits and stops it publishing (`design/g4/30-slices.md`, S9).
  * `PUT /account/owner/accounts/suspension` refuses the account's uploads and nothing else (S9.1,
  * S9.2, invariant 156); `PUT /account/owner/accounts/limits` overrides either limit for the next
  * upload or fresh start, and both members `null` deletes the override (S9.3, S9.4); a malformed body

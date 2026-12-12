@@ -14,4 +14,4 @@ Evidence:
 The active effort's architecture, derived from its `00-brief.md`: the seams, the data model and the
 module boundaries — the "why" behind every declaration `20-contract.md` scaffolds. The slot is empty
 between efforts: no file exists at the anchor until the next effort's design is written. The last
-occupant, G3's, is `unit/document/g3-10-design`.
+occupant, G4's, is `unit/document/g4-10-design`.

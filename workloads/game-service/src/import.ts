@@ -1,5 +1,5 @@
 /**
- * The scheduled content import (G4 S11, `design/10-design.md` §6, invariants 147, 149, 160, 164).
+ * The scheduled content import (G4 S11, `design/g4/10-design.md` §6, invariants 147, 149, 160, 164).
  *
  * One run fetches the source's manifest and stops if its digest matches the import record. Otherwise
  * it fetches each campaign file, verifies the file against its entry's digest, maps the entry to a

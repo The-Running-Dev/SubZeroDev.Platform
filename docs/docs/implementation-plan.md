@@ -331,11 +331,20 @@ rebuild, a start counts against the owner's monthly quota in the same transactio
 first write, the owner pauses, takes down and reviews reported packs, and Adventures' campaigns
 arrive by scheduled import. Its slices and decisions are in the repository's G4 design set.
 
+### G5 — Catalogue, visibility, members' own versions
+
+What G4 ruled out for members: a catalogue they browse and search, per-pack visibility that decides
+whose play a pack changes, a page showing their own usage against their limits, and pinning, rolling
+back and deprecating their own pack versions.
+
+**Briefed.** The brief was written from the owner's answers on 2026-12-12 and is in the repository's
+`design/00-brief.md`. Design has not started.
+
 ### Still deferred
 
-Multiplayer, white-label, AI-assisted authoring, and community modding — the last of which
-is a trust question this product owns, not a merge-semantics question the engine has since
-answered.
+Multiplayer, white-label and AI-assisted authoring. Community modding is no longer deferred: G4's
+members publish packs that go live once they validate, and the owner's take-down, suspension and
+report review are the trust controls.
 
 ---
 

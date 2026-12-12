@@ -1,11 +1,11 @@
 /**
- * G4 S6 — attachments and dependencies resolve per campaign (`design/30-slices.md`, S6). A pack can
+ * G4 S6 — attachments and dependencies resolve per campaign (`design/g4/30-slices.md`, S6). A pack can
  * add a choice to another pack's campaign or build on another pack, and every campaign resolves on
  * its own (invariant 137): the dependencies' closure, then the provider, then the attachments in
  * publish order.
  *
  * The attachments land on a story-graph host: the world-graph kind composes nothing, so an
- * attachment to `world-graph-mvp` is refused (`design/90-decisions.md`, "S6 attachments are shown on
+ * attachment to `world-graph-mvp` is refused (`design/g4/90-decisions.md`, "S6 attachments are shown on
  * a story-graph host"). S6.5 seeds its colliding epoch at the activation's store seam, since no
  * upload can produce one.
  */

@@ -91,7 +91,7 @@ export interface WorkloadConfiguration {
   readonly otlpEndpoint: string | null;
   readonly storage: StorageProfile;
   readonly handoff: HandoffSettings;
-  /** G4 (`design/20-contract.md`, "Start gate, owner authorization and import"). Invariant 164: the
+  /** G4 (`design/g4/20-contract.md`, "Start gate, owner authorization and import"). Invariant 164: the
    *  process does not start without the default limits and the owner principal. */
   readonly catalogue: CatalogueSettings;
 }
@@ -335,7 +335,7 @@ export interface AccountStore {
 /** `design/g3/20-contract.md`, "game-service (TypeScript)". Every member takes the owner, and nothing
  *  that reaches a record or a blob carries it (invariant 113). */
 export interface OwnerScopedStorage {
-  /** G4 amends it (`design/20-contract.md`): with a `guard`, the first write of a new session runs
+  /** G4 amends it (`design/g4/20-contract.md`): with a `guard`, the first write of a new session runs
    *  the quota check and writes the ledger row in the same transaction (invariant 150). */
   persistence(owner: OwnerKey, guard?: StartGuard): SessionPersistence;
   profiles(owner: OwnerKey): ProfileStore;
@@ -839,7 +839,7 @@ export type ConformanceError =
 // ---------------------------------------------------------------------------- G4: catalogue, publishing and metering
 
 /**
- * `design/20-contract.md`, "Catalogue, activation and the start gate (TypeScript)". Slices add the
+ * `design/g4/20-contract.md`, "Catalogue, activation and the start gate (TypeScript)". Slices add the
  * members they deliver: S1 declares the publish path, boot and the start gate; take-down, pause,
  * overrides, suspension, reports and the import arrive with the slices that build them.
  */
@@ -915,7 +915,7 @@ export interface LedgerEntry {
   readonly startedAt: Date;
 }
 
-// The persisted rows, as `CatalogueStore` reads them back (`design/20-contract.md`, "Persisted schemas").
+// The persisted rows, as `CatalogueStore` reads them back (`design/g4/20-contract.md`, "Persisted schemas").
 
 export interface PackRow {
   readonly packId: string;
@@ -1150,7 +1150,7 @@ export type CatalogueRefusal =
   | { readonly code: "storage_failure" | "outcome_unknown" };
 
 /** S1's members, S7's `ownerListing` and S8's `takeDown`, plus `archive` — the live archive the engine is composed over, which the contract
- *  leaves implicit (`design/90-decisions.md`, "Activation exposes its live archive"). */
+ *  leaves implicit (`design/g4/90-decisions.md`, "Activation exposes its live archive"). */
 export interface Activation {
   snapshot(): CatalogueSnapshot;
   readonly channel: import("@the-running-dev/game-engine").ContentChannel;
@@ -1189,7 +1189,7 @@ export interface ImportSettings {
   readonly intervalSeconds: number;
 }
 
-/** One manifest entry's outcome (G4 S11; `design/90-decisions.md`, "Import outcomes and the import
+/** One manifest entry's outcome (G4 S11; `design/g4/90-decisions.md`, "Import outcomes and the import
  *  record"): what the lane answered, or why the entry never reached it. */
 export type ImportOutcome =
   | { readonly code: "published" | "replayed"; readonly version: string; readonly publishSeq: number }

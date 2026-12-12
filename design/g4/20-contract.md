@@ -7,8 +7,8 @@ and non-goals.
 Two languages are used, unchanged from G1–G3: **TypeScript** with `strict` for the Node workload,
 and **C#** with nullable reference types for the .NET edge. G4's C# is configuration only.
 
-**[`g1/20-contract.md`](g1/20-contract.md), [`g2/20-contract.md`](g2/20-contract.md) and
-[`g3/20-contract.md`](g3/20-contract.md) stay authoritative for everything they declare.** This
+**[`g1/20-contract.md`](../g1/20-contract.md), [`g2/20-contract.md`](../g2/20-contract.md) and
+[`g3/20-contract.md`](../g3/20-contract.md) stay authoritative for everything they declare.** This
 document declares only what the catalogue, publishing and metering add. It names every earlier
 declaration it amends and never restates one.
 
