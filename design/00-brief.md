@@ -122,6 +122,7 @@ Not stated. G1–G4 were built to last and maintained for years.
 - Assumed: the usage page and version management are on the account surface, and the catalogue is
   where G4's routes put its listings. The game surface stays exactly as wide as the engine's.
 - Assumed: existing saves, the built-in `world-graph-mvp` campaign and every G4 pack keep playing
-  after G5 ships, reaching what they reached before. G4's brief required the same of the saves and campaign before it.
+  after G5 ships, reaching what they reached before. G4's brief required the same of the saves and
+  campaign before it.
 - Assumed: G4's remaining non-goals still bind: no approval step before a pack goes live, and no
   plans, tiers or billing. Neither was asked about again.
