@@ -1,0 +1,74 @@
+class SubZeroDev.Platform.Issuer.EnrolmentLink : System.IEquatable`1[SubZeroDev.Platform.Issuer.EnrolmentLink]
+  Boolean Equals(SubZeroDev.Platform.Issuer.EnrolmentLink)
+  Boolean Equals(System.Object)
+  Boolean op_Equality(SubZeroDev.Platform.Issuer.EnrolmentLink, SubZeroDev.Platform.Issuer.EnrolmentLink)
+  Boolean op_Inequality(SubZeroDev.Platform.Issuer.EnrolmentLink, SubZeroDev.Platform.Issuer.EnrolmentLink)
+  Int32 GetHashCode()
+  SubZeroDev.Platform.Issuer.EnrolmentLink <Clone>$()
+  System.DateTimeOffset Expires
+  System.String ToString()
+  System.Uri Link
+  Void .ctor(System.Uri, System.DateTimeOffset)
+  Void Deconstruct(System.Uri ByRef, System.DateTimeOffset ByRef)
+class SubZeroDev.Platform.Issuer.IssuerAccount : System.IEquatable`1[SubZeroDev.Platform.Issuer.IssuerAccount]
+  Boolean Enrolled
+  Boolean Equals(SubZeroDev.Platform.Issuer.IssuerAccount)
+  Boolean Equals(System.Object)
+  Boolean op_Equality(SubZeroDev.Platform.Issuer.IssuerAccount, SubZeroDev.Platform.Issuer.IssuerAccount)
+  Boolean op_Inequality(SubZeroDev.Platform.Issuer.IssuerAccount, SubZeroDev.Platform.Issuer.IssuerAccount)
+  Int32 GetHashCode()
+  SubZeroDev.Platform.Issuer.IssuerAccount <Clone>$()
+  System.Nullable`1[System.DateTimeOffset] LockedOutUntil
+  System.String Name
+  System.String Subject
+  System.String ToString()
+  Void .ctor(System.String, System.String, Boolean, System.Nullable`1[System.DateTimeOffset])
+  Void Deconstruct(System.String ByRef, System.String ByRef, Boolean ByRef, System.Nullable`1[System.DateTimeOffset] ByRef)
+class SubZeroDev.Platform.Issuer.IssuerAdministration : System.IAsyncDisposable
+  System.Threading.Tasks.Task BackupAsync(System.String, System.String, System.Threading.CancellationToken)
+  System.Threading.Tasks.Task RestoreAsync(System.String, System.String, System.Threading.CancellationToken)
+  System.Threading.Tasks.Task`1[SubZeroDev.Platform.Issuer.EnrolmentLink] EnrolAsync(System.String, System.Threading.CancellationToken)
+  System.Threading.Tasks.Task`1[SubZeroDev.Platform.Issuer.EnrolmentLink] ResetAsync(System.String, System.Threading.CancellationToken)
+  System.Threading.Tasks.Task`1[SubZeroDev.Platform.Issuer.IssuerAdministration] OpenAsync(SubZeroDev.Platform.Issuer.IssuerLocation, System.Threading.CancellationToken)
+  System.Threading.Tasks.Task`1[SubZeroDev.Platform.Issuer.KeyRotation] RotateKeysAsync(System.Threading.CancellationToken)
+  System.Threading.Tasks.Task`1[System.Collections.Generic.IReadOnlyList`1[SubZeroDev.Platform.Issuer.IssuerAccount]] ListAsync(System.Threading.CancellationToken)
+  System.Threading.Tasks.ValueTask DisposeAsync()
+enum SubZeroDev.Platform.Issuer.IssuerAdministrationError
+  AccountExists = 0
+  DataDirectoryMissing = 6
+  HostRunning = 5
+  InvalidName = 2
+  NoSuchAccount = 1
+  NotABackup = 4
+  WrongPassphrase = 3
+class SubZeroDev.Platform.Issuer.IssuerAdministrationException : System.Exception, System.Runtime.Serialization.ISerializable
+  SubZeroDev.Platform.Issuer.IssuerAdministrationError Error
+  Void .ctor(SubZeroDev.Platform.Issuer.IssuerAdministrationError, System.String)
+class SubZeroDev.Platform.Issuer.IssuerExtensions
+  Microsoft.AspNetCore.Routing.IEndpointRouteBuilder MapPlatformIssuer(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder)
+  Microsoft.Extensions.DependencyInjection.IServiceCollection AddPlatformIssuer(Microsoft.Extensions.DependencyInjection.IServiceCollection)
+class SubZeroDev.Platform.Issuer.IssuerLocation : System.IEquatable`1[SubZeroDev.Platform.Issuer.IssuerLocation]
+  Boolean Equals(SubZeroDev.Platform.Issuer.IssuerLocation)
+  Boolean Equals(System.Object)
+  Boolean op_Equality(SubZeroDev.Platform.Issuer.IssuerLocation, SubZeroDev.Platform.Issuer.IssuerLocation)
+  Boolean op_Inequality(SubZeroDev.Platform.Issuer.IssuerLocation, SubZeroDev.Platform.Issuer.IssuerLocation)
+  Int32 GetHashCode()
+  SubZeroDev.Platform.Issuer.IssuerLocation <Clone>$()
+  System.String DataDirectory
+  System.String ToString()
+  System.Uri Issuer
+  Void .ctor(System.String, System.Uri)
+  Void Deconstruct(System.String ByRef, System.Uri ByRef)
+class SubZeroDev.Platform.Issuer.KeyRotation : System.IEquatable`1[SubZeroDev.Platform.Issuer.KeyRotation]
+  Boolean Equals(SubZeroDev.Platform.Issuer.KeyRotation)
+  Boolean Equals(System.Object)
+  Boolean op_Equality(SubZeroDev.Platform.Issuer.KeyRotation, SubZeroDev.Platform.Issuer.KeyRotation)
+  Boolean op_Inequality(SubZeroDev.Platform.Issuer.KeyRotation, SubZeroDev.Platform.Issuer.KeyRotation)
+  Int32 GetHashCode()
+  SubZeroDev.Platform.Issuer.KeyRotation <Clone>$()
+  System.DateTimeOffset Activates
+  System.String NewKeyId
+  System.String RetiringKeyId
+  System.String ToString()
+  Void .ctor(System.String, System.DateTimeOffset, System.String)
+  Void Deconstruct(System.String ByRef, System.DateTimeOffset ByRef, System.String ByRef)

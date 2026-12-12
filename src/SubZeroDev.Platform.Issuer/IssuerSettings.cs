@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.Extensions.Configuration;
 using SubZeroDev.Platform.Core;
 using SubZeroDev.Platform.Hosting;
@@ -100,7 +101,10 @@ internal sealed record IssuerSettings(
             throw Invalid($"{key}:Kind", "must be Browser or Native");
         }
 
-        var redirects = Uris(client.GetSection("RedirectUris"), $"{key}:RedirectUris");
+        var redirects = Uris(
+            client.GetSection("RedirectUris"),
+            $"{key}:RedirectUris",
+            kind == IssuerClientKind.Native ? NativeRedirectConstraint : null);
         if (redirects.Count == 0)
         {
             throw Invalid($"{key}:RedirectUris", "a client registers at least one redirect URI");
@@ -110,7 +114,7 @@ internal sealed record IssuerSettings(
         return new IssuerClientSettings(client.Key, kind, redirects, postLogout);
     }
 
-    private static List<Uri> Uris(IConfigurationSection section, string key)
+    private static List<Uri> Uris(IConfigurationSection section, string key, Func<Uri, string?>? constraint = null)
     {
         var uris = new List<Uri>();
         foreach (var child in section.GetChildren())
@@ -120,11 +124,28 @@ internal sealed record IssuerSettings(
                 throw Invalid($"{key}:{child.Key}", "must be an absolute URI with no fragment");
             }
 
+            if (constraint?.Invoke(uri) is { } refused)
+            {
+                throw Invalid($"{key}:{child.Key}", refused);
+            }
+
             uris.Add(uri);
         }
 
         return uris;
     }
+
+    /// <summary>A native client's redirect is plain HTTP to a loopback address, with no port: the app
+    /// listens on whatever port it gets, and the issuer accepts any port for it (RFC 8252 §7.3, I-K8).
+    /// A host name — <c>localhost</c> included — is refused, as RFC 8252 §8.3 advises.</summary>
+    private static string? NativeRedirectConstraint(Uri uri) =>
+        uri.Scheme == Uri.UriSchemeHttp
+        && uri.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6
+        && IPAddress.TryParse(uri.Host.Trim('[', ']'), out var address)
+        && IPAddress.IsLoopback(address)
+        && uri.IsDefaultPort
+            ? null
+            : "a Native client's redirect URI is http on a loopback address (127.0.0.1 or [::1]) with no port";
 
     private static string Required(IConfigurationSection section, string name)
     {
