@@ -462,7 +462,8 @@ public sealed class ConfiguredBearerTests
     // S20.11 ------------------------------------------------------------------------------------
 
     /// <summary>S20.11 — no public .NET type carries these settings: Identity's public surface
-    /// gains nothing from them. D5-S46's account types are the only additions.</summary>
+    /// gains nothing from them. D5-S46's account types and issuer K1's IBearerKeySource
+    /// (I-I22) are the only additions.</summary>
     [Fact]
     public void S20_11_Identity_exposes_no_public_settings_type()
     {
@@ -470,7 +471,7 @@ public sealed class ConfiguredBearerTests
 
         Assert.Equal(
             [
-                "Account", "AccountError", "AccountId", "IAccountApi", "IdentityAccountsModule",
+                "Account", "AccountError", "AccountId", "IAccountApi", "IBearerKeySource", "IdentityAccountsModule",
                 "IdentityAuditActions", "IdentityModule", "JwtBearerAuthenticationProvider", "LinkedIdentity",
                 "UpstreamProxyAuthenticationProvider",
             ],
@@ -530,7 +531,7 @@ public sealed class ConfiguredBearerTests
 
     internal static string PublicJwks(AsymmetricAlgorithm key, string kid) => Jwk(key, kid, includePrivate: false);
 
-    private static string PrivateJwks(AsymmetricAlgorithm key, string kid) => Jwk(key, kid, includePrivate: true);
+    internal static string PrivateJwks(AsymmetricAlgorithm key, string kid) => Jwk(key, kid, includePrivate: true);
 
     private static string Jwk(AsymmetricAlgorithm key, string kid, bool includePrivate)
     {

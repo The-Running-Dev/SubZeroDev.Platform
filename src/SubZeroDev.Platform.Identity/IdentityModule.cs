@@ -47,27 +47,39 @@ public sealed class IdentityModule : IPlatformModule, Core.ITransportCompatibleM
             throw new PlatformStartupException(HostStartupError.Configuration(settings.Error));
         }
 
-        var discovered = new List<(BearerSettings Settings, KeySetCache Cache)>();
+        // One feed per refreshing provider, shared by its start-up read and its refresh work, so
+        // a host source is resolved once. Discovery and host sources share the cache, health and
+        // schedule; only where the document comes from differs (I-I22).
+        var refreshing = new List<(BearerSettings Settings, KeySetCache Cache)>();
         foreach (var provider in settings.Value)
         {
-            var cache = provider.Discovery is null ? null : new KeySetCache();
+            var cache = provider.Refreshes ? new KeySetCache() : null;
             services.AddSingleton<IAuthenticationProvider>(
                 new ConfiguredBearerAuthenticationProvider(provider, cache: cache));
             services.AddSingleton<IHealthCheck>(new KeySetHealthCheck(provider.Name, cache));
 
             if (cache is not null)
             {
-                discovered.Add((provider, cache));
-                services.AddSingleton<IBackgroundWork>(sp => new KeyRefreshWork(
-                    provider, cache, sp.GetRequiredService<DiscoveryTransport>()));
+                refreshing.Add((provider, cache));
             }
         }
 
-        if (discovered.Count > 0)
+        if (refreshing.Count > 0)
         {
             services.TryAddSingleton(DiscoveryTransport.Default);
+            services.AddSingleton(sp => new KeySetFeeds(
+                [.. refreshing.Select(entry => new KeySetFeed(entry.Settings, entry.Cache, sp))]));
+            foreach (var (provider, _) in refreshing)
+            {
+                services.AddSingleton<IBackgroundWork>(sp =>
+                {
+                    var feed = sp.GetRequiredService<KeySetFeeds>().For(provider);
+                    return new KeyRefreshWork(provider, feed.RefreshAsync);
+                });
+            }
+
             services.AddSingleton<IHostedService>(sp =>
-                new KeyDiscoveryStartup(discovered, sp.GetRequiredService<DiscoveryTransport>()));
+                new KeyDiscoveryStartup(sp.GetRequiredService<KeySetFeeds>().All));
         }
     }
 }

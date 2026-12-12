@@ -20,13 +20,18 @@ internal sealed record BearerSettings(
     string? DisplayNameClaim,
     Uri? Discovery = null,
     TimeSpan KeyRefreshInterval = default,
-    string? IssuerPattern = null)
+    string? IssuerPattern = null,
+    bool HostKeys = false)
 {
     internal const string SectionPath = "Platform:Identity:Bearer";
 
     /// <summary>The placeholder an <c>IssuerPattern</c> carries exactly once. It stands for one or
     /// more characters, none of them <c>/</c>.</summary>
     internal const string TenantPlaceholder = "{tenantid}";
+
+    /// <summary>The one value <c>KeySource</c> takes: the keys come from an
+    /// <see cref="IBearerKeySource"/> registered in the host (I-I22).</summary>
+    internal const string HostKeySource = "Host";
 
     private const string Source = "the Platform:Identity:Bearer section of configuration";
     private static readonly TimeSpan MaximumTolerance = TimeSpan.FromMinutes(5);
@@ -43,7 +48,7 @@ internal sealed record BearerSettings(
     private static readonly HashSet<string> Recognised = new(StringComparer.OrdinalIgnoreCase)
     {
         "Issuer", "IssuerPattern", "SigningKeys", "Audiences", "Algorithms", "ClockTolerance", "SubjectClaim", "DisplayNameClaim",
-        "Discovery", "KeyRefreshInterval",
+        "Discovery", "KeyRefreshInterval", "KeySource",
     };
 
     /// <summary>Reads and validates every child section of <c>Platform:Identity:Bearer</c>, before
@@ -141,13 +146,37 @@ internal sealed record BearerSettings(
             return Fail(refreshError);
         }
 
+        var keySourceText = Scalar(section, "KeySource", Key("KeySource"), out var keySourceError);
+        if (keySourceError is not null)
+        {
+            return Fail(keySourceError);
+        }
+
+        if (keySourceText is not null && !string.Equals(keySourceText, HostKeySource, StringComparison.Ordinal))
+        {
+            return Fail(ConfigurationError.InvalidSetting(Key("KeySource"), $"its only value is {HostKeySource}"));
+        }
+
+        var hostKeys = keySourceText is not null;
+        if (hostKeys && signingKeysJson is not null)
+        {
+            return Fail(ConfigurationError.InconsistentSettings(
+                Key("KeySource"), Key("SigningKeys"), "a provider finds its keys one way, not both"));
+        }
+
+        if (hostKeys && discoveryText is not null)
+        {
+            return Fail(ConfigurationError.InconsistentSettings(
+                Key("KeySource"), Key("Discovery"), "a provider finds its keys one way, not both"));
+        }
+
         if (discoveryText is not null && signingKeysJson is not null)
         {
             return Fail(ConfigurationError.InconsistentSettings(
                 Key("Discovery"), Key("SigningKeys"), "a provider finds its keys one way, not both"));
         }
 
-        if (refreshText is not null && discoveryText is null)
+        if (refreshText is not null && discoveryText is null && !hostKeys)
         {
             return Fail(signingKeysJson is not null
                 ? ConfigurationError.InconsistentSettings(
@@ -155,10 +184,10 @@ internal sealed record BearerSettings(
                 : ConfigurationError.MissingRequiredSetting(Key("Discovery"), Source));
         }
 
-        if (discoveryText is null && signingKeysJson is null)
+        if (discoveryText is null && signingKeysJson is null && !hostKeys)
         {
             return Fail(ConfigurationError.MissingRequiredSetting(
-                $"{Key("Discovery")} or {Key("SigningKeys")}", Source));
+                $"{Key("Discovery")}, {Key("SigningKeys")} or {Key("KeySource")}", Source));
         }
 
         JsonWebKeySet? keySet = null;
@@ -260,8 +289,12 @@ internal sealed record BearerSettings(
 
         return Result<BearerSettings, ConfigurationError>.Success(new BearerSettings(
             name, issuer, keySet, audiences, algorithms, tolerance, subjectClaim ?? "sub", displayNameClaim,
-            discovery, refresh, issuerPattern));
+            discovery, refresh, issuerPattern, hostKeys));
     }
+
+    /// <summary>Whether this provider's keys are refreshed on a schedule into a cache: through
+    /// discovery, or from the host's key source. Fixed keys are never refreshed.</summary>
+    internal bool Refreshes => Discovery is not null || HostKeys;
 
     /// <summary>Whether <paramref name="issuer"/> is one this provider trusts: the configured
     /// <c>Issuer</c> exactly, or an issuer the <c>IssuerPattern</c> matches. Everything outside the
