@@ -1,7 +1,9 @@
 # Platform's edge in front of Adventures, in PassThrough mode: Adventures keeps authenticating its own
 # cookie, and the edge forwards to `adventures-api:8787` over `proxy-net`, where the Adventures stack
-# already runs it. Nothing is published on the host. The image is pinned by digest by each deploy
-# (deploy/adventures-edge, OpenTofu; container.yml). Layer compose.tunnel.yaml over this file.
+# already runs it. That call moves to `adventures-edge-upstream` (below) once the Adventures API joins
+# it, and the edge then leaves `proxy-net` (SubZeroDev.Infra issue 30). Nothing is published on the
+# host. The image is pinned by digest by each deploy (deploy/adventures-edge, OpenTofu; container.yml).
+# Layer compose.tunnel.yaml over this file.
 #
 # This stack serves only its own health hostname until Adventures' tunnel route for
 # adventures-api.subzerodev.com is pointed at `adventures-edge-ingress:8080`; that flip lives in the
@@ -47,6 +49,8 @@ services:
         # connector always arrives from its trusted address; `adventures-edge` resolves on proxy-net too,
         # where the connector's address is not fixed.
         aliases: [adventures-edge-ingress]
+      # The edge's own network to the Adventures API (below).
+      adventures-edge-upstream: {}
 
 volumes:
   adventures-edge-logs:
@@ -67,3 +71,10 @@ networks:
       config:
         - subnet: 10.213.80.0/28
           ip_range: 10.213.80.0/29
+  # The edge -> the Adventures API at `adventures-api:8787`, and nothing else. This stack creates it
+  # under a fixed name, and Adventures' Compose file joins it as external. Internal: the call stays
+  # between the two containers, and neither reaches the internet through it. While the API is attached,
+  # Compose cannot remove it: detach Adventures first, as for `adventures-edge-ingress`.
+  adventures-edge-upstream:
+    name: adventures-edge-upstream
+    internal: true

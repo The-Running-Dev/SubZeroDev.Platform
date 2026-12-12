@@ -5,7 +5,9 @@ Platform's edge in `PassThrough` mode in front of Adventures, as its own stack o
 
 - the Portainer Git stack `adventures-edge` (`compose.yaml` and `compose.tunnel.yaml`), on `proxy-net` beside
   Adventures, reaching it at `http://adventures-api:8787`. The stack also creates `adventures-edge-ingress`,
-  the network Adventures' tunnel connector reaches the edge on (see "Trusted proxy");
+  the network Adventures' tunnel connector reaches the edge on (see "Trusted proxy"), and
+  `adventures-edge-upstream`, an internal network the Adventures API joins so that the edge can reach it
+  without `proxy-net` (SubZeroDev.Infra issue 30);
 - a Cloudflare tunnel and DNS record for the edge's **own** health hostname, `adventures-edge.subzerodev.com`,
   which the deploy checks. Players never use it;
 - the repository variable `DEPLOY_ADVENTURES_EDGE_ENABLED`, which turns on the `deploy-adventures-edge` job;
@@ -87,8 +89,9 @@ then `docker network inspect`). Docker refuses to create an overlapping network,
 deploy; it does not shadow anything. Choosing another subnet means changing the address here, in
 `compose.yaml`, and in Adventures' `compose.edge.yaml`.
 
-While Adventures' connector is attached, Compose cannot remove the network. To take this stack down, first
-detach Adventures (its `deploy/README.md`, "Platform's edge").
+While Adventures' connector is attached, Compose cannot remove the network, and the same holds for
+`adventures-edge-upstream` once the Adventures API joins it. To take this stack down, first detach Adventures
+(its `deploy/README.md`, "Platform's edge").
 
 ## The var-file
 
