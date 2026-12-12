@@ -74,11 +74,6 @@ every player of its campaign.
 - **Deprecating a version only labels it.** The catalogue marks it deprecated, and it stays fully
   playable for new and running games *(2026-12-12)*.
 
-**Carried from G4:**
-
-- Existing saves, the built-in `world-graph-mvp` campaign, and every G4 pack keep playing after G5
-  ships, with what they reached before.
-
 ## Narrowest useful version
 
 A member publishes a pack shared with players they name, and only those players see it in the
@@ -126,5 +121,7 @@ Not stated. G1–G4 were built to last and maintained for years.
 - Assumed: search matches titles and authors. Nothing was said about filters or ordering.
 - Assumed: the usage page and version management are on the account surface, and the catalogue is
   where G4's routes put its listings. The game surface stays exactly as wide as the engine's.
+- Assumed: existing saves, the built-in `world-graph-mvp` campaign and every G4 pack keep playing
+  after G5 ships, reaching what they reached before. G4 required the same of G3's saves.
 - Assumed: G4's remaining non-goals still bind: no approval step before a pack goes live, and no
   plans, tiers or billing. Neither was asked about again.
