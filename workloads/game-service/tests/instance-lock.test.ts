@@ -1,5 +1,5 @@
 /**
- * G4 S3 — one instance serves a catalogue (invariant 161, `design/30-slices.md`, S3). Startup takes
+ * G4 S3 — one instance serves a catalogue (invariant 161, `design/g4/30-slices.md`, S3). Startup takes
  * a session-scoped Postgres advisory lock keyed by the schema; a second process that cannot take it
  * within its bounded wait does not start; and a process whose lock connection drops pauses every
  * campaign until the lock is retaken and a reload succeeds.

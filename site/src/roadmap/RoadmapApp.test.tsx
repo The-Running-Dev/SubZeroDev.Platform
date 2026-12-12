@@ -169,7 +169,7 @@ describe("roadmap page — between efforts (no active design/30-slices.md)", () 
       .getByRole("heading", { name: "Closed Incidents" })
       .closest("section")!;
     expect(
-      within(resolved).getByRole("link", { name: /archived G3 ledger/ }),
+      within(resolved).getByRole("link", { name: /archived G4 ledger/ }),
     ).toHaveAttribute("href", href);
     expect(
       screen.getByRole("link", { name: /Read the last slice ledger/ }),

@@ -1,5 +1,5 @@
 /**
- * G4 S11 — the owner's content is imported on a schedule (`design/30-slices.md`, S11). A fixture copy
+ * G4 S11 — the owner's content is imported on a schedule (`design/g4/30-slices.md`, S11). A fixture copy
  * of the Adventures manifest and its twelve campaign files (`tests/fixtures/adventures-import/`,
  * copied from SubZeroDev.Adventures.Content at 10ea240) stands in for the source.
  *

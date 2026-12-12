@@ -1,5 +1,5 @@
 /**
- * G4 S10 — a member reports a pack to the owner (`design/30-slices.md`, S10).
+ * G4 S10 — a member reports a pack to the owner (`design/g4/30-slices.md`, S10).
  * `POST /account/packs/{packId}/reports` records a report and answers its id (S10.1); the same
  * member reporting the same pack and version again answers the first id (S10.2, invariant 159); a
  * blank or overlong text is `report_malformed` and a pack — or version — that never existed is

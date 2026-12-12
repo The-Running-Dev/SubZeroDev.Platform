@@ -379,7 +379,7 @@ Three facts every proof in this effort depends on:
 ## Handover notes (G4)
 
 What the catalogue, the quota and the import depend on, as shipped in slices S1–S12
-([`design/90-decisions.md`](../../design/90-decisions.md)):
+([`design/g4/90-decisions.md`](../../design/g4/90-decisions.md)):
 
 - **The owner is one account, named in configuration.** `GAME_SERVICE_OWNER_ISSUER` and
   `GAME_SERVICE_OWNER_SUBJECT` name it; production's issuer is the operators realm, and the owner

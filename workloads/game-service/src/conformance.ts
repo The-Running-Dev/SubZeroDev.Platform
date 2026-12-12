@@ -843,7 +843,7 @@ function diverged(target: ConformanceTarget, method: string, detail: string): Ou
 }
 
 /**
- * The guarded first write (`design/20-contract.md`, invariants 150 and 151), asserted identically
+ * The guarded first write (`design/g4/20-contract.md`, invariants 150 and 151), asserted identically
  * against both stores (S1.12). Each run uses owners of its own, so it never meets the ledger rows of
  * an earlier run against the same schema.
  */

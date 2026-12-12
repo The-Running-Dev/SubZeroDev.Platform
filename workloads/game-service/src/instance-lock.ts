@@ -1,5 +1,5 @@
 /**
- * G4's single-instance lock (invariant 161, `design/10-design.md`, *Distribution*). Activation, the
+ * G4's single-instance lock (invariant 161, `design/g4/10-design.md`, *Distribution*). Activation, the
  * snapshot and the import schedule are process state, so two game-service processes over one
  * catalogue would run two activation lanes. Boot takes a session-scoped Postgres advisory lock on a
  * connection of its own, and the process serves only while that connection holds it.

@@ -1,5 +1,5 @@
 /**
- * G4 S5 — a retried start counts once (`design/30-slices.md`, S5). An HTTP `create-session` that
+ * G4 S5 — a retried start counts once (`design/g4/30-slices.md`, S5). An HTTP `create-session` that
  * carries an `Idempotency-Key` answers a retry with the first session instead of starting another,
  * so a network retry never spends the player's month twice (invariant 152). MCP takes no key.
  */

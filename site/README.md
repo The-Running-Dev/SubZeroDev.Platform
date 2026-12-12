@@ -4,7 +4,7 @@ The standalone landing page and roadmap, built as a status page: `/` is a compon
 status pill per package, `/roadmap/` is an incident history derived from
 the active effort's `design/30-slices.md`. Between efforts that file is absent and the page says
 nothing is in progress, linking the last archived ledger
-([`design/g3/30-slices.md`](../design/g3/30-slices.md)). See
+([`design/g4/30-slices.md`](../design/g4/30-slices.md)). See
 [`design/d3/40-site.md`](../design/d3/40-site.md) for the design and its acceptance criteria.
 
 The reusable landing-page package owns route builds and the protected documentation merge. This

@@ -8,10 +8,10 @@ commit). If the brief changes, this is re-derived, not patched.
 What this document does **not** decide is already owned elsewhere.
 The engine owns the pack format, pack resolution, validation, content epochs, and the rule for when a
 running game adopts new content (its `16-content-epochs.md` and content-pack spec).
-[`engine-hosting-contract.md`](../docs/docs/engine-hosting-contract.md) owns the game surface's width
+[`engine-hosting-contract.md`](../../docs/docs/engine-hosting-contract.md) owns the game surface's width
 and the rule that Platform learns about play only from events and store records (§2).
-[`g3/20-contract.md`](g3/20-contract.md) owns the principal, the handoff, the owner scope and the
-account surface's first two routes. [`g2/20-contract.md`](g2/20-contract.md) owns the store schema
+[`g3/20-contract.md`](../g3/20-contract.md) owns the principal, the handoff, the owner scope and the
+account surface's first two routes. [`g2/20-contract.md`](../g2/20-contract.md) owns the store schema
 this design extends. **Adventures owns its manifest and its own publishing path.** G4 reads what
 Adventures publishes and changes nothing there. Billing stays undecided in platform-identity.
 
@@ -358,7 +358,7 @@ The routes cover:
   it. Both grow with the number of epochs ever published. At an invitation-only population this is
   accepted. Eviction is the engine's to offer.
 - **Edge.** Configuration only: a second named bearer provider, pinned keys, no discovery
-  ([G3 invariant 125](g3/20-contract.md)).
+  ([G3 invariant 125](../g3/20-contract.md)).
 - **Migration.** One, after G3's. It adds tables and changes no existing row.
 
 ## Failure modes
