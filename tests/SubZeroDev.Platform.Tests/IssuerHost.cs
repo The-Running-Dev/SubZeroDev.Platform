@@ -141,8 +141,13 @@ internal sealed class IssuerHost : IAsyncDisposable
 
     /// <summary>Starts a host on <paramref name="directory"/>. With <paramref name="composeIssuer"/>
     /// false the host has the same bearer route and provider, but its keys come from
-    /// <paramref name="keySet"/> instead of an issuer.</summary>
-    internal static async Task<IssuerHost> StartAsync(IssuerDirectory directory, bool composeIssuer = true, string? keySet = null)
+    /// <paramref name="keySet"/> instead of an issuer. <paramref name="moreSettings"/> adds to (or
+    /// overrides) the configuration, such as another client.</summary>
+    internal static async Task<IssuerHost> StartAsync(
+        IssuerDirectory directory,
+        bool composeIssuer = true,
+        string? keySet = null,
+        IReadOnlyDictionary<string, string?>? moreSettings = null)
     {
         var bearer = $"Platform:Identity:Bearer:{Provider}";
         var settings = new Dictionary<string, string?>
@@ -160,6 +165,11 @@ internal sealed class IssuerHost : IAsyncDisposable
             settings["Platform:Issuer:BearerProvider"] = Provider;
             settings[$"Platform:Issuer:Clients:{ClientId}:Kind"] = "Browser";
             settings[$"Platform:Issuer:Clients:{ClientId}:RedirectUris:0"] = RedirectUri;
+        }
+
+        foreach (var (key, value) in moreSettings ?? new Dictionary<string, string?>())
+        {
+            settings[key] = value;
         }
 
         var (app, _) = await WebHostUnderTest.StartAsync(
@@ -260,9 +270,14 @@ internal sealed class IssuerHost : IAsyncDisposable
 
     /// <summary>Runs code + PKCE S256 from the authorize request to the token response, signing in
     /// with <paramref name="name"/>, <paramref name="password"/> and the next authenticator code.</summary>
-    internal async Task<JsonElement> SignInAsync(string name, string password, string scope = DefaultScope)
+    internal async Task<JsonElement> SignInAsync(
+        string name,
+        string password,
+        string scope = DefaultScope,
+        string clientId = ClientId,
+        string redirectUri = RedirectUri)
     {
-        var (verifier, fields) = await BeginSignInAsync(scope);
+        var (verifier, fields) = await BeginSignInAsync(scope, clientId, redirectUri);
         fields["name"] = name;
         fields["password"] = password;
 
@@ -275,17 +290,20 @@ internal sealed class IssuerHost : IAsyncDisposable
         using var signedIn = await Client.PostAsync("/account/sign-in", new FormUrlEncodedContent(codeFields));
         Assert.Equal(HttpStatusCode.Redirect, signedIn.StatusCode);
 
-        return await FinishSignInAsync(signedIn.Headers.Location!, verifier);
+        return await FinishSignInAsync(signedIn.Headers.Location!, verifier, clientId, redirectUri);
     }
 
     /// <summary>Starts code + PKCE S256: the authorize request, and the sign-in page it sends the
     /// browser to. Returns the verifier and the page's hidden fields.</summary>
-    internal async Task<(string Verifier, Dictionary<string, string> Fields)> BeginSignInAsync(string scope = DefaultScope)
+    internal async Task<(string Verifier, Dictionary<string, string> Fields)> BeginSignInAsync(
+        string scope = DefaultScope,
+        string clientId = ClientId,
+        string redirectUri = RedirectUri)
     {
         var verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
         var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
 
-        using var authorize = await Client.GetAsync(AuthorizeUri(challenge, scope: scope));
+        using var authorize = await Client.GetAsync(AuthorizeUri(challenge, clientId, redirectUri, scope: scope));
         Assert.Equal(HttpStatusCode.Redirect, authorize.StatusCode);
         var signInPage = Resolve(authorize.Headers.Location!);
         Assert.Equal("/account/sign-in", signInPage.AbsolutePath);
@@ -297,12 +315,16 @@ internal sealed class IssuerHost : IAsyncDisposable
 
     /// <summary>From a signed-in redirect back to authorize, through the callback, to the token
     /// response.</summary>
-    internal async Task<JsonElement> FinishSignInAsync(Uri location, string verifier)
+    internal async Task<JsonElement> FinishSignInAsync(
+        Uri location,
+        string verifier,
+        string clientId = ClientId,
+        string redirectUri = RedirectUri)
     {
         using var resumed = await Client.GetAsync(Resolve(location));
         Assert.Equal(HttpStatusCode.Redirect, resumed.StatusCode);
         var callback = resumed.Headers.Location!;
-        Assert.StartsWith(RedirectUri, callback.AbsoluteUri, StringComparison.Ordinal);
+        Assert.StartsWith(redirectUri + "?", callback.AbsoluteUri, StringComparison.Ordinal);
         var code = QueryHelpers.ParseQuery(callback.Query)["code"].ToString();
         Assert.False(string.IsNullOrEmpty(code));
 
@@ -310,8 +332,8 @@ internal sealed class IssuerHost : IAsyncDisposable
         {
             ["grant_type"] = "authorization_code",
             ["code"] = code,
-            ["redirect_uri"] = RedirectUri,
-            ["client_id"] = ClientId,
+            ["redirect_uri"] = redirectUri,
+            ["client_id"] = clientId,
             ["code_verifier"] = verifier,
         }));
         var body = await token.Content.ReadAsStringAsync();

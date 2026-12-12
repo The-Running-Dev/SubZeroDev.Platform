@@ -9,8 +9,11 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SubZeroDev.Platform.Abstractions;
+using SubZeroDev.Platform.Core;
+using SubZeroDev.Platform.Hosting;
 using SubZeroDev.Platform.Issuer;
 
 namespace SubZeroDev.Platform.Tests;
@@ -1037,6 +1040,103 @@ public sealed class IssuerTests
 
         static async Task RefusedAsync(IssuerAdministrationError error, Func<Task> restore) =>
             Assert.Equal(error, (await Assert.ThrowsAsync<IssuerAdministrationException>(restore)).Error);
+    }
+
+    // K7 --------------------------------------------------------------------------------------------
+
+    /// <summary>K7 — a <c>Native</c> client registers plain-HTTP loopback addresses without a port;
+    /// anything else is the named configuration error on that URI's key (I-K8).</summary>
+    [Theory]
+    [InlineData("http://app.test/callback/")]
+    [InlineData("http://localhost/callback/")]
+    [InlineData("http://127.0.0.1:8080/callback/")]
+    [InlineData("https://127.0.0.1/callback/")]
+    [InlineData("com.example.app:/callback")]
+    public void K7_a_native_client_registers_only_port_free_loopback_redirects(string redirectUri)
+    {
+        Assert.Equal(
+            "http://[::1]/callback/",
+            Assert.Single(Assert.Single(ReadClients("Native", "http://[::1]/callback/")).RedirectUris).AbsoluteUri);
+        Assert.Single(ReadClients("Browser", redirectUri));
+
+        var exception = Assert.Throws<PlatformStartupException>(() => ReadClients("Native", redirectUri));
+        var error = Assert.IsType<HostStartupError>(exception.Error);
+        var inner = Assert.IsType<ConfigurationError>(error.Inner);
+        Assert.Equal(nameof(ConfigurationError.InvalidSetting), inner.Code);
+        Assert.Contains("Platform:Issuer:Clients:cli:RedirectUris:0", inner.Detail, StringComparison.Ordinal);
+
+        static IReadOnlyList<IssuerClientSettings> ReadClients(string kind, string redirectUri) =>
+            IssuerSettings.Read(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Platform:Issuer:Issuer"] = "https://issuer.test/",
+                ["Platform:Issuer:DataDirectory"] = Path.GetFullPath(Path.GetTempPath()),
+                ["Platform:Issuer:Audience"] = "platform-api",
+                ["Platform:Issuer:BearerProvider"] = "issuer",
+                ["Platform:Issuer:Clients:cli:Kind"] = kind,
+                ["Platform:Issuer:Clients:cli:RedirectUris:0"] = redirectUri,
+            }).Build()).Clients;
+    }
+
+    /// <summary>K7 — the package's public API is the checked-in baseline: a change to it shows in the
+    /// diff of <c>src/SubZeroDev.Platform.Issuer/PublicAPI.txt</c>. Set
+    /// <c>SZD_UPDATE_PUBLIC_API=1</c> to rewrite the baseline from the build.</summary>
+    [Fact]
+    public void K7_the_issuer_public_api_matches_its_baseline()
+    {
+        var baseline = Path.Combine(
+            S17MutationFixtures.FindRepositoryRoot(AppContext.BaseDirectory),
+            "src", "SubZeroDev.Platform.Issuer", "PublicAPI.txt");
+        var actual = string.Join('\n', PublicApi(typeof(IssuerAdministration).Assembly)) + "\n";
+
+        if (Environment.GetEnvironmentVariable("SZD_UPDATE_PUBLIC_API") == "1")
+        {
+            File.WriteAllText(baseline, actual);
+        }
+
+        Assert.Equal(File.ReadAllText(baseline).ReplaceLineEndings("\n"), actual);
+    }
+
+    /// <summary>Each exported type, then each member a consumer can reach, in ordinal order.</summary>
+    private static IEnumerable<string> PublicApi(Assembly assembly)
+    {
+        const BindingFlags declared =
+            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+        foreach (var type in assembly.GetExportedTypes().OrderBy(type => type.FullName, StringComparer.Ordinal))
+        {
+            var kind = type.IsEnum ? "enum" : type.IsInterface ? "interface" : type.IsValueType ? "struct" : "class";
+            // An enum's interfaces are the runtime's, not the package's.
+            var bases = new[] { type.IsEnum || type.IsValueType ? null : type.BaseType }
+                .Concat(type.IsEnum ? [] : type.GetInterfaces())
+                .Where(candidate => candidate is not null && candidate != typeof(object))
+                .Select(candidate => candidate!.ToString())
+                .Order(StringComparer.Ordinal);
+            yield return $"{kind} {type.FullName}{(bases.Any() ? " : " + string.Join(", ", bases) : "")}";
+
+            var members = type.GetMembers(declared)
+                .Where(member => member switch
+                {
+                    MethodBase method => !method.IsSpecialName || method is ConstructorInfo || method.Name.StartsWith("op_", StringComparison.Ordinal)
+                        ? Reachable(type, method.IsPublic, method.IsFamily || method.IsFamilyOrAssembly)
+                        : false,
+                    FieldInfo field => !field.IsSpecialName && Reachable(type, field.IsPublic, field.IsFamily || field.IsFamilyOrAssembly),
+                    PropertyInfo property => property.GetAccessors(nonPublic: true)
+                        .Any(accessor => Reachable(type, accessor.IsPublic, accessor.IsFamily || accessor.IsFamilyOrAssembly)),
+                    EventInfo @event => @event.AddMethod is { } add && Reachable(type, add.IsPublic, add.IsFamily || add.IsFamilyOrAssembly),
+                    Type nested => nested.IsNestedPublic,
+                    _ => false,
+                })
+                .Select(member => "  " + (member is FieldInfo { IsLiteral: true } literal
+                    ? $"{literal.Name} = {literal.GetRawConstantValue()}"
+                    : member.ToString()))
+                .Order(StringComparer.Ordinal);
+            foreach (var member in members)
+            {
+                yield return member;
+            }
+        }
+
+        static bool Reachable(Type type, bool isPublic, bool isProtected) => isPublic || (isProtected && !type.IsSealed);
     }
 
     /// <summary>The first bytes of every Data Protection payload.</summary>

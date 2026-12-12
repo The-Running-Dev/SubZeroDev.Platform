@@ -166,6 +166,12 @@ update.
 8. The consumer's bearer provider validates the access token with keys from the host key source.
    The issuer adds `sub` and `name` and no other claims (I-K7).
 
+| Native redirect | How |
+|---|---|
+| Registration | `http` to `127.0.0.1` or `[::1]`, with no port. Any other `Native` redirect fails start-up with `InvalidSetting` on its key. A host name, `localhost` included, is refused (RFC 8252 §8.3) |
+| Matching | OpenIddict 7.10.1, for an application of type native: the requested URI may carry any port when the registered one has none, and scheme, host, path, query and fragment must still be equal |
+| Browser clients | exact match, port included, also on a loopback host |
+
 ### 3. Refresh, sign-out and reset
 
 - **Refresh.** A refresh token can be redeemed only once. Each new refresh token keeps the original
@@ -229,3 +235,9 @@ the database opens, and an active key exists.
 
 The package is released with Platform's packages, as `SubZeroDev.Platform.Issuer` 0.1.0. Identity
 takes a minor version for the host key source. A release needs the owner's go-ahead.
+
+The package carries its README, which `build/Test-PackageManifests.ps1` checks. Its public API is
+the checked-in `src/SubZeroDev.Platform.Issuer/PublicAPI.txt`, so a change to that API shows in the
+diff. The package workflow's `consume` job runs the issuer tests against the packed package. Those
+tests drive the end-to-end through public types and members only, and a test reads their IL to
+hold them to it.

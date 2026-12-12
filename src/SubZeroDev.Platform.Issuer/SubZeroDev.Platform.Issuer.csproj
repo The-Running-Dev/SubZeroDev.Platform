@@ -1,5 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!-- Issuer K7: the package carries its own README; build/Test-PackageManifests.ps1 checks it does. -->
+  <PropertyGroup>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- Framework packages only (I-C7): the host key source implements Abstractions' IBearerKeySource,
          so the issuer never references Identity, and Identity never references the issuer. -->

@@ -104,7 +104,7 @@ Acceptance:
 Out of scope: scheduling backups, or where the file is kept.
 
 ## K7 — A native app signs in through a loopback redirect
-Status: todo
+Status: done
 Delivers: `Native` client registration with port-free loopback redirect URIs; the package readied for release (README, public-API baseline, version 0.1.0).
 Touches: `src/SubZeroDev.Platform.Issuer`, its tests, its README.
 Depends on: K2

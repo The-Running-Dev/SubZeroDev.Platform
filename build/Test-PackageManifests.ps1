@@ -72,6 +72,11 @@ $expectedPackages = @(
     'SubZeroDev.Platform.Issuer'
 )
 
+# Issuer K7: packages readied for release carry a README that the gallery shows.
+$packagesWithReadme = @(
+    'SubZeroDev.Platform.Issuer'
+)
+
 $temporary = -not $OutputDirectory
 $scratch = if ($temporary) {
     Join-Path ([System.IO.Path]::GetTempPath()) "szdfp-pack-$([Guid]::NewGuid())"
@@ -140,6 +145,16 @@ try {
             $dependencyIds = @($nuspec.SelectNodes('//*[local-name()="dependency"]') | ForEach-Object { $_.id })
             if ('SubZeroDev.Platform.Testing' -in $dependencyIds) {
                 throw "'$($package.Name)': declares a dependency on SubZeroDev.Platform.Testing."
+            }
+
+            if ($metadata.id -in $packagesWithReadme) {
+                $readme = $nuspec.SelectSingleNode('//*[local-name()="readme"]')
+                if (-not $readme -or $readme.InnerText -ne 'README.md') {
+                    throw "'$($package.Name)': the nuspec names no README.md."
+                }
+                if (-not ($zip.Entries | Where-Object { $_.FullName -eq 'README.md' })) {
+                    throw "'$($package.Name)': carries no README.md."
+                }
             }
 
             $xmlDocEntry = $zip.Entries | Where-Object { $_.FullName -like 'lib/*/*.xml' } | Select-Object -First 1
