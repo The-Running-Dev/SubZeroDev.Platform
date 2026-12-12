@@ -137,11 +137,13 @@ internal static class IssuerSigningKeys
         }
         catch (CryptographicException exception)
         {
-            throw new IssuerKeyRingException(
-                $"stored issuer key '{stored.Id}' cannot be unprotected with this host's key ring; "
-                + "restore the issuer from a backup", exception);
+            throw new IssuerKeyRingException(Unreadable(stored.Id), exception);
         }
     }
+
+    /// <summary>The failure for a stored key this host's key ring cannot unprotect.</summary>
+    internal static string Unreadable(string id) =>
+        $"stored issuer key '{id}' cannot be unprotected with this host's key ring; restore the issuer from a backup";
 
     /// <summary>A self-signed RSA-2048 certificate whose key usage OpenIddict accepts for the use.
     /// Its validity starts at a fixed past instant, so no clock decides whether it may sign: the key
@@ -184,6 +186,7 @@ internal sealed class IssuerKeyStore(
     private CancellationTokenSource _changes = new();
     private Keys? _keys;
     private string? _failure;
+    private IssuerDataLock? _dataLock;
 
     /// <summary>Why the keys could not be read, or null.</summary>
     internal string? Failure => Volatile.Read(ref _failure);
@@ -219,7 +222,7 @@ internal sealed class IssuerKeyStore(
             try
             {
                 RequireKeyRing();
-                Directory.CreateDirectory(settings.DataDirectory);
+                _dataLock ??= IssuerDataLock.ForHost(settings.DataDirectory);
                 using var scope = scopes.CreateScope();
                 scope.ServiceProvider.GetRequiredService<IssuerDbContext>().Database.Migrate();
                 var read = Read(clock.UtcNow);
@@ -282,6 +285,7 @@ internal sealed class IssuerKeyStore(
     /// <inheritdoc/>
     public void Dispose()
     {
+        _dataLock?.Dispose();
         _changes.Dispose();
         foreach (var certificate in _certificates.Values)
         {
@@ -289,7 +293,7 @@ internal sealed class IssuerKeyStore(
         }
     }
 
-    private static string Describe(Exception exception) => exception is IssuerKeyRingException
+    private static string Describe(Exception exception) => exception is IssuerKeyRingException or IssuerDataInUseException
         ? exception.Message
         : "the issuer database could not be opened or migrated";
 

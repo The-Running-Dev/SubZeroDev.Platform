@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SubZeroDev.Platform.Abstractions;
@@ -14,9 +15,9 @@ using SubZeroDev.Platform.Issuer;
 
 namespace SubZeroDev.Platform.Tests;
 
-/// <summary>Issuer K2 to K5: an account signs in through code + PKCE with its password and a code
+/// <summary>Issuer K2 to K6: an account signs in through code + PKCE with its password and a code
 /// from its authenticator, and reaches a protected route; its refresh tokens and session last 8 hours
-/// from sign-in, and a reset ends them; the signing key rotates without a token failing.</summary>
+/// from sign-in, and a reset ends them; the signing key rotates without a token failing; a passphrase backup restores onto another key ring.</summary>
 public sealed class IssuerTests
 {
     private const string Password = "Correct-Horse-9-battery";
@@ -918,6 +919,185 @@ public sealed class IssuerTests
         Assert.Equal([first], await PublishedAsync(host));
         Assert.Equal(2, await StoredKeyCountAsync(directory, "sig"));
         Assert.Equal(1, await StoredKeyCountAsync(directory, "enc"));
+    }
+
+    // K6 --------------------------------------------------------------------------------------------
+
+    private const string Passphrase = "correct horse battery staple";
+
+    /// <summary>K6.1 — a backup taken from a running host, restored into a fresh data directory with
+    /// its own key ring, signs the existing account in with its password and authenticator, and an
+    /// access token signed before the backup still validates.</summary>
+    [Fact]
+    public async Task K6_1_a_restored_backup_carries_every_account_and_key_to_another_key_ring()
+    {
+        using var source = new IssuerDirectory();
+        using var store = new IssuerDirectory();
+        var file = Path.Combine(store.Path, "issuer.backup");
+        string token;
+        await using (var host = await IssuerHost.StartAsync(source))
+        {
+            await EnrolAsync(source, host, "alice");
+            token = await AccessTokenAsync(host);
+            await using var administration = await OpenAdministrationAsync(source);
+            await administration.BackupAsync(file, Passphrase, CancellationToken.None);
+        }
+
+        using var target = new IssuerDirectory(sameIssuerAs: source);
+        await using (var administration = await OpenAdministrationAsync(target))
+        {
+            await administration.RestoreAsync(file, Passphrase, CancellationToken.None);
+        }
+
+        // The target's key ring is its own: not one Data Protection key in common.
+        var targetRing = KeyRingFiles(target);
+        Assert.NotEmpty(targetRing);
+        Assert.Empty(targetRing.Intersect(KeyRingFiles(source)));
+
+        await using var restored = await IssuerHost.StartAsync(target);
+        Assert.Equal(HttpStatusCode.OK, await restored.ProtectedAsync(token));
+
+        var signedIn = await AccessTokenAsync(restored);
+        Assert.Equal(KeyIdOf(token), KeyIdOf(signedIn));
+        Assert.Equal(HttpStatusCode.OK, await restored.ProtectedAsync(signedIn));
+    }
+
+    /// <summary>K6.2 — the backup file holds no Data Protection payload, and no private key or
+    /// authenticator key in clear (I-K6).</summary>
+    [Fact]
+    public async Task K6_2_a_backup_holds_no_data_protection_payload_and_no_key_in_clear()
+    {
+        using var source = new IssuerDirectory();
+        using var store = new IssuerDirectory();
+        var file = Path.Combine(store.Path, "issuer.backup");
+        await using (var host = await IssuerHost.StartAsync(source))
+        {
+            await EnrolAsync(source, host, "alice");
+        }
+
+        await RotateAsync(source);
+        await using (var administration = await OpenAdministrationAsync(source))
+        {
+            await administration.BackupAsync(file, Passphrase, CancellationToken.None);
+        }
+
+        var backup = await File.ReadAllBytesAsync(file);
+
+        // A Data Protection payload starts with its magic header, raw in a blob or base64url in text.
+        Assert.Equal(-1, backup.AsSpan().IndexOf(DataProtectionMagic));
+        Assert.Equal(-1, backup.AsSpan().IndexOf("CfDJ8"u8));
+
+        Assert.Equal(-1, backup.AsSpan().IndexOf(Encoding.UTF8.GetBytes(source.AuthenticatorKeys["alice"])));
+        var exponents = await PrivateExponentsAsync(source);
+        Assert.Equal(3, exponents.Count);
+        Assert.All(exponents, exponent => Assert.Equal(-1, backup.AsSpan().IndexOf(exponent)));
+    }
+
+    /// <summary>K6.3 — a wrong passphrase, a file that is not a backup, or a running host each
+    /// refuse with the named error and leave the data directory byte-identical.</summary>
+    [Fact]
+    public async Task K6_3_a_refused_restore_names_the_reason_and_changes_nothing()
+    {
+        using var source = new IssuerDirectory();
+        using var store = new IssuerDirectory();
+        var file = Path.Combine(store.Path, "issuer.backup");
+        await using (var host = await IssuerHost.StartAsync(source))
+        {
+            await EnrolAsync(source, host, "alice");
+        }
+
+        await using (var administration = await OpenAdministrationAsync(source))
+        {
+            await administration.BackupAsync(file, Passphrase, CancellationToken.None);
+        }
+
+        var text = Path.Combine(store.Path, "notes.txt");
+        await File.WriteAllTextAsync(text, "not a backup");
+        var database = Path.Combine(store.Path, "issuer.db");
+        SqliteConnection.ClearAllPools();
+        File.Copy(Path.Combine(source.Path, "issuer.db"), database);
+
+        using var target = new IssuerDirectory();
+        await using (await IssuerHost.StartAsync(target))
+        {
+        }
+
+        await using var restore = await OpenAdministrationAsync(target);
+        var before = Snapshot(target);
+        await RefusedAsync(IssuerAdministrationError.WrongPassphrase, () => restore.RestoreAsync(file, "not the passphrase", CancellationToken.None));
+        await RefusedAsync(IssuerAdministrationError.NotABackup, () => restore.RestoreAsync(text, Passphrase, CancellationToken.None));
+        await RefusedAsync(IssuerAdministrationError.NotABackup, () => restore.RestoreAsync(database, Passphrase, CancellationToken.None));
+        await RefusedAsync(IssuerAdministrationError.NotABackup, () => restore.RestoreAsync(Path.Combine(store.Path, "missing"), Passphrase, CancellationToken.None));
+        Assert.Equal(before, Snapshot(target));
+
+        await using var running = await IssuerHost.StartAsync(target);
+        before = Snapshot(target);
+        await RefusedAsync(IssuerAdministrationError.HostRunning, () => restore.RestoreAsync(file, Passphrase, CancellationToken.None));
+        Assert.Equal(before, Snapshot(target));
+
+        static async Task RefusedAsync(IssuerAdministrationError error, Func<Task> restore) =>
+            Assert.Equal(error, (await Assert.ThrowsAsync<IssuerAdministrationException>(restore)).Error);
+    }
+
+    /// <summary>The first bytes of every Data Protection payload.</summary>
+    private static ReadOnlySpan<byte> DataProtectionMagic => [0x09, 0xF0, 0xC9, 0xF0];
+
+    private static async Task<IssuerAdministration> OpenAdministrationAsync(IssuerDirectory directory) =>
+        await IssuerAdministration.OpenAsync(directory.Location, new FixedTime(directory.Clock.UtcNow), CancellationToken.None);
+
+    /// <summary>The names of the Data Protection key files in the directory's key ring.</summary>
+    private static string[] KeyRingFiles(IssuerDirectory directory) =>
+        [.. Directory.GetFiles(Path.Combine(directory.Path, "keys")).Select(Path.GetFileName).Select(name => name!)];
+
+    /// <summary>The private exponent of every stored key, read with the directory's own key ring.</summary>
+    private static async Task<List<byte[]>> PrivateExponentsAsync(IssuerDirectory directory)
+    {
+        var services = new ServiceCollection();
+        IssuerKeyRing.Add(services, IssuerSettings.KeyRingOf(directory.Path));
+        await using var provider = services.BuildServiceProvider();
+        var protector = provider.GetRequiredService<IDataProtectionProvider>().CreateProtector(IssuerKeyRing.Purpose);
+
+        var exponents = new List<byte[]>();
+        foreach (var key in await StoredKeysAsync(directory, "sig"))
+        {
+            exponents.Add(PrivateExponent(protector.Unprotect(key.ProtectedKey)));
+        }
+
+        foreach (var key in await StoredKeysAsync(directory, "enc"))
+        {
+            exponents.Add(PrivateExponent(protector.Unprotect(key.ProtectedKey)));
+        }
+
+        return exponents;
+
+        static byte[] PrivateExponent(byte[] pkcs12)
+        {
+            using var certificate = X509CertificateLoader.LoadPkcs12(
+                pkcs12, null, X509KeyStorageFlags.Exportable | X509KeyStorageFlags.EphemeralKeySet);
+            using var rsa = certificate.GetRSAPrivateKey()!;
+            return rsa.ExportParameters(includePrivateParameters: true).D!;
+        }
+    }
+
+    /// <summary>Every file in the data directory and its SHA-256, except the lock (held by a running
+    /// host) and SQLite's shared-memory index.</summary>
+    private static SortedDictionary<string, string> Snapshot(IssuerDirectory directory)
+    {
+        SqliteConnection.ClearAllPools();
+        var files = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var path in Directory.GetFiles(directory.Path, "*", SearchOption.AllDirectories))
+        {
+            var name = Path.GetRelativePath(directory.Path, path);
+            if (name == "issuer.lock" || name.EndsWith("-shm", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            files[name] = Convert.ToHexString(SHA256.HashData(stream));
+        }
+
+        return files;
     }
 
     /// <summary>An instant as the key rows hold it: whole milliseconds.</summary>

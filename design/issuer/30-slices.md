@@ -93,7 +93,7 @@ Acceptance:
 Out of scope: algorithm agility beyond RS256.
 
 ## K6 — Backup and restore carry every account to another machine
-Status: todo
+Status: done
 Delivers: `BackupAsync` and `RestoreAsync` with passphrase envelopes; a data-directory lock that tells a restore the host is running.
 Touches: `src/SubZeroDev.Platform.Issuer`, its tests.
 Depends on: K4, K5
