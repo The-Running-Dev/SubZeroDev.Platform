@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
@@ -48,13 +49,7 @@ internal sealed class IssuerModule : IPlatformModule
         // The host's Data Protection persists in the issuer's key ring, so a backup of the data
         // directory carries every key that protects something in it. On Windows the ring itself is
         // protected for the current user.
-        var protection = services.AddDataProtection()
-            .SetApplicationName("SubZeroDev.Platform.Issuer")
-            .PersistKeysToFileSystem(new DirectoryInfo(settings.KeyRingDirectory));
-        if (OperatingSystem.IsWindows())
-        {
-            protection.ProtectKeysWithDpapi();
-        }
+        IssuerKeyRing.Add(services, settings.KeyRingDirectory);
 
         services.AddIdentityCore<IssuerUser>(options =>
             {
@@ -123,6 +118,18 @@ internal sealed class IssuerModule : IPlatformModule
                     .SetEndSessionEndpointUris("connect/endsession")
                     .SetRevocationEndpointUris("connect/revoke");
 
+                // The key set is the issuer's own endpoint, so it publishes a key before OpenIddict
+                // signs with it and after OpenIddict stops (I-K5). Discovery still names it.
+                server.SetJsonWebKeySetEndpointUris(Array.Empty<string>());
+                server.AddEventHandler<OpenIddictServerEvents.HandleConfigurationRequestContext>(handler => handler
+                    .UseInlineHandler(context =>
+                    {
+                        context.JsonWebKeySetEndpoint = new Uri(settings.Issuer, IssuerEndpoints.KeySetPath);
+                        return default;
+                    })
+                    .SetOrder(OpenIddictServerHandlers.Discovery.AttachEndpoints.Descriptor.Order + 1_000)
+                    .SetType(OpenIddictServerHandlerType.Custom));
+
                 server.AllowAuthorizationCodeFlow().RequireProofKeyForCodeExchange();
 
                 // Refresh tokens are references to a stored row, so a reset or a revocation reaches
@@ -148,6 +155,9 @@ internal sealed class IssuerModule : IPlatformModule
             });
 
         services.TryAddSingleton<IssuerKeyStore>();
+        services.AddSingleton<IOptionsChangeTokenSource<OpenIddictServerOptions>>(
+            provider => provider.GetRequiredService<IssuerKeyStore>());
+        services.AddSingleton<IStartupFilter, IssuerKeyCheck>();
         services.AddSingleton<IConfigureOptions<OpenIddictServerOptions>, IssuerServerKeys>();
         services.AddSingleton<IBearerKeySource, IssuerKeySource>();
         services.AddSingleton<IHealthCheck, IssuerReadinessCheck>();
@@ -262,8 +272,8 @@ public static class IssuerExtensions
         return services;
     }
 
-    /// <summary>Maps the issuer's endpoints: <c>/connect/*</c> and <c>/account/*</c>. The discovery
-    /// document and key set at <c>/.well-known/*</c> are served by the issuer's middleware. Call it
+    /// <summary>Maps the issuer's endpoints: <c>/connect/*</c>, <c>/account/*</c> and the key set at
+    /// <c>/.well-known/jwks</c>. The discovery document is served by the issuer's middleware. Call it
     /// before any catch-all route.</summary>
     /// <param name="endpoints">The endpoint route builder.</param>
     /// <returns>The same builder, so calls chain.</returns>

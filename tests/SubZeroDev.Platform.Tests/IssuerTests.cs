@@ -5,16 +5,18 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using SubZeroDev.Platform.Abstractions;
 using SubZeroDev.Platform.Issuer;
 
 namespace SubZeroDev.Platform.Tests;
 
-/// <summary>Issuer K2 to K4: an account signs in through code + PKCE with its password and a code
+/// <summary>Issuer K2 to K5: an account signs in through code + PKCE with its password and a code
 /// from its authenticator, and reaches a protected route; its refresh tokens and session last 8 hours
-/// from sign-in, and a reset ends them.</summary>
+/// from sign-in, and a reset ends them; the signing key rotates without a token failing.</summary>
 public sealed class IssuerTests
 {
     private const string Password = "Correct-Horse-9-battery";
@@ -738,6 +740,249 @@ public sealed class IssuerTests
     private static string Challenge() =>
         IssuerHost.Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(IssuerHost.Base64Url(RandomNumberGenerator.GetBytes(32)))));
 
+    // K5.1 --------------------------------------------------------------------------------------
+
+    /// <summary>K5.1 — after <c>RotateKeysAsync</c> the new key is in the published key set and the
+    /// host's key source while the old key still signs; a second rotation writes nothing (I-K5).</summary>
+    [Fact]
+    public async Task K5_1_a_rotated_key_is_published_before_any_token_is_signed_with_it()
+    {
+        using var directory = new IssuerDirectory();
+        await using var host = await IssuerHost.StartAsync(directory);
+        await EnrolAsync(directory, host, "alice");
+        var first = KeyIdOf(await AccessTokenAsync(host));
+        Assert.Equal([first], await PublishedAsync(host));
+
+        var rotation = await RotateAsync(directory);
+        Assert.Equal(first, rotation.RetiringKeyId);
+        Assert.NotEqual(first, rotation.NewKeyId);
+        Assert.Equal(Stored(directory.Clock.UtcNow) + IssuerSigningKeys.ActivationDelay, rotation.Activates);
+
+        // Within the host's reload interval the rotation is in the key set, and the old key signs.
+        directory.Clock.Advance(IssuerKeyStore.ReloadInterval);
+        string[] both = [.. new[] { first, rotation.NewKeyId }.Order(StringComparer.Ordinal)];
+        Assert.Equal(both, await PublishedAsync(host));
+        Assert.Equal(both, await HostKeysAsync(host));
+
+        host.NewBrowser();
+        Assert.Equal(first, KeyIdOf(await AccessTokenAsync(host)));
+
+        var again = await RotateAsync(directory);
+        Assert.Equal((rotation.NewKeyId, first), (again.NewKeyId, again.RetiringKeyId));
+        Assert.Equal(2, await StoredKeyCountAsync(directory, "sig"));
+    }
+
+    // K5.2, K5.3 --------------------------------------------------------------------------------
+
+    /// <summary>K5.2 and K5.3 — at activation the running host signs with the new key and the
+    /// validator accepts it, while a token the old key signed still validates; after the retirement
+    /// instant the old key is no longer published, and a refresh token it signed still redeems.</summary>
+    /// <remarks>The bearer validator reads the real clock, so the issuer's clock starts far enough
+    /// back that the activation instant falls just before the real time.</remarks>
+    [Fact]
+    public async Task K5_2_K5_3_the_new_key_signs_at_activation_and_the_old_key_retires_after_its_last_token()
+    {
+        using var directory = new IssuerDirectory();
+        directory.Clock.SetTo(DateTimeOffset.UtcNow - IssuerSigningKeys.ActivationDelay - TimeSpan.FromMinutes(3));
+        await using var host = await IssuerHost.StartAsync(directory);
+        await EnrolAsync(directory, host, "alice");
+        var first = KeyIdOf(await AccessTokenAsync(host));
+
+        var rotation = await RotateAsync(directory);
+        directory.Clock.Advance(IssuerKeyStore.ReloadInterval);
+        await RefreshBearerKeysAsync(host);
+
+        // Just before activation: the old key signs an access token and a refresh token.
+        directory.Clock.SetTo(rotation.Activates - TimeSpan.FromMinutes(1));
+        host.NewBrowser();
+        var before = await host.SignInAsync("alice", Password, IssuerHost.OfflineScope);
+        var oldToken = before.GetProperty("access_token").GetString()!;
+        var refreshToken = before.GetProperty("refresh_token").GetString()!;
+        Assert.Equal(first, KeyIdOf(oldToken));
+
+        // At activation, without a restart: the new key signs, and both tokens validate.
+        directory.Clock.SetTo(rotation.Activates);
+        host.NewBrowser();
+        var newToken = await AccessTokenAsync(host);
+        Assert.Equal(rotation.NewKeyId, KeyIdOf(newToken));
+        Assert.Equal(HttpStatusCode.OK, await host.ProtectedAsync(newToken));
+        Assert.Equal(HttpStatusCode.OK, await host.ProtectedAsync(oldToken));
+
+        // Until the old key's last access token has expired it stays published; then it goes.
+        directory.Clock.SetTo(rotation.Activates + IssuerSigningKeys.Publication - TimeSpan.FromSeconds(1));
+        Assert.Contains(first, await PublishedAsync(host));
+        directory.Clock.SetTo(rotation.Activates + IssuerSigningKeys.Publication);
+        Assert.Equal([rotation.NewKeyId], await PublishedAsync(host));
+        Assert.Equal([rotation.NewKeyId], await HostKeysAsync(host));
+
+        // The issuer's own refresh token, signed by the old key, still redeems; the new key signs.
+        var (status, body) = await host.RefreshAsync(refreshToken);
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(rotation.NewKeyId, KeyIdOf(body.GetProperty("access_token").GetString()!));
+    }
+
+    /// <summary>A signing key past its age is rotated by the host itself: its successor is published
+    /// and waits the activation delay.</summary>
+    [Fact]
+    public async Task K5_a_signing_key_past_its_age_is_rotated_by_the_host()
+    {
+        using var directory = new IssuerDirectory();
+        await using var host = await IssuerHost.StartAsync(directory);
+        var first = Assert.Single(await PublishedAsync(host));
+
+        directory.Clock.Advance(IssuerSigningKeys.KeyAge - TimeSpan.FromMinutes(2));
+        Assert.Equal([first], await PublishedAsync(host));
+
+        directory.Clock.Advance(TimeSpan.FromMinutes(2));
+        var published = await PublishedAsync(host);
+        Assert.Equal(2, published.Length);
+        Assert.Contains(first, published);
+
+        var stored = await StoredKeysAsync(directory, "sig");
+        var successor = Assert.Single(stored, key => key.Id != first);
+        Assert.Equal(Stored(directory.Clock.UtcNow) + IssuerSigningKeys.ActivationDelay, successor.Activates);
+        Assert.Equal(successor.Activates + IssuerSigningKeys.Publication, stored.Single(key => key.Id == first).Retires);
+    }
+
+    // K5.4 --------------------------------------------------------------------------------------
+
+    /// <summary>K5.4 — with its key ring gone, the host does not start: it names the failure and
+    /// writes no replacement key.</summary>
+    [Fact]
+    public async Task K5_4_a_host_whose_key_ring_cannot_unprotect_the_keys_does_not_start_or_mint()
+    {
+        using var directory = new IssuerDirectory();
+        await using (var host = await IssuerHost.StartAsync(directory))
+        {
+            Assert.Single(await PublishedAsync(host));
+        }
+
+        Directory.Delete(Path.Combine(directory.Path, "keys"), recursive: true);
+
+        // The start-up error names the failure's type; its message is in the host's log, never in an
+        // error that may travel further.
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => IssuerHost.StartAsync(directory));
+        Assert.Contains(nameof(IssuerKeyRingException), Messages(error), StringComparison.Ordinal);
+        Assert.Equal(1, await StoredKeyCountAsync(directory, "sig"));
+        Assert.Equal(1, await StoredKeyCountAsync(directory, "enc"));
+
+        static string Messages(Exception? exception)
+        {
+            var text = new StringBuilder();
+            for (; exception is not null; exception = exception.InnerException)
+            {
+                text.AppendLine(exception.Message);
+            }
+
+            return text.ToString();
+        }
+    }
+
+    /// <summary>K5.4 — a running host that meets a key its ring cannot unprotect is not ready and
+    /// names the reason; it keeps the keys it holds and mints nothing.</summary>
+    [Fact]
+    public async Task K5_4_a_running_host_that_meets_an_unreadable_key_is_not_ready_and_mints_nothing()
+    {
+        using var directory = new IssuerDirectory();
+        await using var host = await IssuerHost.StartAsync(directory);
+        var first = Assert.Single(await PublishedAsync(host));
+        var check = host.App.Services.GetServices<IHealthCheck>().Single(c => c.Name.Value == "platform.issuer.keys");
+        Assert.Equal(HealthStatus.Healthy, (await check.CheckAsync(CancellationToken.None)).Status);
+
+        // A key written under another key ring, as a database copied without its ring would hold.
+        using (var rsa = RSA.Create(2048))
+        {
+            var request = new CertificateRequest("CN=foreign", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
+            var foreign = new EphemeralDataProtectionProvider().CreateProtector(IssuerKeyRing.Purpose);
+            await using var database = OpenDatabase(directory);
+            database.IssuerKeys.Add(new IssuerKey
+            {
+                Id = certificate.Thumbprint,
+                Use = "sig",
+                Algorithm = "RS256",
+                ProtectedKey = foreign.Protect(certificate.Export(X509ContentType.Pkcs12)),
+                Created = directory.Clock.UtcNow,
+                Activates = directory.Clock.UtcNow,
+            });
+            await database.SaveChangesAsync();
+        }
+
+        directory.Clock.Advance(IssuerKeyStore.ReloadInterval);
+        var result = await check.CheckAsync(CancellationToken.None);
+        Assert.Equal(HealthStatus.Unhealthy, result.Status);
+        Assert.Contains("cannot be unprotected", result.Detail, StringComparison.Ordinal);
+
+        // The keys already held are still served, and nothing new is written, however often it looks.
+        directory.Clock.Advance(IssuerKeyStore.ReloadInterval);
+        Assert.Equal([first], await PublishedAsync(host));
+        Assert.Equal(2, await StoredKeyCountAsync(directory, "sig"));
+        Assert.Equal(1, await StoredKeyCountAsync(directory, "enc"));
+    }
+
+    /// <summary>An instant as the key rows hold it: whole milliseconds.</summary>
+    private static DateTimeOffset Stored(DateTimeOffset instant) => IssuerSigningKeys.Stored(instant);
+
+    private static async Task<string> AccessTokenAsync(IssuerHost host) =>
+        (await host.SignInAsync("alice", Password)).GetProperty("access_token").GetString()!;
+
+    /// <summary>The key id in a JWT's header.</summary>
+    private static string KeyIdOf(string token)
+    {
+        var header = System.Buffers.Text.Base64Url.DecodeFromChars(token.AsSpan(0, token.IndexOf('.', StringComparison.Ordinal)));
+        using var document = JsonDocument.Parse(header);
+        return document.RootElement.GetProperty("kid").GetString()!;
+    }
+
+    /// <summary>The key ids in the published key set, in ordinal order.</summary>
+    private static async Task<string[]> PublishedAsync(IssuerHost host) =>
+        KeyIdsOf(await host.Client.GetStringAsync("/.well-known/jwks"));
+
+    /// <summary>The key ids the host's bearer provider is given, in ordinal order.</summary>
+    private static async Task<string[]> HostKeysAsync(IssuerHost host)
+    {
+        var source = host.App.Services.GetServices<IBearerKeySource>().Single(s => s.Provider == IssuerHost.Provider);
+        return KeyIdsOf(await source.GetKeySetAsync(CancellationToken.None));
+    }
+
+    private static string[] KeyIdsOf(string keySet)
+    {
+        using var document = JsonDocument.Parse(keySet);
+        return [.. document.RootElement.GetProperty("keys").EnumerateArray()
+            .Select(key => key.GetProperty("kid").GetString()!)
+            .Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>Makes the host's bearer provider fetch its keys now.</summary>
+    private static Task RefreshBearerKeysAsync(IssuerHost host) =>
+        host.App.Services.GetServices<IBackgroundWork>()
+            .Single(work => work.Name.Value == $"platform.identity.key-refresh:{IssuerHost.Provider}")
+            .TickAsync(CancellationToken.None);
+
+    /// <summary>A rotation by the administrator, at the issuer's clock.</summary>
+    private static async Task<KeyRotation> RotateAsync(IssuerDirectory directory)
+    {
+        await using var administration = await IssuerAdministration.OpenAsync(
+            directory.Location, new FixedTime(directory.Clock.UtcNow), CancellationToken.None);
+        return await administration.RotateKeysAsync(CancellationToken.None);
+    }
+
+    private static IssuerDbContext OpenDatabase(IssuerDirectory directory)
+    {
+        var options = new DbContextOptionsBuilder<IssuerDbContext>();
+        IssuerDbContext.Configure(options, Path.Combine(directory.Path, "issuer.db"));
+        return new IssuerDbContext(options.Options);
+    }
+
+    private static async Task<List<IssuerKey>> StoredKeysAsync(IssuerDirectory directory, string use)
+    {
+        await using var database = OpenDatabase(directory);
+        return await database.IssuerKeys.AsNoTracking().Where(key => key.Use == use).ToListAsync();
+    }
+
+    private static async Task<int> StoredKeyCountAsync(IssuerDirectory directory, string use) =>
+        (await StoredKeysAsync(directory, use)).Count;
+
     private static async Task<T> StoredUserAsync<T>(IssuerDirectory directory, string name, Func<IssuerUser, T> read)
     {
         var options = new DbContextOptionsBuilder<IssuerDbContext>();
@@ -758,7 +1003,8 @@ public sealed class IssuerTests
 
     private static async Task EnrolAsync(IssuerDirectory directory, IssuerHost host, string name)
     {
-        await using var administration = await IssuerAdministration.OpenAsync(directory.Location, CancellationToken.None);
+        await using var administration = await IssuerAdministration.OpenAsync(
+            directory.Location, new FixedTime(directory.Clock.UtcNow), CancellationToken.None);
         var link = await administration.EnrolAsync(name, CancellationToken.None);
         using var enrolled = await host.EnrolAsync(link.Link, Password);
         Assert.Equal(HttpStatusCode.OK, enrolled.StatusCode);

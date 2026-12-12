@@ -49,7 +49,10 @@ internal sealed record IssuerSettings(
     internal string DatabasePath => Path.Combine(DataDirectory, "issuer.db");
 
     /// <summary>The Data Protection key ring, inside the data directory.</summary>
-    internal string KeyRingDirectory => Path.Combine(DataDirectory, "keys");
+    internal string KeyRingDirectory => KeyRingOf(DataDirectory);
+
+    /// <summary>The Data Protection key ring inside <paramref name="dataDirectory"/>.</summary>
+    internal static string KeyRingOf(string dataDirectory) => Path.Combine(dataDirectory, "keys");
 
     /// <summary>Reads and validates the section, throwing the host's named configuration error.</summary>
     internal static IssuerSettings Read(IConfiguration configuration)
