@@ -5,7 +5,7 @@ Two packed npm tarballs, declared as `file:` dependencies in
 
 | Tarball | Built from |
 |---|---|
-| `subzerodev-service-contract-0.14.0.tgz` | `SubZeroDev.ServiceContract`, `npm pack` of `main` at [`03bfa92`](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/commit/03bfa922791eaea741a6ab7617b318ee7311bf04) ([ServiceContract #26](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/pull/26)); sha256 `5b91c079aec9d2e6740bedbef36c89ba4e2b7ba196b92f35b6cec1df5e14586e` |
+| `subzerodev-service-contract-0.15.0.tgz` | `SubZeroDev.ServiceContract`, `npm pack` of `main` at [`c76cbcc`](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/commit/c76cbcc88ac500fb6c4a3cfb649ded991c831a97) ([ServiceContract #28](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/pull/28)); sha256 `b4f0d0044bf2a0acc5c308053eda503414622abad78155a9446c5d0e6fbb5927` |
 | `the-running-dev-game-engine-0.19.0.tgz` | `SubZeroDev.GameEngine`, the `0.19.0` release candidate, commit `0716ae79def527d009c5993dad1d0edace1d4e5a`, the archive the engine's release validation run `48862745622` packed and recorded (byte-identical to the copy vendored in `SubZeroDev.ServiceContract`); sha256 `614a5e276495420ff72133c4d5447736c93c33cca1363391c27fe6d01dffadbf` |
 
 **Neither package is published to a public registry yet.** The `@subzerodev` npm organisation is
@@ -30,9 +30,18 @@ Both tarballs are replaced wholesale on a version bump — never edited in place
 schedule.** `compose()` asserts the loaded contract's recorded `engineVersion` against
 `ENGINE_VERSION`, resolved from whichever engine package is actually installed
 (`20-contract.md`, "the artifact cannot claim a version the resolved engine does not have").
-`SubZeroDev.ServiceContract` generates its `0.14.0` contract against the engine's `0.19.0`
-candidate, so this repository's own engine pin moves to the same `0.19.0` in the same commit —
-otherwise every startup fails `EngineVersionMismatch` before the listener ever binds.
+`SubZeroDev.ServiceContract` generates its `0.15.0` contract against the engine's `0.19.0`, the
+same engine its `0.14.0` was generated against, so the engine pin does not move with this contract
+bump. Had it moved, the engine pin would move in the same commit — otherwise every startup fails
+`EngineVersionMismatch` before the listener ever binds.
+
+**At contract `0.15.0` the `create-session` request narrows `kindProfileData`** beside the
+`audience` it already narrowed, so `start_game` and `POST /v1/create-session` accept exactly
+`{ campaignId, seed?, profileId? }` — the three keys the engine's own local MCP server closes
+`start_game` to ([ServiceContract #27](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/issues/27)).
+Nothing this workload implements changes: both transports validate against the contract's schema,
+so the narrowing reaches them with the tarball. `tests/mcp-parity.test.ts` holds the refusals, the
+positional binding and the error envelope on both transports, with and without the start gate.
 
 **At `0.19.0` nothing this workload implements changes.** The session store, its error codes, the
 host ports and every exported type are as at `0.18.0`; the record format stays 2, and the bundled
