@@ -38,6 +38,10 @@ internal sealed record IssuerSettings(
     /// <summary>The issuer's own session lasts 8 hours from sign-in and does not slide.</summary>
     internal static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(8);
 
+    /// <summary>A refresh-token chain ends 8 hours after the sign-in that started it, however often
+    /// it is refreshed (I-K4): the same instant the issuer session ends.</summary>
+    internal static readonly TimeSpan RefreshTokenLifetime = SessionLifetime;
+
     /// <summary>An enrolment ticket works for 15 minutes (I-K3).</summary>
     internal static readonly TimeSpan TicketLifetime = TimeSpan.FromMinutes(15);
 

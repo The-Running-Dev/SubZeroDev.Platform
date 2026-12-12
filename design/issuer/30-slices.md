@@ -69,7 +69,7 @@ Acceptance:
 Out of scope: recovery codes; the administrator's reset is the recovery path (K4).
 
 ## K4 — Refresh tokens last 8 hours, and a reset ends every session
-Status: todo
+Status: done
 Delivers: `offline_access` with reference refresh tokens, fixed 8-hour expiry, the revocation endpoint, the 8-hour issuer session, `ResetAsync`.
 Touches: `src/SubZeroDev.Platform.Issuer`, its tests.
 Depends on: K3

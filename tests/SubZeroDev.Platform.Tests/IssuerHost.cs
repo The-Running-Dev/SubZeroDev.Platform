@@ -98,6 +98,8 @@ internal sealed class IssuerHost : IAsyncDisposable
     internal const string ClientId = "app";
     internal const string RedirectUri = "https://app.test/callback";
     internal const string ProtectedPath = "/protected";
+    internal const string DefaultScope = "openid profile";
+    internal const string OfflineScope = "openid profile offline_access";
 
     private static readonly X509Certificate2 Certificate = CreateCertificate();
 
@@ -243,9 +245,9 @@ internal sealed class IssuerHost : IAsyncDisposable
 
     /// <summary>Runs code + PKCE S256 from the authorize request to the token response, signing in
     /// with <paramref name="name"/>, <paramref name="password"/> and the next authenticator code.</summary>
-    internal async Task<JsonElement> SignInAsync(string name, string password)
+    internal async Task<JsonElement> SignInAsync(string name, string password, string scope = DefaultScope)
     {
-        var (verifier, fields) = await BeginSignInAsync();
+        var (verifier, fields) = await BeginSignInAsync(scope);
         fields["name"] = name;
         fields["password"] = password;
 
@@ -263,12 +265,12 @@ internal sealed class IssuerHost : IAsyncDisposable
 
     /// <summary>Starts code + PKCE S256: the authorize request, and the sign-in page it sends the
     /// browser to. Returns the verifier and the page's hidden fields.</summary>
-    internal async Task<(string Verifier, Dictionary<string, string> Fields)> BeginSignInAsync()
+    internal async Task<(string Verifier, Dictionary<string, string> Fields)> BeginSignInAsync(string scope = DefaultScope)
     {
         var verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
         var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
 
-        using var authorize = await Client.GetAsync(AuthorizeUri(challenge));
+        using var authorize = await Client.GetAsync(AuthorizeUri(challenge, scope: scope));
         Assert.Equal(HttpStatusCode.Redirect, authorize.StatusCode);
         var signInPage = Resolve(authorize.Headers.Location!);
         Assert.Equal("/account/sign-in", signInPage.AbsolutePath);
@@ -302,6 +304,35 @@ internal sealed class IssuerHost : IAsyncDisposable
         return JsonDocument.Parse(body).RootElement.Clone();
     }
 
+    /// <summary>A refresh-token grant. Returns the status and the body.</summary>
+    internal async Task<(HttpStatusCode Status, JsonElement Body)> RefreshAsync(string refreshToken)
+    {
+        using var response = await Client.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token",
+            ["refresh_token"] = refreshToken,
+            ["client_id"] = ClientId,
+        }));
+        return (response.StatusCode, JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.Clone());
+    }
+
+    /// <summary>Whether an authorize request goes straight back to the client with a code, as it
+    /// does while the browser's issuer session lasts, rather than to the sign-in page.</summary>
+    internal async Task<bool> SessionAuthorizesAsync()
+    {
+        var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(Base64Url(RandomNumberGenerator.GetBytes(32)))));
+        using var authorize = await Client.GetAsync(AuthorizeUri(challenge));
+        Assert.Equal(HttpStatusCode.Redirect, authorize.StatusCode);
+        var location = Resolve(authorize.Headers.Location!);
+        if (location.AbsoluteUri.StartsWith(RedirectUri, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        Assert.Equal("/account/sign-in", location.AbsolutePath);
+        return false;
+    }
+
     /// <summary>A GET of the protected route, with the token if one is given.</summary>
     internal async Task<HttpStatusCode> ProtectedAsync(string? token)
     {
@@ -319,14 +350,15 @@ internal sealed class IssuerHost : IAsyncDisposable
         string? challenge,
         string clientId = ClientId,
         string redirectUri = RedirectUri,
-        string method = "S256")
+        string method = "S256",
+        string scope = DefaultScope)
     {
         var query = new Dictionary<string, string?>
         {
             ["client_id"] = clientId,
             ["redirect_uri"] = redirectUri,
             ["response_type"] = "code",
-            ["scope"] = "openid profile",
+            ["scope"] = scope,
             ["state"] = "k2-state",
         };
         if (challenge is not null)
