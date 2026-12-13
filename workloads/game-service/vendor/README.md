@@ -6,7 +6,7 @@ Two packed npm tarballs, declared as `file:` dependencies in
 | Tarball | Built from |
 |---|---|
 | `subzerodev-service-contract-0.15.0.tgz` | `SubZeroDev.ServiceContract`, `npm pack` of `main` at [`c76cbcc`](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/commit/c76cbcc88ac500fb6c4a3cfb649ded991c831a97) ([ServiceContract #28](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/pull/28)); sha256 `b4f0d0044bf2a0acc5c308053eda503414622abad78155a9446c5d0e6fbb5927` |
-| `the-running-dev-game-engine-0.19.0.tgz` | `SubZeroDev.GameEngine`, the `0.19.0` release candidate, commit `0716ae79def527d009c5993dad1d0edace1d4e5a`, the archive the engine's release validation run `48862745622` packed and recorded (byte-identical to the copy vendored in `SubZeroDev.ServiceContract`); sha256 `614a5e276495420ff72133c4d5447736c93c33cca1363391c27fe6d01dffadbf` |
+| `the-running-dev-game-engine-0.19.0.tgz` | `SubZeroDev.GameEngine` `0.19.0`, published on 2026-12-11 from tag `v0.19.0` at `466ae4d` ([GameEngine #773](https://github.com/The-Running-Dev/SubZeroDev.GameEngine/pull/773)). Vendored before publication as the archive the release validation run `48862745622` packed from candidate commit `0716ae79def527d009c5993dad1d0edace1d4e5a`; the publish run re-verified that digest, so this file is the published archive byte for byte (and byte-identical to the copy vendored in `SubZeroDev.ServiceContract`); sha256 `614a5e276495420ff72133c4d5447736c93c33cca1363391c27fe6d01dffadbf` |
 
 **Neither package is published to a public registry yet.** The `@subzerodev` npm organisation is
 still unreserved — [Platform issue #81](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/81)
@@ -84,10 +84,10 @@ bumps: `0.15.0` and `0.14.0` touched only content composition and kinds; the `0.
 changes (`revision`, `initialization`, profile `kindData`) landed in #353 and are recorded in
 `design/d5/90-decisions.md`.
 
-**The engine tarball is a release candidate, not yet a published release.** The engine's release
-workflow runs this workload against the exact archive it is about to publish, so the archive is
-vendored first. Publishing `0.19.0` re-packs the tagged commit and refuses unless the digest
-matches, so once published this file is the published archive byte for byte. The contract tarball is
-still unpublished (above). Its digest is not reproducible across checkouts: the content contract's
+**The engine tarball is vendored before it is published.** The engine's release workflow runs
+this workload against the exact archive it is about to publish, so each version's archive is
+vendored as a release candidate first. Publishing re-packs the tagged commit and refuses unless the
+digest matches, so once published the vendored file is the published archive byte for byte. `0.19.0`
+was published on 2026-12-11 with the digest above. The contract tarball is still unpublished (above). Its digest is not reproducible across checkouts: the content contract's
 generated definition names carry a structure hash that differs between builds of the same commit,
 with identical bodies. The digest above is the pack of the merged commit, and is the identity.
