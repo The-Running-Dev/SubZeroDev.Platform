@@ -63,7 +63,8 @@ internal static class IssuerKeyRing
         }
         catch (CryptographicException exception)
         {
-            throw new IssuerKeyRingException("The machine's certificate store cannot be opened.", exception);
+            throw new IssuerKeyRingException(
+                $"The machine's certificate store cannot be opened, so the certificate with thumbprint {thumbprint} cannot be found.", exception);
         }
 
         var found = store.Certificates.Find(X509FindType.FindByThumbprint, thumbprint, validOnly: false);
