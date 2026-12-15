@@ -29,7 +29,8 @@ internal sealed record IssuerSettings(
     string DataDirectory,
     string Audience,
     string BearerProvider,
-    IReadOnlyList<IssuerClientSettings> Clients)
+    IReadOnlyList<IssuerClientSettings> Clients,
+    string? KeyProtectionCertificate = null)
 {
     internal const string SectionPath = "Platform:Issuer";
 
@@ -89,7 +90,22 @@ internal sealed record IssuerSettings(
             clients.Add(ReadClient(client));
         }
 
-        return new IssuerSettings(issuer, dataDirectory, audience, bearerProvider, clients);
+        return new IssuerSettings(issuer, dataDirectory, audience, bearerProvider, clients, ReadThumbprint(section["KeyProtectionCertificate"]));
+    }
+
+    private const string ThumbprintConstraint = "must be the 40 hexadecimal characters of a certificate's SHA-1 thumbprint";
+
+    /// <summary>The thumbprint of the machine certificate that protects the key ring, upper-case and
+    /// without the spaces a certificate viewer shows; null when unset or blank.</summary>
+    internal static string? ReadThumbprint(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var thumbprint = new string(value.Where(character => !char.IsWhiteSpace(character) && character != '\u200E').ToArray()).ToUpperInvariant();
+        return thumbprint.Length == 40 && thumbprint.All(Uri.IsHexDigit) ? thumbprint : throw Invalid("KeyProtectionCertificate", ThumbprintConstraint);
     }
 
     private static IssuerClientSettings ReadClient(IConfigurationSection client)

@@ -113,3 +113,16 @@ Acceptance:
 - K7.2 A `Browser` client's redirect URI still requires an exact match, port included.
 - K7.3 The package packs with its README, and the test host's end-to-end runs through the packed package's public surface only.
 Out of scope: publishing the release (owner go-ahead).
+
+## K8 — A machine certificate protects the key ring
+Status: done
+Delivers: an optional `KeyProtectionCertificate` setting and `IssuerLocation` member, so a service account and an administrator open one key ring.
+Touches: `src/SubZeroDev.Platform.Issuer`, its tests, its README.
+Depends on: K6
+Acceptance:
+- K8.1 A ring protected by a certificate opens for every holder of that certificate, and not without it.
+- K8.2 The thumbprint is normalised, a blank one means no certificate, and a bad one is a named configuration error.
+- K8.3 A certificate the machine does not hold is refused by name, by the host and by the administration tools.
+- K8.4 The issuer's own purpose protects and unprotects under a certificate ring.
+- K8.5 With no certificate configured, behaviour is unchanged.
+Out of scope: switching an existing ring in place (backup and restore does it); publishing the release (owner go-ahead).

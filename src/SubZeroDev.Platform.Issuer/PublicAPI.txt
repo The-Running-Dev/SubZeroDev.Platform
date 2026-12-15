@@ -38,6 +38,7 @@ enum SubZeroDev.Platform.Issuer.IssuerAdministrationError
   DataDirectoryMissing = 6
   HostRunning = 5
   InvalidName = 2
+  KeyProtectionCertificateUnavailable = 7
   NoSuchAccount = 1
   NotABackup = 4
   WrongPassphrase = 3
@@ -55,10 +56,11 @@ class SubZeroDev.Platform.Issuer.IssuerLocation : System.IEquatable`1[SubZeroDev
   Int32 GetHashCode()
   SubZeroDev.Platform.Issuer.IssuerLocation <Clone>$()
   System.String DataDirectory
+  System.String KeyProtectionCertificate
   System.String ToString()
   System.Uri Issuer
-  Void .ctor(System.String, System.Uri)
-  Void Deconstruct(System.String ByRef, System.Uri ByRef)
+  Void .ctor(System.String, System.Uri, System.String)
+  Void Deconstruct(System.String ByRef, System.Uri ByRef, System.String ByRef)
 class SubZeroDev.Platform.Issuer.KeyRotation : System.IEquatable`1[SubZeroDev.Platform.Issuer.KeyRotation]
   Boolean Equals(SubZeroDev.Platform.Issuer.KeyRotation)
   Boolean Equals(System.Object)

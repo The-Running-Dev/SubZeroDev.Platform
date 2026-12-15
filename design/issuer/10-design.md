@@ -72,8 +72,9 @@ All of the issuer's state lives in its **data directory**, which the host names:
   - OpenIddict's applications, authorizations and tokens;
   - the issuer's own two tables: **signing keys** and **enrolment tickets**.
 - **The key ring** is the ASP.NET Core Data Protection keys directory. It is protected with DPAPI
-  (current user) on Windows. Elsewhere only file permissions protect it, which is acceptable for
-  tests and CI only.
+  (current user) on Windows, or by a machine certificate when `KeyProtectionCertificate` names one
+  (service mode, where the host and the administration tools run as different accounts).
+  Elsewhere only file permissions protect it, which is acceptable for tests and CI only.
 
 ### What is protected at rest, and why
 

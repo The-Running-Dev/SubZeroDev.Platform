@@ -1,3 +1,4 @@
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
@@ -30,6 +31,24 @@ internal sealed class IssuerModule : IPlatformModule
     /// <inheritdoc/>
     public IReadOnlyCollection<ModuleName> DependsOn { get; } = [];
 
+    private static X509Certificate2? LoadKeyProtection(IssuerSettings settings)
+    {
+        if (settings.KeyProtectionCertificate is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return IssuerKeyRing.LoadCertificate(settings.KeyProtectionCertificate);
+        }
+        catch (IssuerKeyRingException exception)
+        {
+            throw new PlatformStartupException(HostStartupError.Configuration(
+                ConfigurationError.InvalidSetting($"{IssuerSettings.SectionPath}:KeyProtectionCertificate", exception.Message)));
+        }
+    }
+
     /// <inheritdoc/>
     public void Register(IServiceCollection services)
     {
@@ -48,8 +67,9 @@ internal sealed class IssuerModule : IPlatformModule
 
         // The host's Data Protection persists in the issuer's key ring, so a backup of the data
         // directory carries every key that protects something in it. On Windows the ring itself is
-        // protected for the current user.
-        IssuerKeyRing.Add(services, settings.KeyRingDirectory);
+        // protected for the current user, or by KeyProtectionCertificate when the operator names one
+        // (service mode: the host's account and the administrator open the same ring).
+        IssuerKeyRing.Add(services, settings.KeyRingDirectory, LoadKeyProtection(settings));
 
         services.AddIdentityCore<IssuerUser>(options =>
             {
