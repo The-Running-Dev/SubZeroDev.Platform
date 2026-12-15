@@ -7,6 +7,30 @@ session relitigates the same choice.
 
 None.
 
+### 2026-12-16 — A machine certificate can protect the key ring, for service mode
+
+Context: FileManager's service mode runs the host as `NT SERVICE\SubZeroDev.FileManager` and the
+administration tools as an administrator. Each account's DPAPI master key is its own, so neither
+can read what the other wrote. FileManager FM-49 chose a certificate used only for this.
+Proved before the change, on a Windows 11 VM with a throwaway Data Protection ring (not this
+package): an administrator creates a ring under a non-exportable `LocalMachine\My` certificate; the
+virtual service account and an ordinary local user, each granted read on the certificate's key, open
+it; an account with no grant is refused with "Keyset does not exist". The same ring under DPAPI
+could not be opened by a second account.
+Chosen: an optional `Platform:Issuer:KeyProtectionCertificate` (a thumbprint) and
+`IssuerLocation.KeyProtectionCertificate`. With one, the ring is protected with
+`ProtectKeysWithCertificate`, and the package reads the key before it starts, so a missing
+certificate or a key the account cannot use fails at once and names the thumbprint. Without one,
+behaviour is unchanged, so existing installs keep working.
+Rejected:
+- **Machine-scope DPAPI.** Already rejected above: any local process reads it.
+- **A password-protected PFX beside the ring.** The password has to live somewhere both accounts
+  read, which is the same problem again.
+- **Switching a ring in place.** A DPAPI ring and a certificate ring are different key
+  encryptions of the same keys. Moving between them goes through backup and restore, which already
+  re-protects every secret.
+Reversibility: cheap. The setting is optional and the ring format is Data Protection's own.
+
 ### 2026-12-12 — The host key source lives in Abstractions, and the issuer carries IdentityModel only transitively
 
 Context: K2 found two conflicts between the design and accepted invariants.

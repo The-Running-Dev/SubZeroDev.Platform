@@ -28,6 +28,7 @@ to `Host`, and set `Platform:Issuer:BearerProvider` to the same `<name>`.
 | `DataDirectory` | An absolute path holding the database (`issuer.db`) and key ring (`keys/`). Required. |
 | `Audience` | The single `aud` that access tokens carry. Required. |
 | `BearerProvider` | The bearer provider name that the in-process key source serves. Required. |
+| `KeyProtectionCertificate` | Optional SHA-1 thumbprint of a certificate with a private key in `LocalMachine\My`. When set, it protects the key ring in place of the current user's DPAPI, so a service account and an administrator open the same ring. Give `IssuerLocation` the same thumbprint. A ring created under DPAPI does not switch in place: back it up and restore it. |
 | `Clients:<clientId>:Kind` | `Browser` or `Native`. |
 | `Clients:<clientId>:RedirectUris:<n>` | Exact URIs. A `Native` client registers `http://127.0.0.1/...` or `http://[::1]/...` with no port, and may then use any port at sign-in (RFC 8252 §7.3). |
 | `Clients:<clientId>:PostLogoutRedirectUris:<n>` | Exact URIs. |

@@ -119,6 +119,7 @@ public enum IssuerAdministrationError
 | `DataDirectory` | Where the database and key ring live. Required. |
 | `Audience` | The single `aud` access tokens carry. Required. |
 | `BearerProvider` | The bearer provider name the host key source serves. Required. |
+| `KeyProtectionCertificate` | The SHA-1 thumbprint of a certificate with a private key in `LocalMachine\My`. Optional. When set, the key ring is protected by it, not by the current user's DPAPI, so every account that can use the private key opens the same ring. Spaces and case are ignored. A certificate that is missing, or whose key the account cannot use, fails start-up and names the thumbprint. |
 | `Clients:<clientId>:Kind` | `Browser` or `Native`. |
 | `Clients:<clientId>:RedirectUris:<n>` | Exact URIs. A `Native` client registers loopback URIs without a port. |
 | `Clients:<clientId>:PostLogoutRedirectUris:<n>` | Exact URIs. |

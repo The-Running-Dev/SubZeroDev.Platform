@@ -1,3 +1,4 @@
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +10,10 @@ namespace SubZeroDev.Platform.Issuer;
 /// <summary>Where an issuer's data lives, and the origin its links name.</summary>
 /// <param name="DataDirectory">The issuer's data directory, as <c>Platform:Issuer:DataDirectory</c> names it.</param>
 /// <param name="Issuer">The issuer's public origin, as <c>Platform:Issuer:Issuer</c> names it.</param>
-public sealed record IssuerLocation(string DataDirectory, Uri Issuer);
+/// <param name="KeyProtectionCertificate">The thumbprint of the machine certificate that protects the
+/// key ring, as <c>Platform:Issuer:KeyProtectionCertificate</c> names it; null for a ring protected
+/// for the current user. It must match the host's setting, or the ring cannot be opened.</param>
+public sealed record IssuerLocation(string DataDirectory, Uri Issuer, string? KeyProtectionCertificate = null);
 
 /// <summary>A one-time enrolment link.</summary>
 /// <param name="Link">The link to hand to the person enrolling.</param>
@@ -54,6 +58,10 @@ public enum IssuerAdministrationError
 
     /// <summary>The data directory does not exist.</summary>
     DataDirectoryMissing,
+
+    /// <summary>The key-protection certificate is not in the machine's personal store, or this
+    /// account cannot use its private key.</summary>
+    KeyProtectionCertificateUnavailable,
 }
 
 /// <summary>An administration operation was refused, for the named reason.</summary>
@@ -115,13 +123,27 @@ public sealed class IssuerAdministration : IAsyncDisposable
         var issuer = location.Issuer.AbsoluteUri.EndsWith('/') ? location.Issuer : new Uri(location.Issuer.AbsoluteUri + "/");
         var database = Path.Combine(location.DataDirectory, "issuer.db");
 
+        var thumbprint = IssuerSettings.ReadThumbprint(location.KeyProtectionCertificate);
+        X509Certificate2? certificate = null;
+        if (thumbprint is not null)
+        {
+            try
+            {
+                certificate = IssuerKeyRing.LoadCertificate(thumbprint);
+            }
+            catch (IssuerKeyRingException exception)
+            {
+                throw new IssuerAdministrationException(IssuerAdministrationError.KeyProtectionCertificateUnavailable, exception.Message);
+            }
+        }
+
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(time);
         services.AddDbContext<IssuerDbContext>(options => IssuerDbContext.Configure(options, database));
         services.AddIdentityCore<IssuerUser>().AddEntityFrameworkStores<IssuerDbContext>();
         services.AddOpenIddict().AddCore(core => core.UseEntityFrameworkCore().UseDbContext<IssuerDbContext>());
-        IssuerKeyRing.Add(services, IssuerSettings.KeyRingOf(location.DataDirectory));
+        IssuerKeyRing.Add(services, IssuerSettings.KeyRingOf(location.DataDirectory), certificate);
         var provider = services.BuildServiceProvider();
 
         try

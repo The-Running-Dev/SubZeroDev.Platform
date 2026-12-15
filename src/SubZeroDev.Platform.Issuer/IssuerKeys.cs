@@ -30,17 +30,73 @@ internal static class IssuerKeyRing
     /// <summary>The purpose stored issuer keys are protected under.</summary>
     internal const string Purpose = "SubZeroDev.Platform.Issuer.Keys.v1";
 
-    /// <summary>Persists Data Protection in <paramref name="directory"/>. On Windows the ring itself
-    /// is protected for the current user, so the administration tools run as the host's user.</summary>
-    internal static void Add(IServiceCollection services, string directory)
+    /// <summary>Persists Data Protection in <paramref name="directory"/>. With a
+    /// <paramref name="certificate"/> the ring is protected by it, so every account that can use its
+    /// private key opens the same ring (a service account and an administrator, in service mode).
+    /// Without one, on Windows, the ring is protected for the current user, so the administration
+    /// tools run as the host's user.</summary>
+    internal static void Add(IServiceCollection services, string directory, X509Certificate2? certificate = null)
     {
         var protection = services.AddDataProtection()
             .SetApplicationName(ApplicationName)
             .PersistKeysToFileSystem(new DirectoryInfo(directory));
-        if (OperatingSystem.IsWindows())
+        if (certificate is not null)
+        {
+            protection.ProtectKeysWithCertificate(certificate);
+        }
+        else if (OperatingSystem.IsWindows())
         {
             protection.ProtectKeysWithDpapi();
         }
+    }
+
+    /// <summary>Finds the key-protection certificate in the machine's personal store.</summary>
+    /// <param name="thumbprint">The certificate's SHA-1 thumbprint, as <see cref="IssuerSettings"/> normalises it.</param>
+    /// <exception cref="IssuerKeyRingException">No such certificate, or this account cannot use its
+    /// private key.</exception>
+    internal static X509Certificate2 LoadCertificate(string thumbprint)
+    {
+        using var store = new X509Store(StoreName.My, StoreLocation.LocalMachine);
+        try
+        {
+            store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
+        }
+        catch (CryptographicException exception)
+        {
+            throw new IssuerKeyRingException(
+                $"The machine's certificate store cannot be opened, so the certificate with thumbprint {thumbprint} cannot be found.", exception);
+        }
+
+        var found = store.Certificates.Find(X509FindType.FindByThumbprint, thumbprint, validOnly: false);
+        var certificate = found.Count == 1 ? found[0] : null;
+        if (certificate is null)
+        {
+            throw new IssuerKeyRingException(
+                $"No certificate with thumbprint {thumbprint} is in the machine's personal store.");
+        }
+
+        // Decrypting is what needs the private key: a certificate whose key this account cannot use
+        // would only fail later, on the first protected value. Say so now.
+        try
+        {
+            using var key = certificate.GetRSAPrivateKey();
+            if (key is null)
+            {
+                throw new IssuerKeyRingException(
+                    $"The certificate with thumbprint {thumbprint} has no private key.");
+            }
+
+            _ = key.KeySize;
+            key.Decrypt(key.Encrypt([1], RSAEncryptionPadding.OaepSHA1), RSAEncryptionPadding.OaepSHA1);
+        }
+        catch (CryptographicException exception)
+        {
+            certificate.Dispose();
+            throw new IssuerKeyRingException(
+                $"This account cannot use the private key of the certificate with thumbprint {thumbprint}.", exception);
+        }
+
+        return certificate;
     }
 }
 
