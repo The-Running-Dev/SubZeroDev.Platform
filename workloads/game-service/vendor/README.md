@@ -5,8 +5,8 @@ Two packed npm tarballs, declared as `file:` dependencies in
 
 | Tarball | Built from |
 |---|---|
-| `subzerodev-service-contract-0.17.0.tgz` | `SubZeroDev.ServiceContract`, `npm pack` of `main` at [`6f3a1c3`](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/commit/6f3a1c39546aceb12d4eb1e4cd86bc6f8945e8e7) ([ServiceContract #30](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/pull/30)); sha256 `35fb6f7a612d63f748a9a83cce89ecb46645c182a30506416fa44c08b183b1c8` |
-| `the-running-dev-game-engine-0.19.2.tgz` | `SubZeroDev.GameEngine` `0.19.2` release candidate, commit [`cefcb90`](https://github.com/The-Running-Dev/SubZeroDev.GameEngine/commit/cefcb908edc768496ef48425ca6d3cb29a6ae35f), not yet published: the archive the release validation run `49423401787` packed, which publishing re-verifies (and byte-identical to the copy vendored in `SubZeroDev.ServiceContract`); sha256 `85bc25f09da2f5ce9f17062b3190d1e4d3c7153e7e2443ab744e9db9471d0624` |
+| `subzerodev-service-contract-0.18.0.tgz` | `SubZeroDev.ServiceContract`, `npm pack` of `main` at [`ade6496`](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/commit/ade64968f5d6e3e4f38fceb4262b1c17db233374) ([ServiceContract #31](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/pull/31)); sha256 `ca777bdc7054ec63eb366faf970576037d0a10b902869b03a23299d923ef665d` |
+| `the-running-dev-game-engine-0.19.3.tgz` | `SubZeroDev.GameEngine` `0.19.3` release candidate, commit [`004d7dd`](https://github.com/The-Running-Dev/SubZeroDev.GameEngine/commit/004d7dd279188914c4475088c1ed35dcf0b4a569), not yet published: the archive the release validation run `49784994351` packed, which publishing re-verifies (and byte-identical to the copy vendored in `SubZeroDev.ServiceContract`); sha256 `10b50f8e095acb2829cadb78f728dd41841b010ea1eeefe50c72b61e38a91f79` |
 
 **Neither package is published to a public registry yet.** The `@subzerodev` npm organisation is
 still unreserved — [Platform issue #81](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/81)
@@ -30,12 +30,12 @@ Both tarballs are replaced wholesale on a version bump — never edited in place
 schedule.** `compose()` asserts the loaded contract's recorded `engineVersion` against
 `ENGINE_VERSION`, resolved from whichever engine package is actually installed
 (`20-contract.md`, "the artifact cannot claim a version the resolved engine does not have").
-`SubZeroDev.ServiceContract` generates its `0.17.0` contract against the engine's `0.19.2`, so both
+`SubZeroDev.ServiceContract` generates its `0.18.0` contract against the engine's `0.19.3`, so both
 pins move together in this bump.
 
-**At `0.19.2` nothing this workload implements changes.** It is a patch: `world-graph` content
-validation now rejects a placement rule naming an unknown terrain or zone id. Contract `0.17.0`
-differs from `0.16.0` only in `engineVersion`. The adapter, migrations and conformance allowlist are
+**At `0.19.3` nothing this workload implements changes.** It is a patch: a simulation `end_week`
+refusal now carries `details` naming the planned action that caused it. Contract `0.18.0`
+differs from `0.17.0` only in `engineVersion`. The adapter, migrations and conformance allowlist are
 untouched.
 
 **At contract `0.15.0` the `create-session` request narrows `kindProfileData`** beside the
@@ -90,7 +90,7 @@ changes (`revision`, `initialization`, profile `kindData`) landed in #353 and ar
 **The engine tarball is vendored before it is published.** The engine's release workflow runs
 this workload against the exact archive it is about to publish, so each version's archive is
 vendored as a release candidate first. Publishing re-packs the tagged commit and refuses unless the
-digest matches, so once published the vendored file is the published archive byte for byte. `0.19.2`
+digest matches, so once published the vendored file is the published archive byte for byte. `0.19.3`
 is vendored as a candidate and is not published yet. The contract tarball is still unpublished (above). Its digest is not reproducible across checkouts: the content contract's
 generated definition names carry a structure hash that differs between builds of the same commit,
 with identical bodies. The digest above is the pack of the merged commit, and is the identity.
