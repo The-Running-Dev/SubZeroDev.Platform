@@ -17,7 +17,7 @@ What this workload owns:
   (ES256 only), a username-only user profile, the passkey and recovery-code required actions, the
   browser flow, the stored-event settings, the session lifetimes, the mail server, and the clients.
 - `realm/operators.json`: the operators realm as code (see *The operators realm*). It follows
-  `members.json` in everything but its clients (`dashboard`, the assistants' `claude`,
+  `members.json` in everything but its clients (`dashboard`, the licensing server's `licensing`, the assistants' `claude`,
   `chatgpt` and `codex`, and the owner's `game-owner`) and its one client scope, `dashboard:read`.
 - `src/cli.ts`: `configure` makes a Keycloak match the definitions, then checks them. `check`
   reports every difference that matters for sign-in safety. Both take every realm, or one with
@@ -489,6 +489,15 @@ Its own client is `dashboard`: confidential, standard flow only, PKCE S256, no o
 no game audience. Keycloak generates its secret; the secret is never in the definition and is read
 through the admin API by whoever deploys the Dashboard, which signs in here since S37.
 
+`licensing` is how the SubZeroDev licensing server signs its operators in (decided 2026-12-18). It is
+`dashboard`'s shape: confidential, standard flow only, PKCE S256, no consent and no offline session,
+`basic` as its only scope and no optional one, so it never receives the MCP or the game audience. Its
+redirect is the fixed `https://licensing.subzerodev.com/sign-in/callback`; it is not a placeholder
+because the server has one deployment. Keycloak generates its secret, which is never in the
+definition. After `npm run cli -- configure`, the owner reads the secret through the admin API and
+enters it, with the issuer `https://id.subzerodev.com/realms/operators` and the client id `licensing`, on
+the licensing server's `/settings` page. The server matches the operator by the token's `sub`.
+
 `game-owner` is how the owner reaches game-service (decided 2026-12-04, G4 S12). It is public,
 standard flow only, PKCE S256, asks no consent and holds no offline session, and its redirect is the
 loopback `IDP_GAME_CLI_REDIRECT`, as for members' `game-cli`. It is the only operators client whose
@@ -809,6 +818,10 @@ link asking for that one action.
 - an invited operator signs in to `dashboard` with a passkey. The ES256 token's `kid` is in the
   operators key set and not the members one, its `iss` is the operators issuer, its `sub` is the
   account's id, and it carries no game audience. The ID token carries no address;
+- an invited operator signs in to `licensing` with a passkey: the token's `iss` is the operators issuer,
+  its `sub` is the account's id, its `azp` is `licensing`, there is no address and no `dashboard:read`;
+  the client is refused without its secret, with `offline_access` or `dashboard:read` (`invalid_scope`)
+  and from another redirect address;
 - a recovery code signs the operator in once; a foreign passkey and a wrong client secret are refused;
 - `dashboard` cannot ask for an offline session (`invalid_scope`);
 - nothing crosses between the realms: neither holds the other's accounts or clients, a member cannot
