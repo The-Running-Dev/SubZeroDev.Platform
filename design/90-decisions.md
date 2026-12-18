@@ -1,0 +1,59 @@
+# Decision log
+
+Append-only. Newest at the top. The rejected alternatives are the point — without them, every future session relitigates the same choice.
+
+Once the entries pass 64 KiB, `node tools/decisions.ts --rotate` moves the oldest word for word into `design/decisions/` and lists every entry in an `## Index` here; `--show "<words>"` prints an archived one.
+
+### 2026-12-17 — The first G5 boot migrates every existing pack to `public`
+**Context:** G4 packs have no visibility (red-team F10). They must stay discoverable and playable for the same members, and saves must still resolve and replay.
+**Chosen (Recommendation):** the migration inserts one `public` visibility row per existing pack and touches no pointer, epoch, session or ledger row. Every viewer is then in the base class.
+**Rejected:** defaulting absent rows to `public` at read time (a missing row would hide a bug), and `private` (breaks every existing player).
+**Reversibility:** one-way in practice once members change a visibility; the migration itself rewrites nothing.
+
+### 2026-12-17 — The usage page reads the ledger by the gate's own month rule
+**Context:** Red-team F11 flagged the in-memory ledger `count`, which has no month filter.
+**Chosen (Recommendation):** a new `startsThisMonth` read over `session_start` rows with the UTC-month rule; the in-memory store gets the same filter. Live packs and limits are the gate's own reads.
+**Rejected:** the all-time in-memory helper, and a counter table (a second source of truth for G4's metering feed).
+**Reversibility:** easy; a read path only.
+
+### 2026-12-17 — Visibility, named members and the owner's play
+**Context:** The brief says named players are "named by account" and the owner sees every pack.
+**Chosen (Recommendation):** named accounts are stored and compared as `OwnerKey` pairs. The owner's operator routes list every pack; the owner's own play follows the owner's own audience and is never widened. How a member learns another member's pair is an Owner question, not settled here.
+**Rejected:** a handle or invitation scheme (undecided identity territory), and widening the owner's play (makes the owner's experience differ from a member's in the same position).
+**Reversibility:** the pair is the stable key; a handle can be layered on later.
+
+### 2026-12-17 — Deprecation is a label table, outside the lane
+**Context:** Red-team F8 (not sustained). Invariant 133 forbids updating version rows; deprecation only labels.
+**Chosen (Recommendation):** a `version_label` table. A label changes no resolution, pointer or eligibility, so it takes a change sequence but no lane slot or snapshot swap. A deprecated version stays startable, runnable and pinnable.
+**Rejected:** a column on `pack_version` (violates 133), and a label that withdraws the version from new games (the brief forbids it).
+**Reversibility:** easy.
+
+### 2026-12-17 — An unlisted-only campaign is hidden but startable
+**Context:** Red-team F9. A campaign whose only provider is an unlisted pack.
+**Chosen (Owner ruling):** absent from both catalogue listings and from `list-campaigns`, and playable by anyone with its campaign id. The session layer is built per request on the listed registry for `list-campaigns` alone and on the startable registry for every other operation.
+**Rejected:** visible in the listing (not unlisted), and unstartable (the brief says an unlisted pack reaches every player as a public one does).
+**Reversibility:** moderate; it changes what clients can discover.
+
+### 2026-12-17 — A narrowing that would break a member's game is refused
+**Context:** Red-team F5. Revoking a pack can leave an excluded member with an engine-invalid fallback.
+**Chosen (Owner ruling):** the change is refused `visibility_conflict`, naming the affected members and the conflict, and the previous visibility stays in force. A recomputation that withdraws a campaign is not a conflict. Detail about classes the requester is not in is a count only (Recommendation).
+**Rejected:** committing and falling back silently, and committing then pausing.
+**Reversibility:** easy to relax.
+
+### 2026-12-17 — A pin never reorders precedence
+**Context:** Red-team F7, a brief conflict. G4 orders providers by latest publish sequence.
+**Chosen (Owner ruling):** a pack's precedence is its highest publish sequence, derived. Pin, unpin, rollback, visibility change and label never move it. Publishing while pinned takes a new precedence and leaves the pin as current.
+**Rejected:** a pin that takes a new sequence (one member's pin would reorder competing providers across accounts).
+**Reversibility:** moderate; it fixes cross-account behaviour.
+
+### 2026-12-17 — Eager visible-set classes
+**Context:** Share lists could multiply resolutions beyond the premises' bound (F3), and the owner is unavailable to the engine's channel (F1).
+**Chosen (Owner ruling):** at each commit, resolve once per distinct class and validate each new ordered list once. Class pointers are persisted only where they differ from the base. Accounts named nowhere share the base class. The channel and registry are built per request from one snapshot and the authenticated viewer. The pause stays campaign-wide for every class, as in G4 (F6), and every request reads one snapshot at entry (F2).
+**Rejected:** lazy resolution at a viewer's first request; per-request resolution with nothing stored; a pause scoped to a class; a per-viewer stored epoch for every account; finding the owner by session id in the channel; visibility on each version.
+**Reversibility:** moderate; class pointers are derived from audience rows and can be dropped and rebuilt.
+
+## Open
+- How a member names another member (design *Open questions* 1). Owner question.
+- Whether a take-down can be lifted (inherited from G4, unbuilt). Owner question.
+- Where `list-campaigns` can be told apart from other operations at composition (design *Open questions* 3). Implementation check.
+- Where a pack's title and author come from for search. Settled by reading the engine's pack format.
