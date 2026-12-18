@@ -4,6 +4,29 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 Once the entries pass 64 KiB, `node tools/decisions.ts --rotate` moves the oldest word for word into `design/decisions/` and lists every entry in an `## Index` here; `--show "<words>"` prints an archived one.
 
+### 2026-12-18 — The licensing server signs operators in through an operators client of its own, `licensing`
+
+Context: the SubZeroDev licensing server (its own repository) now has an operator console and a global
+tool that sign in through any OpenID server its owner configures on the server's `/settings` page.
+SubZeroDev's own operators sign in at `https://id.subzerodev.com/realms/operators`, which has no client
+for it. The server is a confidential web client: it holds a secret, and it needs only the operator's
+subject and issuer.
+Chosen: a fifth operators client, `licensing`, the same as `dashboard` in every setting that matters
+(confidential, standard flow only, PKCE S256, no consent, no offline session, `fullScopeAllowed` false,
+`basic` as its only scope), with no optional scopes, so no token it receives names the MCP or game
+audience. Its redirect is the fixed `https://licensing.subzerodev.com/sign-in/callback`, like the
+assistants' vendor callbacks: the server has one deployment and no local twin in this repository, so
+there is no `${…}` placeholder and the owner sets no environment variable for it. Keycloak generates the
+secret; it is never in the definition. The owner runs `configure`, reads the secret through the admin
+API, and enters it on the server's `/settings` page.
+Rejected: **reusing `dashboard`**, which would give the licensing server the Dashboard's secret and
+redirect and make one revocation take down both. **A public client**, which holds no secret and so
+leaves the code exchange unauthenticated against a server that can keep one. **A placeholder redirect
+like `${DASHBOARD_REDIRECT}`**, which adds an environment setting to every `configure` run for a value
+that never differs. **The members realm**, which holds players, not operators.
+Reversibility: cheap. The client is one definition entry `configure` creates and removes; moving the
+server to another address is a one-line edit of its redirect.
+
 ### 2026-12-17 — The first G5 boot migrates every existing pack to `public`
 **Context:** G4 packs have no visibility (red-team F10). They must stay discoverable and playable for the same members, and saves must still resolve and replay.
 **Chosen (Recommendation):** the migration inserts one `public` visibility row per existing pack and touches no pointer, epoch, session or ledger row. Every viewer is then in the base class.
