@@ -231,52 +231,27 @@ export type NonGoal = {
  * The active brief's Non-goals section, hand-authored: the brief's prose is
  * not machine-parseable the way 30-slices.md's headings are, and the list is
  * closed — closing a non-goal is a brief amendment, not something a slice
- * merge changes. These are G4's (design/00-brief.md § Non-goals), titled by
+ * merge changes. These are G5's (design/00-brief.md § Non-goals), titled by
  * each bullet's bold lead; whoever writes the next effort's brief replaces
  * them in the same change that adds its ledger. roadmapData.test.ts fails if
  * the titles and the active brief's bold leads differ.
  */
 const briefNonGoals: readonly NonGoal[] = [
   {
-    title: "An approval step before a member's pack goes live",
-    reason: "Closed. Validation is the only gate.",
+    title: "A catalogue anyone can browse without signing in",
+    reason: "Closed. Only signed-in members browse it.",
   },
   {
-    title: "Plans, tiers and billing",
-    reason:
-      "Closed. Quota limits are one default plus per-account overrides. No plan or tier is defined, and the billing question stays undecided.",
-  },
-  {
-    title: "Changing Adventures' own publishing path or its repository",
-    reason:
-      "Closed. The game service hosts Adventures' content; Adventures' API keeps its own catalogue.",
+    title: "Deprecation that stops play",
+    reason: "Closed. A deprecated version stays fully playable.",
   },
   {
     title: "A raw-state endpoint, under any name",
-    reason: "Closed, and inherited unchanged from G1–G3.",
+    reason: "Closed, and inherited unchanged from G1–G4.",
   },
   {
     title: "Multiplayer, white-label and AI-assisted authoring",
-    reason:
-      "Still deferred. Community modding is no longer deferred: a member's pack may do whatever validation allows.",
-  },
-  {
-    title: "Per-pack visibility",
-    reason:
-      "Closed. No private, unlisted or named-player packs. A live pack reaches everyone on the campaign it touches.",
-  },
-  {
-    title: "A catalogue players browse or search",
-    reason: "Closed by the brief.",
-  },
-  {
-    title: "A page where members see their own usage or quota",
-    reason: "Closed. A refusal still says which limit was reached.",
-  },
-  {
-    title:
-      "Members pinning, rolling back or deprecating their own pack versions",
-    reason: "Closed by the brief.",
+    reason: "Still deferred.",
   },
 ];
 
