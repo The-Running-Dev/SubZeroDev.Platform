@@ -1,11 +1,13 @@
 name: Container
 
-# Builds, smoke-tests and publishes Platform's two images to GHCR through the shared container
+# Builds, smoke-tests and publishes Platform's three images to GHCR through the shared container
 # workflow, then deploys them through the Infra repository's deploy workflow. Pull requests build and
 # smoke-test both images and push nothing.
 #
 #   platform-game-edge     the edge (workloads/game-edge), one image for both edge stacks
 #   platform-game-service  game-service (workloads/game-service)
+#   platform-identity-invites  the invitation service (workloads/identity-provider); built and
+#                          published here, deployed with the identity-provider stack, not by this workflow
 #
 # Two stacks deploy from this repository, each behind its own switch (repository variables that
 # deploy/<root> writes, so neither deploys before its stack exists):
@@ -17,7 +19,7 @@ name: Container
 # INFRA_DISPATCH_APP_CLIENT_ID and INFRA_DISPATCH_APP_KEY (production environment), which can start that workflow and nothing else. Each
 # deploy waits for the stack's /health/deployed to report this commit.
 #
-# The checks to require are `edge / Result` and `service / Result`.
+# The checks to require are `edge / Result`, `service / Result` and `invites / Result`.
 
 on:
   push:
@@ -95,6 +97,33 @@ jobs:
         --read-only
         --tmpfs=/tmp:uid=1000,gid=1000,mode=0700
         --tmpfs=/run/game-service:uid=1000,gid=1000,mode=0700
+        --cap-drop=ALL
+        --security-opt=no-new-privileges:true
+
+  invites:
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: The-Running-Dev/GitHub-ActionTemplates/.github/workflows/container.yml@v1
+    with:
+      image-name: platform-identity-invites
+      dockerfile: workloads/identity-provider/Dockerfile
+      context: workloads/identity-provider
+      target: runtime
+      tags: sha latest
+      # No Keycloak answers at this address, so the smoke test checks liveness, which needs none. Both
+      # secrets are throwaway values that reach nothing.
+      smoke-env: |
+        KC_BASE_URL=http://127.0.0.1:9
+        INVITE_CLIENT_SECRET=smoke-client-secret
+        INVITE_API_SECRET=smoke-invite-secret-that-reaches-nothing-at-all
+      smoke-port: "8080"
+      smoke-path: /livez
+      smoke-options: |
+        --read-only
+        --volume=/var/lib/invites
         --cap-drop=ALL
         --security-opt=no-new-privileges:true
 

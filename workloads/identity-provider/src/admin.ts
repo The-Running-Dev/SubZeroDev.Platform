@@ -1,6 +1,7 @@
 /**
  * A minimal Keycloak admin REST client. It signs in to the master realm's `admin-cli` with the
- * operator credentials it is given and re-authenticates before the 60 s admin token expires.
+ * operator credentials it is given, or as a realm's service account with its client credentials (the
+ * invitation service), and re-authenticates before the 60 s admin token expires.
  * Nothing here is realm-specific; `realm.ts` owns what the realm should contain.
  *
  * Every request, the token request included, has a deadline that covers reading the answer, so a
@@ -14,8 +15,15 @@
 export interface AdminConnection {
   /** Keycloak's public base URL, e.g. `http://localhost:8180` (the configured hostname). */
   baseUrl: string;
-  username: string;
-  password: string;
+  /** The master realm's admin, signed in through `admin-cli` (the owner's CLI). */
+  username?: string;
+  password?: string;
+  /**
+   * A service account instead: the client's own realm and secret, signed in with the client-credentials
+   * grant. The invitation service uses this, so it holds only what its client was granted, never the
+   * master admin.
+   */
+  client?: { realm: string; id: string; secret: string };
   /** How long a 503 from a Keycloak still bootstrapping is retried; default 120 s. */
   bootstrapWaitMs?: number;
   /** The deadline for one request, from sending it to reading the whole answer; default 30 s. */
@@ -135,30 +143,30 @@ export class KeycloakAdmin {
       let status: number;
       let text: string;
       let after: string | null;
+      const { client } = this.connection;
       try {
-        const response = await fetch(`${this.baseUrl}/realms/master/protocol/openid-connect/token`, {
+        const response = await fetch(`${this.baseUrl}/realms/${encodeURIComponent(client?.realm ?? "master")}/protocol/openid-connect/token`, {
           method: "POST",
           headers: { "content-type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({
-            grant_type: "password",
-            client_id: "admin-cli",
-            username: this.connection.username,
-            password: this.connection.password,
-          }),
+          body: new URLSearchParams(
+            client
+              ? { grant_type: "client_credentials", client_id: client.id, client_secret: client.secret }
+              : { grant_type: "password", client_id: "admin-cli", username: this.connection.username ?? "", password: this.connection.password ?? "" },
+          ),
           signal: AbortSignal.timeout(this.timeoutMs),
         });
         status = response.status;
         after = response.headers.get("retry-after");
         text = await response.text();
       } catch (e) {
-        throw new NoAnswerError("POST", "master token", e);
+        throw new NoAnswerError("POST", `${client?.realm ?? "master"} token`, e);
       }
       if (status === 503 && Date.now() < deadline) {
         const ms = retryAfterMs(after);
         await sleep(Math.min(ms !== undefined && ms > 0 ? ms : 1000, 5000));
         continue;
       }
-      if (status !== 200) throw new AdminError(status, "POST", "master token", text);
+      if (status !== 200) throw new AdminError(status, "POST", `${client?.realm ?? "master"} token`, text);
       this.token = { value: (JSON.parse(text) as { access_token: string }).access_token, at: Date.now() };
       return this.token.value;
     }
