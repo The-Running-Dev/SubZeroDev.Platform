@@ -284,10 +284,16 @@ It needs two values in the stack, and the first apply that carries it needs them
 
 1. Open an admin session and run `npm run cli -- configure --realm members`, which creates the
    `invite-service` client and grants its service account its roles; `check` passes once it holds them.
-2. Read the client's secret (Admin Console: realm `members`, Clients, `invite-service`, Credentials) and
-   put it in the var-file as `invite_client_secret`.
-3. Close the session with `apply`. It generates `invite_api_secret` and redeploys the stack, which
-   creates the two networks; Keycloak restarts once to join `admin`.
+   Open it from a checkout without the `invites` service: from one with it, the opening apply already
+   needs `invite_client_secret`, and it would redeploy the stack.
+2. Read the client's secret through the admin REST API (the admin console does not work through the
+   admin hostname): a `master` token for `bootstrap-admin` from `admin-cli`, then
+   `GET /admin/realms/members/clients?clientId=invite-service` for the client's `id`, then
+   `GET /admin/realms/members/clients/<id>/client-secret`, whose `value` it is. Put it in the var-file as
+   `invite_client_secret`.
+3. Close the session with `apply` from a checkout with the `invites` service. It generates
+   `invite_api_secret` and redeploys the stack, which creates the two networks; Keycloak restarts once to
+   join `admin`.
 4. `./deploy/tofu.ps1 identity-provider output -raw invite_api_secret` is the consumer's
    `PLATFORM_INVITES_SECRET`. Its `PLATFORM_INVITES_URL` is `http://identity-invites:8080`, once its API has
    joined `identity-invites`.
