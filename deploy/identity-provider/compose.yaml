@@ -36,7 +36,11 @@ services:
       - db
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.1@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332
+    # Keycloak 26.8.1 plus the members email theme (workloads/identity-provider/keycloak.Dockerfile, built
+    # and published by container.yml as platform-identity-keycloak). Its base is the stock image this line
+    # used to name, pinned by digest there; a new Keycloak version is a change to that file and a new
+    # digest here.
+    image: ghcr.io/the-running-dev/platform-identity-keycloak@sha256:cc45f844c0cb823798634e90252a563bca571753d258e5e0f4c181b933f22301
     restart: unless-stopped
     command:
       - start

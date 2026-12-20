@@ -16,9 +16,9 @@ and `https://id.subzerodev.com/realms/operators`, and the passkey relying-party 
 
 Every image is pinned by digest in `compose.yaml`, so nothing deploys this stack: there is no image
 variable, no deploy job and no GitHub setting. A new version is a change to `compose.yaml`, which an
-`apply` sends to Portainer. All but one are third-party; the invitation service's,
-`platform-identity-invites`, is built by this repository's `container.yml`, and a new one is the digest
-its Publish job prints.
+`apply` sends to Portainer. Two are built by this repository's `container.yml`: the invitation service's,
+`platform-identity-invites`, and Keycloak with the members email theme, `platform-identity-keycloak`
+(`workloads/identity-provider/keycloak.Dockerfile`). A new one of either is the digest its Publish job prints.
 
 The realms are not configured here. `npm run cli -- configure` in `workloads/identity-provider` writes
 them, from `realm/members.json` and `realm/operators.json`, during an admin session.
