@@ -202,7 +202,9 @@ describe("the invitation service", () => {
   });
 
   it("stops starting invitations at the daily limit, and keeps answering the ones already started", async () => {
-    let now = Date.parse("2026-12-20T12:00:00Z");
+    // From the real clock: the journal stamps each record with it, so a fixed date would stop
+    // counting once the wall clock passed it.
+    let now = Date.now();
     const { s, call } = await setup({ dailyLimit: 2, now: () => now });
     expect((await call("POST", "/invites", { requestId: "request-0001", email: "one@x.test" })).status).toBe(200);
     expect((await call("POST", "/invites", { requestId: "request-0002", email: "two@x.test" })).status).toBe(200);
