@@ -212,7 +212,7 @@
     {
       "clientId": "invite-service",
       "name": "Invitation service",
-      "description": "Service account the invitation service signs in as. It finds, creates and emails member accounts. Keycloak has no create-only role, so manage-users also lets it change or remove members; the service's own API exposes only invitations. Keycloak generates its secret.",
+      "description": "Service account the invitation service signs in as, to find, create and email member accounts. manage-users is the narrowest role that creates one. Keycloak generates its secret.",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
