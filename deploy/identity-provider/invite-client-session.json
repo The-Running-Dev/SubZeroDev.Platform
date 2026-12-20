@@ -3,6 +3,7 @@
   "Name": "Identity provider: invitation client",
   "LabelPrefix": "id-admin-",
   "BaseUrl": "https://{label}.subzerodev.com",
+  "Prepare": { "Command": [ "./deploy/tofu.ps1", "identity-provider", "init", "-input=false" ] },
   "Open": {
     "Command": [ "./deploy/tofu.ps1", "identity-provider", "apply", "-auto-approve", "-var", "admin_route={label}", "-var", "invite_client_secret=pending" ]
   },
