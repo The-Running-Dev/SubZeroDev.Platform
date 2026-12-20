@@ -7,15 +7,18 @@ and `https://id.subzerodev.com/realms/operators`, and the passkey relying-party 
 
 - the Portainer Git stack `identity-provider` (`compose.yaml` and `compose.tunnel.yaml`): Keycloak 26.8.1
   on its own PostgreSQL 17, a filtering proxy, the tunnel connector, and the scheduled backup's two
-  services (see "Backups"). Nothing is published on the host;
+  services (see "Backups"), and the invitation service (see "The invitation service"). Nothing is
+  published on the host;
 - a Cloudflare tunnel and the DNS record for `id.subzerodev.com`, which reaches only the proxy;
 - during an admin session only, a second hostname that reaches Keycloak itself (see "Admin sessions");
 - the database password (`POSTGRES_PASSWORD`, in `modules/app`) and Keycloak's bootstrap admin password
   (`admin_password`), generated once and kept in the encrypted state.
 
-Every image is third-party and pinned by digest in `compose.yaml`, so nothing deploys this stack: there is
-no image variable, no deploy job and no GitHub setting. A new version is a change to `compose.yaml`, which
-an `apply` sends to Portainer.
+Every image is pinned by digest in `compose.yaml`, so nothing deploys this stack: there is no image
+variable, no deploy job and no GitHub setting. A new version is a change to `compose.yaml`, which an
+`apply` sends to Portainer. All but one are third-party; the invitation service's,
+`platform-identity-invites`, is built by this repository's `container.yml`, and a new one is the digest
+its Publish job prints.
 
 The realms are not configured here. `npm run cli -- configure` in `workloads/identity-provider` writes
 them, from `realm/members.json` and `realm/operators.json`, during an admin session.
@@ -268,6 +271,29 @@ The `.dump` and `.dump.meta.json` are then what `backup --out` writes; the resto
 [`workloads/identity-provider`](../../workloads/identity-provider/README.md#restoring-the-realm-owner-only)
 takes them. The plaintext dump holds the realm's signing keys and every member's credentials: delete it
 when done.
+
+## The invitation service
+
+The `invites` service lets a consumer's admin page invite a member in one step
+([`workloads/identity-provider`](../../workloads/identity-provider/README.md), "The invitation service").
+It reaches Keycloak's admin API over `admin`, an internal network shared only with Keycloak, and is
+reached only over `identity-invites`, an internal network that a consumer's API joins by name. Its
+journal is the `invites` volume.
+
+It needs two values in the stack, and the first apply that carries it needs them in this order:
+
+1. Open an admin session and run `npm run cli -- configure --realm members`, which creates the
+   `invite-service` client and grants its service account its roles; `check` passes once it holds them.
+2. Read the client's secret (Admin Console: realm `members`, Clients, `invite-service`, Credentials) and
+   put it in the var-file as `invite_client_secret`.
+3. Close the session with `apply`. It generates `invite_api_secret` and redeploys the stack, which
+   creates the two networks; Keycloak restarts once to join `admin`.
+4. `./deploy/tofu.ps1 identity-provider output -raw invite_api_secret` is the consumer's
+   `PLATFORM_INVITES_SECRET`. Its `PLATFORM_INVITES_URL` is `http://identity-invites:8080`, once its API has
+   joined `identity-invites`.
+
+Until step 2 the plan fails, since `invite_client_secret` has no default. That is deliberate: the
+stack refuses to start the service without it, and the plan says so first.
 
 ## Open, and not settled here
 

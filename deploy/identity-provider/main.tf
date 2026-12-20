@@ -1,8 +1,8 @@
 # The identity-provider stack: Keycloak at id.subzerodev.com (decided 2026-11-27), through modules/app
 # of SubZeroDev.Infra. It creates the Portainer Git stack, a Cloudflare tunnel and the DNS record for
 # id.subzerodev.com, and, only while an admin session's route is set, a second hostname that reaches
-# Keycloak directly. Every image is third-party and pinned in compose.yaml, so nothing deploys this
-# stack: it has no image variable and writes no GitHub settings. Run through ./tofu.ps1; see README.md.
+# Keycloak directly. Every image is pinned in compose.yaml, so nothing deploys this stack: it has no
+# image variable and writes no GitHub settings. Run through ./tofu.ps1; see README.md.
 terraform {
   required_version = ">= 1.10"
 
@@ -68,6 +68,13 @@ resource "random_password" "bootstrap_admin" {
   special = false
 }
 
+# What the invitation service's callers present (compose.yaml, `invites`). Generated here so the owner can
+# read it for the consumer's stack (`tofu.ps1 identity-provider output -raw invite_api_secret`).
+resource "random_password" "invite_api" {
+  length  = 48
+  special = false
+}
+
 module "app" {
   source = "git::https://github.com/The-Running-Dev/SubZeroDev.Infra.git//modules/app?ref=v2.8.0"
 
@@ -84,12 +91,14 @@ module "app" {
   )
   public_route = "id"
 
-  image               = null  # third-party images only: no deploys, no GitHub environment or variables
+  image               = null  # images pinned in compose.yaml: no deploys, no GitHub environment or variables
   repository_settings = false # adventures-edge owns this repository's deploy settings
 
   generated = ["POSTGRES_PASSWORD"]
   secrets = {
     KC_BOOTSTRAP_ADMIN_PASSWORD = random_password.bootstrap_admin.result
+    INVITE_API_SECRET           = random_password.invite_api.result
+    INVITE_CLIENT_SECRET        = var.invite_client_secret
     BACKUP_ACCESS_KEY_ID        = var.backup_access_key_id
     BACKUP_SECRET_ACCESS_KEY    = var.backup_secret_access_key
   }
@@ -121,5 +130,11 @@ output "admin_url" {
 output "admin_password" {
   description = "Keycloak's bootstrap admin password, for KC_BOOTSTRAP_ADMIN_PASSWORD during an admin session."
   value       = random_password.bootstrap_admin.result
+  sensitive   = true
+}
+
+output "invite_api_secret" {
+  description = "The invitation service's caller secret, for the consumer's PLATFORM_INVITES_SECRET."
+  value       = random_password.invite_api.result
   sensitive   = true
 }
