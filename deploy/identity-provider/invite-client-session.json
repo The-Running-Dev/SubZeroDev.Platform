@@ -1,0 +1,72 @@
+{
+  "SchemaVersion": 1,
+  "Name": "Identity provider: invitation client",
+  "LabelPrefix": "id-admin-",
+  "BaseUrl": "https://{label}.subzerodev.com",
+  "Open": {
+    "Command": [ "./deploy/tofu.ps1", "identity-provider", "apply", "-auto-approve", "-var", "admin_route={label}", "-var", "invite_client_secret=pending" ]
+  },
+  "Close": {
+    "Command": [ "./deploy/tofu.ps1", "identity-provider", "apply", "-auto-approve" ],
+    "Verify": { "Url": "{baseUrl}", "Attempts": 4, "DelaySeconds": 10 }
+  },
+  "Variables": {
+    "adminPassword": { "Command": [ "./deploy/tofu.ps1", "identity-provider", "output", "-raw", "admin_password" ] },
+    "smtpPassword": { "Env": "IDP_SMTP_PASSWORD", "File": "~/.subzerodev/identity-provider-smtp.key", "Prompt": "Resend API key for no-reply@id-mail.subzerodev.com" },
+    "varFile": { "Env": "PLATFORM_IDENTITY_PROVIDER_TFVARS", "Value": "~/.subzerodev/identity-provider.tfvars.json" }
+  },
+  "Environment": {
+    "KC_BASE_URL": "{baseUrl}",
+    "KC_BOOTSTRAP_ADMIN_PASSWORD": "{adminPassword}",
+    "IDP_WEBAUTHN_RP_ID": "id.subzerodev.com",
+    "IDP_DASHBOARD_REDIRECT": "https://dashboard.subzerodev.com/auth/callback",
+    "IDP_DASHBOARD_MCP_AUDIENCE": "https://dashboard.subzerodev.com/mcp",
+    "IDP_SMTP_HOST": "smtp.resend.com",
+    "IDP_SMTP_PORT": "465",
+    "IDP_SMTP_SSL": "true",
+    "IDP_SMTP_STARTTLS": "false",
+    "IDP_SMTP_AUTH": "true",
+    "IDP_SMTP_USER": "resend",
+    "IDP_SMTP_PASSWORD": "{smtpPassword}",
+    "IDP_SMTP_FROM": "no-reply@id-mail.subzerodev.com",
+    "IDP_GAME_AUDIENCE": "https://game-api.subzerodev.com/",
+    "IDP_ADVENTURES_REDIRECT": "https://adventures-api.subzerodev.com/api/auth/members/callback",
+    "IDP_ADVENTURES_AUDIENCE": "https://adventures-api.subzerodev.com/"
+  },
+  "Steps": [
+    {
+      "Name": "Configure the members realm",
+      "Run": [ "npm", "run", "cli", "--", "configure", "--realm", "members" ],
+      "WorkingDirectory": "workloads/identity-provider"
+    },
+    {
+      "Name": "Get an admin token",
+      "Request": {
+        "Method": "POST",
+        "Url": "{baseUrl}/realms/master/protocol/openid-connect/token",
+        "Form": { "grant_type": "password", "client_id": "admin-cli", "username": "bootstrap-admin", "password": "{adminPassword}" },
+        "Save": { "Variable": "token", "Path": "access_token" }
+      }
+    },
+    {
+      "Name": "Find the invite-service client",
+      "Request": {
+        "Url": "{baseUrl}/admin/realms/members/clients?clientId=invite-service",
+        "Headers": { "Authorization": "Bearer {token}" },
+        "Save": { "Variable": "clientId", "Path": "[0].id", "Secret": false }
+      }
+    },
+    {
+      "Name": "Read the client secret",
+      "Request": {
+        "Url": "{baseUrl}/admin/realms/members/clients/{clientId}/client-secret",
+        "Headers": { "Authorization": "Bearer {token}" },
+        "Save": { "Variable": "clientSecret", "Path": "value" }
+      }
+    },
+    {
+      "Name": "Put it in the var-file",
+      "SetJson": { "Path": "{varFile}", "Key": "invite_client_secret", "Value": "{clientSecret}" }
+    }
+  ]
+}

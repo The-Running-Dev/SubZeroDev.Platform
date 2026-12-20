@@ -280,26 +280,37 @@ It reaches Keycloak's admin API over `admin`, an internal network shared only wi
 reached only over `identity-invites`, an internal network that a consumer's API joins by name. Its
 journal is the `invites` volume.
 
-It needs two values in the stack, and the first apply that carries it needs them in this order:
+It needs two values in the stack. One command does the whole first rollout, from this repository with
+Automation's checkout beside it:
 
-1. Open an admin session and run `npm run cli -- configure --realm members`, which creates the
-   `invite-service` client and grants its service account its roles; `check` passes once it holds them.
-   Open it from a checkout without the `invites` service: from one with it, the opening apply already
-   needs `invite_client_secret`, and it would redeploy the stack.
-2. Read the client's secret through the admin REST API (the admin console does not work through the
-   admin hostname): a `master` token for `bootstrap-admin` from `admin-cli`, then
-   `GET /admin/realms/members/clients?clientId=invite-service` for the client's `id`, then
-   `GET /admin/realms/members/clients/<id>/client-secret`, whose `value` it is. Put it in the var-file as
-   `invite_client_secret`.
-3. Close the session with `apply` from a checkout with the `invites` service. It generates
-   `invite_api_secret` and redeploys the stack, which creates the two networks; Keycloak restarts once to
-   join `admin`.
-4. `./deploy/tofu.ps1 identity-provider output -raw invite_api_secret` is the consumer's
-   `PLATFORM_INVITES_SECRET`. Its `PLATFORM_INVITES_URL` is `http://identity-invites:8080`, once its API has
-   joined `identity-invites`.
+```powershell
+& ../SubZeroDev.Automation/Invoke-AdminSession.ps1 -ConfigPath deploy/identity-provider/invite-client-session.json
+```
 
-Until step 2 the plan fails, since `invite_client_secret` has no default. That is deliberate: the
-stack refuses to start the service without it, and the plan says so first.
+[`invite-client-session.json`](invite-client-session.json) says what it does, and `-WhatIf` lists it without
+opening anything ([Admin sessions](https://github.com/The-Running-Dev/SubZeroDev.Automation/blob/main/docs/admin-session.md)).
+In order, it:
+
+1. Opens an admin session (`apply -var admin_route=<label>`). The apply also creates the two networks and
+   the `invites` service, which starts with a placeholder `invite_client_secret` that nothing calls yet, and
+   generates `invite_api_secret`; Keycloak restarts once to join `admin`.
+2. Runs `npm run cli -- configure --realm members` with the production values, which creates the
+   `invite-service` client and grants its service account its roles; `configure` ends with `check`.
+3. Reads the client's secret through the admin REST API (the admin console does not work through the admin
+   hostname) and writes it into the var-file as `invite_client_secret`.
+4. Closes the session with `apply`, which gives the `invites` service the real secret, and checks that the
+   session's hostname no longer answers. A step that fails still closes the session.
+
+It reads the Resend key from `IDP_SMTP_PASSWORD`, else from `~/.subzerodev/identity-provider-smtp.key`, else
+asks for it once, and the var-file from `PLATFORM_IDENTITY_PROVIDER_TFVARS`, else from the default path.
+Both applies run with `-auto-approve`, since the plan is the stack and the route only; read it in the output.
+Run it again whenever the client's secret should be re-read. The variable `invite_client_secret` has no
+default, so a plain `apply` without the secret in the var-file fails first: that is deliberate, since the
+stack refuses to start the service without it.
+
+Then `./deploy/tofu.ps1 identity-provider output -raw invite_api_secret` is the consumer's
+`PLATFORM_INVITES_SECRET`. Its `PLATFORM_INVITES_URL` is `http://identity-invites:8080`, once its API has
+joined `identity-invites`.
 
 ## Open, and not settled here
 
