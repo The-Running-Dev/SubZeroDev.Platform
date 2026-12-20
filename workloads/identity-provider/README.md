@@ -19,6 +19,8 @@ What this workload owns:
 - `realm/operators.json`: the operators realm as code (see *The operators realm*). It follows
   `members.json` in everything but its clients (`dashboard`, the licensing server's `licensing`, the assistants' `claude`,
   `chatgpt` and `codex`, and the owner's `game-owner`) and its one client scope, `dashboard:read`.
+- `src/invite-service.ts` and `Dockerfile`: the invitation service, which consumers call to invite
+  a member in one step (see *The invitation service*).
 - `src/cli.ts`: `configure` makes a Keycloak match the definitions, then checks them. `check`
   reports every difference that matters for sign-in safety. Both take every realm, or one with
   `--realm NAME`. `invite` and `reset` enrol a member and start one again (see *Enrolment and
@@ -251,6 +253,31 @@ In production it is Resend over SMTP, from a verified `subzerodev.com` domain; t
 `IDP_SMTP_PASSWORD` and is never in the definition. `configure` refuses when the definition asks for
 SMTP authentication and no password is set, because every run writes the mail settings, and a run
 without the password would erase it.
+
+## The invitation service
+
+A consumer's admin page approves a member request in one step through the invitation service
+(decided 2026-12-20, `design/90-decisions.md`), so the owner runs no command for it.
+[`src/invite-service.ts`](src/invite-service.ts) is the `invite`, `resume` and `resend` operations
+above behind three routes, and its header lists them and what each answers. It runs from this
+directory's `Dockerfile` (`node src/invites.ts`; the environment is in [`src/invites.ts`](src/invites.ts)),
+signs in as the members realm's `invite-service` client, and keeps its journal on a volume.
+
+- **One invitation per caller key.** The caller names each invitation by its own request id. The same
+  id again continues that invitation: an unconfirmed create is resumed and an email Keycloak refused
+  is asked for again. An email whose answer was lost is not sent again; the caller's explicit
+  `resend` asks for one alongside it, as `resend` above does.
+- **The username comes from the address**: its local part, lower case, without a `+tag`, with 2 to 99
+  added when it is taken. It is never stored.
+- **What a caller can do**: start, continue and resend invitations in the members realm, up to
+  `INVITE_DAILY_LIMIT` new ones in any 24 hours. Not read, reset, disable or delete an account. The
+  service account itself holds `manage-users`, since Keycloak has no create-only role.
+- **The owner's part is the stops**: a lost create answer (`resume ID --account UUID` from the CLI,
+  pointed at the service's state directory), a partial enrolment, an account with the username and
+  another address. The service answers these as `unknown` or `failed` with the reason.
+
+While the service is deployed it is the one writer for member invitations: the CLI keeps `reset`,
+operator invitations and its own state directory, and does not run `invite` for members.
 
 ## Account actions
 

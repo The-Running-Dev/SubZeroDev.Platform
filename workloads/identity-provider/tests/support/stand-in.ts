@@ -48,7 +48,7 @@ export interface Fault {
 export interface StandIn {
   url: string;
   /** A new admin client on the stand-in: a fresh one is what a new process would make. */
-  admin(options?: Pick<AdminConnection, "requestTimeoutMs" | "readRetries" | "retryBaseMs">): KeycloakAdmin;
+  admin(options?: Pick<AdminConnection, "requestTimeoutMs" | "readRetries" | "retryBaseMs" | "client">): KeycloakAdmin;
   realms: Map<string, Account[]>;
   /** Every admin request as `METHOD /realms/...` (for a user update, with `enabled=` appended). */
   requests: string[];
@@ -57,6 +57,8 @@ export interface StandIn {
   /** The `lifespan` each enrolment-email request asked for, in order (null when it named none). */
   linkLifespans: (string | null)[];
   faults: Fault[];
+  /** Every token request as `REALM GRANT_TYPE CLIENT_ID`. */
+  tokenGrants: string[];
   /** The token the stand-in hands out; no record may contain it. */
   token: string;
   close(): Promise<void>;
@@ -78,10 +80,16 @@ export async function standIn(): Promise<StandIn> {
   const linkLifespans: (string | null)[] = [];
   const faults: Fault[] = [];
   const token = `stand-in-admin-token-${randomUUID()}`;
+  const tokenGrants: string[] = [];
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://stand-in");
-    if (url.pathname === "/realms/master/protocol/openid-connect/token") return json(res, 200, { access_token: token });
+    const grant = url.pathname.match(/^\/realms\/([^/]+)\/protocol\/openid-connect\/token$/);
+    if (grant) {
+      const form = new URLSearchParams(await body(req));
+      tokenGrants.push(`${decodeURIComponent(grant[1]!)} ${form.get("grant_type")} ${form.get("client_id")}`);
+      return json(res, 200, { access_token: token });
+    }
     const text = await body(req);
     const m = url.pathname.match(/^\/admin\/realms\/([^/]+)\/users(?:\/([^/]+)(.*))?$/);
     if (!m) return void res.writeHead(404).end();
@@ -186,6 +194,7 @@ export async function standIn(): Promise<StandIn> {
     linkLifespans,
     faults,
     token,
+    tokenGrants,
     close: () =>
       new Promise<void>((r) => {
         server.close(() => r());

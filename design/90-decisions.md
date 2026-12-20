@@ -4,6 +4,36 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 Once the entries pass 64 KiB, `node tools/decisions.ts --rotate` moves the oldest word for word into `design/decisions/` and lists every entry in an `## Index` here; `--show "<words>"` prints an archived one.
 
+### 2026-12-20 — Member invitations go through an invitation service with its own service account
+
+Context: Adventures shipped an invite-request queue whose approval was four manual steps, ending
+with the owner running `invite` from this repository's CLI on their PC and typing its operation ID
+back into Adventures. The owner found that far too complicated and decided (2026-12-20, in the
+Adventures project) that Approve on Adventures' admin page should invite the member in one step,
+through Platform, with Platform keeping durability, resend and expiry.
+Chosen: `workloads/identity-provider/src/invite-service.ts`, the existing `invite`, `resume` and
+`resend` operations behind a small HTTP API (start or continue, resend, status), run as its own
+image in the identity-provider stack on a network the consumer joins and never published. It signs
+in as a new members-realm client, `invite-service`, a service account holding `view-users` and
+`manage-users` (Keycloak has no create-only role), which `configure` grants and `check` compares like
+`identity-recorder`'s. Callers present one bearer secret (at least 32 characters, compared by hash),
+which reaches invitations of the members realm only, and a daily cap (default 20) bounds what a
+leaked secret can start. The caller names each invitation by its own request id, so a retry or a
+double click continues one invitation and never sends a second email without an explicit resend.
+The username is derived from the address's local part, with 2 to 99 added when taken (owner's choice,
+2026-12-20), and is never stored: resuming an interrupted create matches the candidates against the
+record's fingerprint. The service's journal is a volume in the stack. This narrows the 2026-12-03 one-
+writer rule (`g3/90-decisions.md`, #430): the service is the one writer for member invitations; the
+owner's CLI keeps `reset`, operator invitations and its own journal, and does not run `invite` for
+members while the service is deployed. A lost create answer still stops for the owner, as before.
+Rejected: **Adventures calling Keycloak's admin API itself** (owner, 2026-12-20), which puts a
+user-management credential and Keycloak's failure semantics in a consumer. **Open self-registration**
+(owner), which drops the review. **The master admin for the service**, which reaches every realm.
+**A shared journal between the CLI and the service**, which is the several-writer coordination #430
+rejected. **Asking the requester or the approver for a username**, which the owner passed over.
+Reversibility: cheap. Stop the service and the CLI's `invite` works as before; the client is one
+entry in `realm/members.json`.
+
 ### 2026-12-18 — The licensing server signs operators in through an operators client of its own, `licensing`
 
 Context: the SubZeroDev licensing server (its own repository) now has an operator console and a global
