@@ -22,7 +22,6 @@
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
     <tr><td style="background-color:#07134a;border-radius:12px 12px 0 0;padding:22px 32px;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
       <span style="font-size:22px;font-weight:700;letter-spacing:0.5px;color:#fff2b6;">${msg("brandName")}</span>
-      <span style="font-size:12px;font-weight:600;letter-spacing:2px;text-transform:uppercase;color:#31e6e2;padding-left:8px;">${msg("brandTagline")}</span>
     </td></tr>
     <tr><td style="background-color:#ffffff;border-radius:0 0 12px 12px;padding:32px;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.6;color:#1d2440;">
       <#nested>

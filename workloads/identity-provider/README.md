@@ -268,7 +268,9 @@ for, says when the link runs out, and tells someone who did not expect it to ign
 part carries the same words and the link on a line of its own.
 
 Keycloak cannot tell an invitation from a reset when it renders the email, so one template serves
-both, and the reset gets one line of its own. Every word is in
+both, and the reset gets one line of its own. The brand it welcomes the member to is not in the theme
+(Platform names no product): the realm overrides `brandName` and the subject from `IDP_EMAIL_BRAND`
+(`localization` in `realm/members.json`), which `configure` writes and `check` compares. Every other word is in
 [`messages_en.properties`](themes/subzerodev/email/messages/messages_en.properties); the layout and
 its colours are in `html/template.ftl`, which wraps every HTML email the realm sends. The realm is not
 internationalised, so the email is in English only.
@@ -516,6 +518,7 @@ both. Every default in `values` is test-only, including these:
 - `IDP_SMTP_HOST`, `IDP_SMTP_PORT`, `IDP_SMTP_FROM`, `IDP_SMTP_SSL`, `IDP_SMTP_STARTTLS`,
   `IDP_SMTP_AUTH`, `IDP_SMTP_USER` and `IDP_SMTP_PASSWORD` point at the compose mail catcher, with no
   authentication. In production they point at Resend.
+- `IDP_EMAIL_BRAND` is `SubZeroDev Test`. In production it is `SubZeroDev Adventures`.
 - `IDP_DASHBOARD_REDIRECT` is `http://localhost:4400/auth/callback`. In production it is
   `https://dashboard.subzerodev.com/auth/callback`.
 

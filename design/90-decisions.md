@@ -23,8 +23,12 @@ them apart, so a reset has one line of its own. Keycloak gets the theme through
 `platform-identity-keycloak`; the local compose file builds the same file, so the tests read the real
 email. English only: the realm is not internationalised, and turning that on touches the username-only
 user profile, which is a decision of its own. The operators realm keeps the stock email.
-The text names SubZeroDev and no product, since Platform depends on none.
-Rejected: **overriding only the message bundle** (a label for the passkey action), which fixes the
+The brand the email welcomes the member to (and its subject) is a realm message override, `localization`
+in `realm/members.json`, from `IDP_EMAIL_BRAND`: the deployment says "SubZeroDev Adventures", and the
+theme itself says "SubZeroDev" when nothing overrides it, since Platform depends on no product. Step
+titles, the button and headings are Title Case (owner, 2026-12-20).
+Rejected: **naming Adventures in the theme**, which makes a Platform artefact name a product. **A
+theme per brand**, for one string. **Overriding only the message bundle** (a label for the passkey action), which fixes the
 raw key and nothing else the owner asked for. **A theme JAR in `providers/`**, which needs `kc.sh
 build` and an optimised start for no gain over a directory. **Mounting the theme into the stock
 image**, which a Portainer Git stack cannot do from the repository. **Writing the theme from an
