@@ -14,8 +14,8 @@ through Platform, with Platform keeping durability, resend and expiry.
 Chosen: `workloads/identity-provider/src/invite-service.ts`, the existing `invite`, `resume` and
 `resend` operations behind a small HTTP API (start or continue, resend, status), run as its own
 image in the identity-provider stack on a network the consumer joins and never published. It signs
-in as a new members-realm client, `invite-service`, a service account holding `view-users` and
-`manage-users` (Keycloak has no create-only role), which `configure` grants and `check` compares like
+in as a new members-realm client, `invite-service`, a service account holding `manage-users` and
+`view-users` with its composites `query-users` and `query-groups` (Keycloak has no create-only role), which `configure` grants and `check` compares like
 `identity-recorder`'s. Callers present one bearer secret (at least 32 characters, compared by hash),
 which reaches invitations of the members realm only, and a daily cap (default 20) bounds what a
 leaked secret can start. The caller names each invitation by its own request id, so a retry or a

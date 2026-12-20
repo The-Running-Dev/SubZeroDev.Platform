@@ -231,7 +231,7 @@
       "defaultClientScopes": [],
       "optionalClientScopes": [],
       "protocolMappers": [],
-      "serviceAccountRoles": { "realm-management": ["view-users", "manage-users"] }
+      "serviceAccountRoles": { "realm-management": ["manage-users", "query-groups", "query-users", "view-users"] }
     }
   ]
 }
