@@ -291,6 +291,7 @@ Automation's checkout beside it:
 opening anything ([Admin sessions](https://github.com/The-Running-Dev/SubZeroDev.Automation/blob/main/docs/admin-session.md)).
 In order, it:
 
+0. Runs `tofu init`, so a module ref that moved since the last init (a new Infra tag) cannot fail the applies.
 1. Opens an admin session (`apply -var admin_route=<label>`). The apply also creates the two networks and
    the `invites` service, which starts with a placeholder `invite_client_secret` that nothing calls yet, and
    generates `invite_api_secret`; Keycloak restarts once to join `admin`.
