@@ -1,6 +1,6 @@
 # The identity provider at id.subzerodev.com (decided 2026-11-27): Keycloak on its own PostgreSQL,
 # behind a filtering proxy, as its own stack on the VPS (deploy/identity-provider, OpenTofu). Every
-# image is third-party and pinned by digest here, so no deploy changes it; a new version is a change
+# image is pinned by digest here, so no deploy changes it; a new version is a change
 # to this file. Nothing is published on the host. Layer compose.tunnel.yaml over this file.
 #
 # The public hostname reaches only the proxy, which serves /realms/members/, /realms/operators/ and
@@ -75,6 +75,8 @@ services:
       # `front` also carries Keycloak's outbound mail (Resend) and the session-only admin route.
       - front
       - db
+      # The invitation service's way in to the admin API, shared with nothing else.
+      - admin
 
   # The public face of id.subzerodev.com: the paths Keycloak's reverse-proxy guide says to expose, and
   # nothing else. The configuration travels in the environment because a Portainer Git stack cannot
@@ -146,6 +148,47 @@ services:
     networks:
       front:
         ipv4_address: 10.213.81.10
+
+  # The invitation service (workloads/identity-provider, "The invitation service"; decided
+  # 2026-12-20): consumers invite a member in one step instead of the owner running `invite`. It
+  # signs in as the members realm's `invite-service` client, reaches Keycloak's admin API over
+  # `admin`, and is reached only over `invites`, an internal network a consumer's API joins by name.
+  # Nothing publishes it. Its journal is the `invites` volume; never restore it from another copy.
+  invites:
+    image: ghcr.io/the-running-dev/platform-identity-invites@sha256:c62a38f4f554f9df59577be057e2357af60fb05ba3bd7a5c520185bf9d9c29bd
+    restart: unless-stopped
+    environment:
+      KC_BASE_URL: http://keycloak:8080
+      # Keycloak generates the client's secret; `configure` creates the client and an admin session
+      # reads the secret (README.md, "The invitation service").
+      INVITE_CLIENT_SECRET: ${INVITE_CLIENT_SECRET:?Set INVITE_CLIENT_SECRET}
+      # What callers present. OpenTofu generates it; the consumer's stack holds the same value.
+      INVITE_API_SECRET: ${INVITE_API_SECRET:?Set INVITE_API_SECRET}
+      INVITE_DAILY_LIMIT: "20"
+    volumes:
+      - invites:/var/lib/invites
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/livez').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+    networks:
+      admin:
+      invites:
+        # The name consumers use, which no service in their own stack is likely to share.
+        aliases: [identity-invites]
 
   # The scheduled backup (decided 2026-11-30, README.md "Backups"): once at start, then daily at
   # BACKUP_AT UTC. pg_dump streams through a hash and a byte count into gpg, which encrypts to the
@@ -284,6 +327,9 @@ services:
 
 volumes:
   postgres:
+  # The invitation service's operation journal. Small, and the only record of an invitation in
+  # flight; a lost one loses records, not accounts (workloads/identity-provider README).
+  invites:
   # Copies waiting for `upload`, in memory: nothing lands on the host's disk. They are ciphertext.
   backups:
     driver_opts:
@@ -305,3 +351,11 @@ networks:
     internal: true
   # The upload's way out to R2, shared with nothing else.
   upload:
+  # Keycloak and the invitation service: the admin API without the proxy, and no way out.
+  admin:
+    internal: true
+  # The invitation service and the consumers that call it. Named, so another stack's API can join
+  # it as external; internal, so nothing on it reaches anywhere else.
+  invites:
+    name: identity-invites
+    internal: true

@@ -72,3 +72,9 @@ variable "backup_secret_access_key" {
   type      = string
   sensitive = true
 }
+
+variable "invite_client_secret" {
+  description = "The members realm's invite-service client secret, which Keycloak generates. Read it in an admin session after `configure` has created the client (README.md, \"The invitation service\") and put it in the var-file."
+  type        = string
+  sensitive   = true
+}
