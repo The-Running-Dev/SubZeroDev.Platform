@@ -70,6 +70,12 @@ export interface RealmDefinition {
   absentClientScopes?: string[];
   clients: ClientDefinition[];
   /**
+   * Realm-level message overrides by locale, over the realm's themes (Keycloak's realm localization).
+   * Exactly these keys are kept for each locale named; a locale not named is left alone. The members
+   * realm sets its email's brand here, so the name a deployment shows is a deployment value.
+   */
+  localization?: Record<string, Record<string, string>>;
+  /**
    * The game audience the edge accepts; only clients whose mappers name it may receive it. Both
    * realms name it: members for game-cli, operators for the owner's game-owner client alone.
    */
@@ -220,7 +226,8 @@ export async function publishedKeys(baseUrl: string, realm: string): Promise<Jwk
  * the required actions enrolment depends on, the stored-event settings the identity-restore recorder
  * relies on, what each service account may do, any brokered identity provider (there must be none),
  * and the realm's own settings (D9's session lifetimes, the lockout numbers, the passkey policy and its
- * relying-party ID, and the mail server the invite and reset links go through). An empty list is a pass.
+ * relying-party ID, and the mail server the invite and reset links go through), and the message
+ * overrides the definition names. An empty list is a pass.
  */
 export async function check(kc: KeycloakAdmin, def: RealmDefinition): Promise<string[]> {
   const realm = def.realm.realm;
@@ -230,6 +237,7 @@ export async function check(kc: KeycloakAdmin, def: RealmDefinition): Promise<st
   const rep = JSON.parse(info.body) as Record<string, unknown> & { browserFlow?: string };
 
   problems.push(...settingProblems(rep, def.realm));
+  for (const [locale, want] of Object.entries(def.localization ?? {})) problems.push(...localizationProblems(locale, await localizationOf(kc, realm, locale), want));
   if (rep.browserFlow !== def.browserFlow.alias) problems.push(`realm browser flow is ${rep.browserFlow}, not ${def.browserFlow.alias}`);
   const flows = await flowsOf(kc, realm);
   const flow = flows.find((f) => f.alias === def.browserFlow.alias);
@@ -564,6 +572,34 @@ async function configureEvents(kc: KeycloakAdmin, realm: string, want: EventsDef
   return ["reconciled the stored-event settings"];
 }
 
+/** The realm's own message overrides for one locale. */
+const localizationOf = (kc: KeycloakAdmin, realm: string, locale: string): Promise<Record<string, string>> =>
+  kc.get<Record<string, string>>(`/realms/${enc(realm)}/localization/${enc(locale)}`);
+
+/** Every way a locale's overrides differ from the definition: a key missing, different or extra. */
+function localizationProblems(locale: string, have: Record<string, string>, want: Record<string, string>): string[] {
+  const problems: string[] = [];
+  for (const [k, v] of Object.entries(want)) {
+    if (have[k] !== v) problems.push(`message ${k} (${locale}) is ${JSON.stringify(have[k] ?? null)}, not ${JSON.stringify(v)}`);
+  }
+  for (const k of Object.keys(have)) if (!(k in want)) problems.push(`message ${k} (${locale}) is overridden, and the definition does not name it`);
+  return problems;
+}
+
+/** Puts each named locale's overrides to exactly the definition's. */
+async function configureLocalization(kc: KeycloakAdmin, def: RealmDefinition): Promise<string[]> {
+  const realm = def.realm.realm;
+  const done: string[] = [];
+  for (const [locale, want] of Object.entries(def.localization ?? {})) {
+    const have = await localizationOf(kc, realm, locale);
+    if (!localizationProblems(locale, have, want).length) continue;
+    await kc.call("POST", `/realms/${enc(realm)}/localization/${enc(locale)}`, want);
+    for (const k of Object.keys(have)) if (!(k in want)) await kc.call("DELETE", `/realms/${enc(realm)}/localization/${enc(locale)}/${enc(k)}`);
+    done.push(`reconciled the ${locale} messages`);
+  }
+  return done;
+}
+
 /** Makes the Keycloak match the definition, then checks it. Answers what it did; throws on any remaining problem. */
 export async function configure(kc: KeycloakAdmin, def: RealmDefinition): Promise<string[]> {
   const realm = def.realm.realm;
@@ -612,6 +648,7 @@ export async function configure(kc: KeycloakAdmin, def: RealmDefinition): Promis
     done.push(`bound ${def.browserFlow.alias} as the browser flow`);
   }
   done.push(...(await configureEvents(kc, realm, def.events)));
+  done.push(...(await configureLocalization(kc, def)));
   done.push(...(await configureScopes(kc, def)));
   const scopes = await kc.get<{ id: string; name: string }[]>(`/realms/${enc(realm)}/client-scopes`);
   const scopeIds = new Map(scopes.map((s) => [s.name, s.id]));

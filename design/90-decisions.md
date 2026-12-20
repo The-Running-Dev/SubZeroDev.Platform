@@ -4,6 +4,40 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 Once the entries pass 64 KiB, `node tools/decisions.ts --rotate` moves the oldest word for word into `design/decisions/` and lists every entry in an `## Index` here; `--show "<words>"` prints an archived one.
 
+### 2026-12-20 — The members realm sends its enrolment email in its own theme, carried by a built Keycloak image
+
+Context: the first invitation the invitation service sent reached the owner as Keycloak's stock
+execute-actions email: "Your administrator has just requested that you update your Members account by
+performing the following action(s): requiredAction.webauthn-register-passwordless, Generate Recovery
+Codes", a plain "Link to account update" and "This link will expire within 1 day". The base email
+theme has no label for the passkey action, so its key reached the reader, and nothing told the member
+their username, which they type at every sign-in. The owner asked for an email that welcomes a person
+and reads plainly (2026-12-20, in the Adventures project).
+Chosen: an email theme, `workloads/identity-provider/themes/subzerodev`, parented on `base`, with a
+branded HTML layout, an HTML and a plain-text `executeActions.ftl`, and every word in
+`messages_en.properties`; `emailTheme` in `realm/members.json` selects it. The steps follow the link's
+required actions, each with a plain title and one sentence, so an action added later still gets its
+label. One template serves invitations and resets, because the template is given nothing that tells
+them apart, so a reset has one line of its own. Keycloak gets the theme through
+`keycloak.Dockerfile` (the pinned stock image plus the theme), published as
+`platform-identity-keycloak`; the local compose file builds the same file, so the tests read the real
+email. English only: the realm is not internationalised, and turning that on touches the username-only
+user profile, which is a decision of its own. The operators realm keeps the stock email.
+The brand the email welcomes the member to (and its subject) is a realm message override, `localization`
+in `realm/members.json`, from `IDP_EMAIL_BRAND`: the deployment says "SubZeroDev Adventures", and the
+theme itself says "SubZeroDev" when nothing overrides it, since Platform depends on no product. Step
+titles, the button and headings are Title Case (owner, 2026-12-20).
+Rejected: **naming Adventures in the theme**, which makes a Platform artefact name a product. **A
+theme per brand**, for one string. **Overriding only the message bundle** (a label for the passkey action), which fixes the
+raw key and nothing else the owner asked for. **A theme JAR in `providers/`**, which needs `kc.sh
+build` and an optimised start for no gain over a directory. **Mounting the theme into the stock
+image**, which a Portainer Git stack cannot do from the repository. **Writing the theme from an
+environment variable at start**, as the proxy does with its configuration, which works for one file
+and not for a tree of templates. **A Bulgarian bundle now**, which nothing would select until the
+realm is internationalised.
+Reversibility: cheap. Drop `emailTheme` from the realm and run `configure`; Keycloak falls back to its
+stock email when the theme is absent, so the image can stay.
+
 ### 2026-12-20 — Member invitations go through an invitation service with its own service account
 
 Context: Adventures shipped an invite-request queue whose approval was four manual steps, ending

@@ -1,6 +1,6 @@
 name: Container
 
-# Builds, smoke-tests and publishes Platform's three images to GHCR through the shared container
+# Builds, smoke-tests and publishes Platform's images to GHCR through the shared container
 # workflow, then deploys them through the Infra repository's deploy workflow. Pull requests build and
 # smoke-test both images and push nothing.
 #
@@ -8,6 +8,8 @@ name: Container
 #   platform-game-service  game-service (workloads/game-service)
 #   platform-identity-invites  the invitation service (workloads/identity-provider); built and
 #                          published here, deployed with the identity-provider stack, not by this workflow
+#   platform-identity-keycloak  Keycloak with the members email theme (workloads/identity-provider/
+#                          keycloak.Dockerfile); likewise deployed with the identity-provider stack
 #
 # Two stacks deploy from this repository, each behind its own switch (repository variables that
 # deploy/<root> writes, so neither deploys before its stack exists):
@@ -19,7 +21,7 @@ name: Container
 # INFRA_DISPATCH_APP_CLIENT_ID and INFRA_DISPATCH_APP_KEY (production environment), which can start that workflow and nothing else. Each
 # deploy waits for the stack's /health/deployed to report this commit.
 #
-# The checks to require are `edge / Result`, `service / Result` and `invites / Result`.
+# The checks to require are `edge / Result`, `service / Result`, `invites / Result` and `keycloak / Result`.
 
 on:
   push:
@@ -126,6 +128,24 @@ jobs:
         --volume=/var/lib/invites
         --cap-drop=ALL
         --security-opt=no-new-privileges:true
+
+  keycloak:
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: The-Running-Dev/GitHub-ActionTemplates/.github/workflows/container.yml@v1
+    with:
+      image-name: platform-identity-keycloak
+      dockerfile: workloads/identity-provider/keycloak.Dockerfile
+      context: workloads/identity-provider
+      target: runtime
+      tags: sha latest
+      # Keycloak needs a database and a command to start, and the shared smoke test passes neither.
+      # The build workflow's identity-provider job builds this same file through docker-compose.yml,
+      # configures the realm on it and reads the email it sends (tests/email.test.ts).
+      smoke-test: false
 
   deploy-adventures-edge:
     name: Deploy adventures-edge

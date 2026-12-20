@@ -82,6 +82,7 @@ The production values, which differ from the test defaults in `workloads/identit
 | `IDP_SMTP_AUTH`, `IDP_SMTP_USER` | `true`, `resend` |
 | `IDP_SMTP_PASSWORD` | a Resend API key with sending access, restricted to `id-mail.subzerodev.com` |
 | `IDP_SMTP_FROM` | `no-reply@id-mail.subzerodev.com` |
+| `IDP_EMAIL_BRAND` | `SubZeroDev Adventures`, the name the members' enrolment email welcomes them to and puts in its subject |
 | `IDP_GAME_AUDIENCE` | `https://game-api.subzerodev.com/`, which `GAME_API_TOKEN_AUDIENCE` in `deploy/game-api`'s var-file must equal; both realms use it (members' `game-cli`, operators' `game-owner`) |
 | `IDP_ADVENTURES_REDIRECT` | `https://adventures-api.subzerodev.com/api/auth/members/callback` |
 | `IDP_ADVENTURES_AUDIENCE` | `https://adventures-api.subzerodev.com/` |

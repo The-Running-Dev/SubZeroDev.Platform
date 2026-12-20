@@ -18,7 +18,10 @@ What this workload owns:
   browser flow, the stored-event settings, the session lifetimes, the mail server, and the clients.
 - `realm/operators.json`: the operators realm as code (see *The operators realm*). It follows
   `members.json` in everything but its clients (`dashboard`, the licensing server's `licensing`, the assistants' `claude`,
-  `chatgpt` and `codex`, and the owner's `game-owner`) and its one client scope, `dashboard:read`.
+  `chatgpt` and `codex`, and the owner's `game-owner`), its one client scope, `dashboard:read`, and
+  its email, which stays Keycloak's stock one.
+- `themes/subzerodev` and `keycloak.Dockerfile`: the email theme and the Keycloak image that carries
+  it (see *The enrolment email*). `docker-compose.yml` builds Keycloak from that file.
 - `src/invite-service.ts` and `Dockerfile`: the invitation service, which consumers call to invite
   a member in one step (see *The invitation service*).
 - `src/cli.ts`: `configure` makes a Keycloak match the definitions, then checks them. `check`
@@ -253,6 +256,30 @@ In production it is Resend over SMTP, from a verified `subzerodev.com` domain; t
 `IDP_SMTP_PASSWORD` and is never in the definition. `configure` refuses when the definition asks for
 SMTP authentication and no password is set, because every run writes the mail settings, and a run
 without the password would erase it.
+
+## The enrolment email
+
+Every enrolment link, from `invite`, `resend`, `reset` or the invitation service, arrives in the
+members realm's own email theme, [`themes/subzerodev`](themes/subzerodev/email) (decided 2026-12-20,
+`design/90-decisions.md`). Keycloak's stock email spoke to an administrator and printed
+`requiredAction.webauthn-register-passwordless`, a key its base theme never names. This one welcomes
+the member, gives their username (they type it at every sign-in), explains each step the link asks
+for, says when the link runs out, and tells someone who did not expect it to ignore it. A plain-text
+part carries the same words and the link on a line of its own.
+
+Keycloak cannot tell an invitation from a reset when it renders the email, so one template serves
+both, and the reset gets one line of its own. The brand it welcomes the member to is not in the theme
+(Platform names no product): the realm overrides `brandName` and the subject from `IDP_EMAIL_BRAND`
+(`localization` in `realm/members.json`), which `configure` writes and `check` compares. Every other word is in
+[`messages_en.properties`](themes/subzerodev/email/messages/messages_en.properties); the layout and
+its colours are in `html/template.ftl`, which wraps every HTML email the realm sends. The realm is not
+internationalised, so the email is in English only.
+
+[`keycloak.Dockerfile`](keycloak.Dockerfile) is the pinned stock image plus the theme. It is built and
+published as `platform-identity-keycloak` by `container.yml`; the deployment runs it once
+`deploy/identity-provider/compose.yaml` pins its digest. `emailTheme` in `realm/members.json` selects the theme, so a new realm or
+a `configure` turns it on and `check` names a realm that has another. Changing the wording is a change
+to the properties file, a new image, and a new digest in `compose.yaml`.
 
 ## The invitation service
 
@@ -491,6 +518,7 @@ both. Every default in `values` is test-only, including these:
 - `IDP_SMTP_HOST`, `IDP_SMTP_PORT`, `IDP_SMTP_FROM`, `IDP_SMTP_SSL`, `IDP_SMTP_STARTTLS`,
   `IDP_SMTP_AUTH`, `IDP_SMTP_USER` and `IDP_SMTP_PASSWORD` point at the compose mail catcher, with no
   authentication. In production they point at Resend.
+- `IDP_EMAIL_BRAND` is `SubZeroDev Test`. In production it is `SubZeroDev Adventures`.
 - `IDP_DASHBOARD_REDIRECT` is `http://localhost:4400/auth/callback`. In production it is
   `https://dashboard.subzerodev.com/auth/callback`.
 
@@ -613,6 +641,10 @@ it removes each assistant's consent; `dashboard` asks none and holds no offline 
   member again under the same `sub`, and `resume` then completes the operation;
 - `reset` refuses a member that does not exist;
 - `check` names a drifted SSO lifetime and a drifted mail host, and `configure` puts both back.
+
+`tests/email.test.ts` proves the enrolment email reads as intended: the subject, a welcome, the
+member's username, both steps in plain words and the expiry, in both parts; no required-action key;
+and the button's link is the plain-text part's link.
 
 `tests/invite-outcomes.test.ts` runs without Keycloak, against a local stand-in for the admin API that
 can refuse a request, fail it, or carry it out and drop the connection before answering. In both
