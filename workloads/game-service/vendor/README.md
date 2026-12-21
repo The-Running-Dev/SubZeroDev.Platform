@@ -5,8 +5,8 @@ Two packed npm tarballs, declared as `file:` dependencies in
 
 | Tarball | Built from |
 |---|---|
-| `subzerodev-service-contract-0.20.0.tgz` | `SubZeroDev.ServiceContract`, `npm pack` of `main` at [`eb16742`](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/commit/eb16742b67d36ce8f18a1b38ae975766017e6537) ([ServiceContract #33](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/pull/33)); sha256 `936d87f49fa277fc47820182bfac749329a644fcf399f9a0d6afe8f1eff263f1` |
-| `the-running-dev-game-engine-0.19.5.tgz` | `SubZeroDev.GameEngine` `0.19.5` release candidate, commit [`708121d`](https://github.com/The-Running-Dev/SubZeroDev.GameEngine/commit/708121d9f0f8d0b1e8bbd82b4b742eb78decbf85), not yet published: the archive the release validation run `49882495261` packed, which publishing re-verifies (and byte-identical to the copy vendored in `SubZeroDev.ServiceContract`); sha256 `58b793d25ac3efcf6704f3d8247bb5898c87fde5a5891e0a3502565e872a7064` |
+| `subzerodev-service-contract-0.21.0.tgz` | `SubZeroDev.ServiceContract`, `npm pack` of `main` at [`eb00eb5`](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/commit/eb00eb5660d51a169306c17b6a847078311027b9) ([ServiceContract #34](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/pull/34)); sha256 `6d28195c41dd44bdb9ba1b3cecbf7bd42fbb3ac349b3abc4ef57a332b76204a0` |
+| `the-running-dev-game-engine-0.19.6.tgz` | `SubZeroDev.GameEngine` `0.19.6` release candidate, commit [`13ee85e`](https://github.com/The-Running-Dev/SubZeroDev.GameEngine/commit/13ee85ef1e63c148483f434e8af501b89ae5e7ad), not yet published: the archive the release validation run `50836198652` packed, which publishing re-verifies (and byte-identical to the copy vendored in `SubZeroDev.ServiceContract`); sha256 `6b07205c4fda869500c2d776918d202fe3a19a4c9f9ad97f82a916053f662db5` |
 
 **Neither package is published to a public registry yet.** The `@subzerodev` npm organisation is
 still unreserved — [Platform issue #81](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/81)
@@ -30,8 +30,12 @@ Both tarballs are replaced wholesale on a version bump — never edited in place
 schedule.** `compose()` asserts the loaded contract's recorded `engineVersion` against
 `ENGINE_VERSION`, resolved from whichever engine package is actually installed
 (`20-contract.md`, "the artifact cannot claim a version the resolved engine does not have").
-`SubZeroDev.ServiceContract` generates its `0.20.0` contract against the engine's `0.19.5`, so both
+`SubZeroDev.ServiceContract` generates its `0.21.0` contract against the engine's `0.19.6`, so both
 pins move together in this bump.
+
+**At `0.19.6` nothing this workload implements changes.** The one source change is
+`SceneBody.bindings`, optional and projection-only; the adapter, migrations and conformance
+allowlist are untouched. Contract `0.21.0` differs from `0.20.0` only in `engineVersion`.
 
 **At `0.19.5` nothing this workload implements changes.** It adds the `/conformance` subpath, a
 test-only persistence conformance suite this workload does not import. Contract `0.20.0` differs
@@ -90,7 +94,7 @@ changes (`revision`, `initialization`, profile `kindData`) landed in #353 and ar
 **The engine tarball is vendored before it is published.** The engine's release workflow runs
 this workload against the exact archive it is about to publish, so each version's archive is
 vendored as a release candidate first. Publishing re-packs the tagged commit and refuses unless the
-digest matches, so once published the vendored file is the published archive byte for byte. `0.19.5`
+digest matches, so once published the vendored file is the published archive byte for byte. `0.19.6`
 is vendored as a candidate and is not published yet. The contract tarball is still unpublished (above). Its digest is not reproducible across checkouts: the content contract's
 generated definition names carry a structure hash that differs between builds of the same commit,
 with identical bodies. The digest above is the pack of the merged commit, and is the identity.
