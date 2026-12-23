@@ -18,8 +18,8 @@ What this workload owns:
   browser flow, the stored-event settings, the session lifetimes, the mail server, and the clients.
 - `realm/operators.json`: the operators realm as code (see *The operators realm*). It follows
   `members.json` in everything but its clients (`dashboard`, the licensing server's `licensing`, the assistants' `claude`,
-  `chatgpt` and `codex`, and the owner's `game-owner`), its one client scope, `dashboard:read`, and
-  its email, which stays Keycloak's stock one.
+  `chatgpt` and `codex`, the unattended `n8n`, and the owner's `game-owner`), its one client
+  scope, `dashboard:read`, and its email, which stays Keycloak's stock one.
 - `themes/subzerodev` and `keycloak.Dockerfile`: the email theme and the Keycloak image that carries
   it (see *The enrolment email*). `docker-compose.yml` builds Keycloak from that file.
 - `src/invite-service.ts` and `Dockerfile`: the invitation service, which consumers call to invite
@@ -59,7 +59,8 @@ correction from the G1 recovery spike.
   never returns it);
 - a required action is enabled that the definition does not list;
 - the stored-event settings differ from the definition (see *Security events*);
-- a service account holds roles other than the ones the definition grants it;
+- a service account holds roles other than the ones the definition grants it, or any role at all when
+  the definition grants it none (`n8n`);
 - the realm brokers any identity provider, such as GitHub.
 
 ## Enrolment and reset
@@ -589,7 +590,7 @@ as its only scope.
 `dashboard:read` is the only way to the MCP audience. It is in the token's `scope` claim, and its
 audience mapper adds `IDP_DASHBOARD_MCP_AUDIENCE` (production `https://dashboard.subzerodev.com/mcp`,
 locally `http://localhost:4400/mcp`) to the access token only, never the ID token. The scope is no
-realm default, and only the assistant clients hold it. `check` fails if another client holds it, or
+realm default, and only the assistant clients and `n8n` hold it. `check` fails if another client holds it, or
 if any other client or scope names that audience in a mapper of its own; `dashboard` asking for it
 gets `invalid_scope`.
 
@@ -606,14 +607,41 @@ Discovery needs no credentials: `/realms/operators/.well-known/openid-configurat
 the key set. They advertise S256 and `authorization_response_iss_parameter_supported`.
 
 On every call the Dashboard checks that the access token's `iss` is exactly the operators issuer,
-its `aud` contains the MCP URL, its `scope` (or `scp`) contains `dashboard:read`, its `sub` is the
-owner, its `exp` is present and in the future, and its signature is ES256 by a key from `jwks_uri`.
+its `aud` contains the MCP URL, its `scope` (or `scp`) contains `dashboard:read`, its `sub` is one it
+admits (the owner, or the `n8n` service account once the Dashboard is set to accept it), its `exp` is
+present and in the future, and its signature is ES256 by a key from `jwks_uri`.
 The Dashboard refuses every other algorithm (its D80), so a fallback key Keycloak creates for another
 algorithm cannot sign a token it accepts; `check` reports such a key.
 
 `reset USERNAME --realm operators --state DIR` starts an operator again, as for a member. It ends
 the operator's sessions by logout, so every Dashboard and assistant refresh token stops working, and
 it removes each assistant's consent; `dashboard` asks none and holds no offline session.
+
+### The n8n service account
+
+`n8n` is how the owner's n8n reads the Dashboard's MCP endpoint on a schedule, with no operator present
+(decided 2026-12-23, `design/90-decisions.md`). It is confidential and allows client credentials only: no
+redirect address, and no browser, implicit, password, device or CIBA flow. Each run asks for a new token:
+
+```text
+POST https://id.subzerodev.com/realms/operators/protocol/openid-connect/token
+grant_type=client_credentials  client_id=n8n  client_secret=...  scope=dashboard:read
+```
+
+The answer is an ordinary 5-minute access token for the MCP audience, with no refresh token, so no
+session outlives the run and no session lifetime changed. The `scope` must be asked for: without it the
+token names no audience. The token's `sub` is the service account's own id, not an operator's, and the
+Dashboard admits it by that id.
+
+It is the only operators client with a service account, and the account holds no role: its
+`serviceAccountRoles` is empty, so `configure` takes off the default roles Keycloak gives a new account,
+and `check` fails on any role it holds. Keycloak generates the secret, which is never in the definition.
+After `configure`, the owner reads the secret and the `sub` through the admin API, at
+`/admin/realms/operators/clients/<id>/client-secret` (`value`) and
+`/admin/realms/operators/clients/<id>/service-account-user` (`id`), where `<id>` comes from
+`/admin/realms/operators/clients?clientId=n8n`. Deleting and recreating the client changes both;
+`configure` never does. To cut n8n off, regenerate its secret or disable the client; a token already
+issued lasts at most 5 minutes.
 
 ## Tests
 
@@ -912,7 +940,14 @@ link asking for that one action.
 - a refresh after the session is revoked fails, though the token was rotated and worked before;
 - the owner reset removes an assistant's consent, and its refresh token is refused;
 - `check` names an MCP audience mapper on `dashboard` and a password grant enabled on `claude`, and
-  `configure` puts both back.
+  `configure` puts both back;
+- `n8n`: client credentials with `dashboard:read` give a 5-minute ES256 token on the operators issuer
+  whose `aud` is the MCP audience alone, whose `sub` is the service account's id, and no refresh token;
+  without the scope the token names no audience. A wrong secret, `offline_access` (`invalid_scope`), and
+  the browser, implicit, password, device and CIBA flows are refused;
+- `check` names a service account enabled on `licensing`, `dashboard:read` held by `licensing`, and a
+  realm role, a client role or a scope mapping on `n8n`, and `configure` puts each back. Created from
+  nothing, `n8n` is the same after a second `configure`, its secret and `sub` included.
 
 Without `KC_BOOTSTRAP_ADMIN_PASSWORD` the suite skips locally. Under CI (`CI` set) it fails instead.
 

@@ -4,7 +4,8 @@
  * and reach the Dashboard through its own confidential client. Nothing crosses between the realms:
  * an operator is not a member and a member cannot sign in here. One operators client, game-owner,
  * carries the game audience (decided 2026-12-04), so the owner signs in to game-service with the
- * operator's passkey; no other operators client does. The realm is configured by `npm run cli -- configure` with the members realm. Synthetic
+ * operator's passkey; no other operators client does. One client, n8n, has a service account (decided
+ * 2026-12-23) and reads the Dashboard's MCP endpoint with no operator present. The realm is configured by `npm run cli -- configure` with the members realm. Synthetic
  * accounts only; test secrets only.
  */
 import { mkdtempSync } from "node:fs";
@@ -421,6 +422,135 @@ describe.skipIf(!ops || !members)("the operators realm", () => {
         await configure(env.kc, env.def);
       }
       expect(await check(env.kc, env.def)).toEqual([]);
+    });
+  });
+
+  // ------------------------------------------------------------ the n8n service account (decided 2026-12-23)
+
+  describe("n8n reads the Dashboard's MCP endpoint as its own service account", () => {
+    const SCOPE = "dashboard:read";
+    const clients = `/realms/operators/clients`;
+    const audOf = (payload: Record<string, unknown>): unknown[] => ([] as unknown[]).concat(payload["aud"] ?? []);
+    const clientOf = async (clientId: string) => (await env.kc.get<Record<string, unknown> & { id: string }>(`${clients}/${(await env.kc.get<{ id: string }[]>(`${clients}?clientId=${clientId}`))[0]!.id}`));
+    const accountOf = (id: string) => env.kc.get<{ id: string; username: string }>(`${clients}/${id}/service-account-user`);
+    const token = async (form: Record<string, string>, secret?: string): Promise<{ status: number; body: Record<string, unknown> }> => {
+      const r = await fetch(`${env.issuer}/protocol/openid-connect/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ client_id: "n8n", client_secret: secret ?? (await clientSecret(env, "n8n")), ...form }),
+      });
+      return { status: r.status, body: (await r.json()) as Record<string, unknown> };
+    };
+    /** Breaks the realm, expects `check` to name it, and expects `configure` to repair what it broke. */
+    const drift = async (breakIt: () => Promise<unknown>, named: string) => {
+      try {
+        await breakIt();
+        const problems = await check(env.kc, env.def);
+        expect(problems.some((p) => p.includes(named)), problems.join("\n")).toBe(true);
+      } finally {
+        await configure(env.kc, env.def);
+      }
+      expect(await check(env.kc, env.def)).toEqual([]);
+    };
+
+    it("client credentials with dashboard:read give a five-minute ES256 token for the MCP audience alone, and no refresh token", async () => {
+      const audience = env.def.clientScopes!.find((s) => s.name === SCOPE)!.protocolMappers![0]!.config["included.custom.audience"]!;
+      const { status, body } = await token({ grant_type: "client_credentials", scope: SCOPE });
+      expect(status, JSON.stringify(body["error"])).toBe(200);
+      expect(body["refresh_token"]).toBeUndefined();
+      expect(body["expires_in"]).toBe(300);
+      const { header, payload } = decode(String(body["access_token"]));
+      expect(header["alg"]).toBe("ES256");
+      expect((await publishedKeys(env.base, env.realm)).map((k) => k.kid)).toContain(header["kid"]);
+      expect(payload["iss"]).toBe(env.issuer);
+      expect(audOf(payload)).toEqual([audience]);
+      expect(String(payload["scope"]).split(" ")).toContain(SCOPE);
+      expect(Number(payload["exp"]) - Number(payload["iat"])).toBe(300);
+      expect(payload["azp"]).toBe("n8n");
+      // The subject the Dashboard admits: the service account's own id, and no operator's.
+      expect(payload["sub"]).toBe((await accountOf((await clientOf("n8n")).id)).id);
+      expect(payload["sub"]).not.toBe(operator.id);
+      expect(payload["realm_access"]).toBeUndefined();
+      expect(payload["resource_access"]).toBeUndefined();
+    });
+
+    it("without dashboard:read its token names no audience, so never the MCP or the game one", async () => {
+      const { status, body } = await token({ grant_type: "client_credentials" });
+      expect(status).toBe(200);
+      expect(audOf(decode(String(body["access_token"])).payload)).toEqual([]);
+    });
+
+    it("is refused a wrong secret and an offline session", async () => {
+      expect((await token({ grant_type: "client_credentials", scope: SCOPE }, "not-the-secret")).status).toBe(401);
+      const offline = await token({ grant_type: "client_credentials", scope: `${SCOPE} offline_access` });
+      expect(offline.status).toBe(400);
+      expect(offline.body["error"]).toBe("invalid_scope");
+    });
+
+    it("cannot use the browser, implicit, password, device or CIBA flow", async () => {
+      for (const response_type of ["code", "token"]) {
+        const q = new URLSearchParams({ client_id: "n8n", response_type, redirect_uri: redirect, scope: "openid", nonce: "n" });
+        const r = await fetch(`${env.issuer}/protocol/openid-connect/auth?${q}`, { redirect: "manual" });
+        expect(r.status, response_type).toBe(400);
+        expect(r.headers.get("location"), response_type).toBeNull();
+      }
+      const password = await token({ grant_type: "password", username: operator.username, password: "test-only" });
+      expect(password.status).toBe(400);
+      expect(password.body["error"]).toBe("unauthorized_client");
+      const secret = await clientSecret(env, "n8n");
+      for (const [path, error] of [["auth/device", "unauthorized_client"], ["ext/ciba/auth", "invalid_grant"]] as const) {
+        const r = await fetch(`${env.issuer}/protocol/openid-connect/${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ client_id: "n8n", client_secret: secret, scope: "openid", login_hint: operator.username }),
+        });
+        expect(r.status, path).toBeGreaterThanOrEqual(400);
+        const body = (await r.json()) as Record<string, unknown>;
+        expect(body["error"], path).toBe(error);
+        expect(String(body["error_description"]), path).toMatch(/client.*not allowed/i);
+      }
+    });
+
+    it("is the only defined client with a service account, and check names one enabled on another", async () => {
+      expect(env.def.clients.filter((c) => c["serviceAccountsEnabled"] !== false).map((c) => c.clientId)).toEqual(["n8n"]);
+      const { id } = await clientOf("licensing");
+      await drift(() => env.kc.call("PUT", `${clients}/${id}`, { serviceAccountsEnabled: true }), "client licensing serviceAccountsEnabled is true");
+    });
+
+    it("check names another client that holds dashboard:read, and configure takes it off", async () => {
+      const { id } = await clientOf("licensing");
+      const scope = (await env.kc.get<{ id: string; name: string }[]>(`/realms/${env.realm}/client-scopes`)).find((s) => s.name === SCOPE)!;
+      await drift(() => env.kc.call("PUT", `${clients}/${id}/optional-client-scopes/${scope.id}`), "licensing (optional)");
+    });
+
+    it("check names a realm or client role on its service account, and configure takes it off", async () => {
+      const { id } = await clientOf("n8n");
+      const roles = `/realms/${env.realm}/users/${(await accountOf(id)).id}/role-mappings`;
+      expect(await env.kc.get(roles)).toEqual({});
+      const realmRole = await env.kc.get<{ id: string; name: string }>(`/realms/${env.realm}/roles/default-roles-${env.realm}`);
+      await drift(() => env.kc.call("POST", `${roles}/realm`, [realmRole]), `service account holds roles [default-roles-${env.realm}]`);
+      const management = await clientOf("realm-management");
+      const viewUsers = await env.kc.get<{ id: string; name: string }>(`${clients}/${management.id}/roles/view-users`);
+      await drift(() => env.kc.call("POST", `${roles}/clients/${management.id}`, [viewUsers]), "service account holds roles [realm-management/view-users]");
+      await drift(() => env.kc.call("POST", `${clients}/${id}/scope-mappings/clients/${management.id}`, [viewUsers]), "has roles [realm-management/view-users] in scope");
+      expect(await env.kc.get(roles)).toEqual({});
+    });
+
+    it("configure creates it whole: a second run changes nothing, its secret and subject included", async () => {
+      await env.kc.call("DELETE", `${clients}/${(await clientOf("n8n")).id}`);
+      const state = async () => {
+        const client = await clientOf("n8n");
+        const account = await accountOf(client.id);
+        return { client, account, roles: await env.kc.get(`/realms/${env.realm}/users/${account.id}/role-mappings`) };
+      };
+      await configure(env.kc, env.def);
+      const first = await state();
+      expect(first.client["defaultClientScopes"]).toEqual(["basic"]);
+      expect(first.client["optionalClientScopes"]).toEqual([SCOPE]);
+      expect(first.roles).toEqual({});
+      await configure(env.kc, env.def);
+      // Compared as a boolean, so a failure does not print the secret.
+      expect(JSON.stringify(await state()) === JSON.stringify(first)).toBe(true);
     });
   });
 });

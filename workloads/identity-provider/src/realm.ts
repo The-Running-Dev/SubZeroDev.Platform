@@ -20,7 +20,11 @@ export interface ClientDefinition {
   protocolMappers?: Mapper[];
   defaultClientScopes?: string[];
   optionalClientScopes?: string[];
-  /** For a service-account client: the client roles its account holds, by client, and nothing more. */
+  /**
+   * For a service-account client: the client roles its account holds, by client, and no other role of
+   * those clients. Empty (`{}`) is the stricter rule: the account holds no role of any kind, not even
+   * the realm's default ones, and its client has none in scope.
+   */
   serviceAccountRoles?: Record<string, string[]>;
   [field: string]: unknown;
 }
@@ -422,6 +426,14 @@ async function scopeProblems(kc: KeycloakAdmin, def: RealmDefinition, clients: C
 }
 
 interface Role { id: string; name: string }
+interface RoleMappings { realmMappings?: Role[]; clientMappings?: Record<string, { id: string; client: string; mappings: Role[] }> }
+
+/** Every role in a set of mappings: the path under the mappings that removes it, and a label naming it. */
+const heldRoles = (m: RoleMappings): { path: string; role: Role; label: string }[] => [
+  ...(m.realmMappings ?? []).map((role) => ({ path: "realm", role, label: role.name })),
+  ...Object.values(m.clientMappings ?? {}).flatMap((c) => c.mappings.map((role) => ({ path: `clients/${c.id}`, role, label: `${c.client}/${role.name}` }))),
+];
+
 async function clientUuid(kc: KeycloakAdmin, realm: string, clientId: string): Promise<string> {
   const found = (await kc.get<Client[]>(`/realms/${enc(realm)}/clients?clientId=${enc(clientId)}`)).find((c) => c.clientId === clientId);
   if (!found) throw new Error(`client ${clientId} does not exist in realm ${realm}`);
@@ -429,12 +441,19 @@ async function clientUuid(kc: KeycloakAdmin, realm: string, clientId: string): P
 }
 
 /** A service account's effective roles of each named client must be exactly the definition's, and its
- *  client must have exactly those in scope (the client's fullScopeAllowed is false). */
+ *  client must have exactly those in scope (the client's fullScopeAllowed is false). A definition that
+ *  names no client allows no role at all. */
 async function serviceAccountProblems(kc: KeycloakAdmin, realm: string, client: Client, want: Record<string, string[]>): Promise<string[]> {
   const account = await kc.raw("GET", `/realms/${enc(realm)}/clients/${client.id}/service-account-user`);
   if (account.status !== 200) return [`client ${client.clientId} has no service account`];
   const user = (JSON.parse(account.body) as { id: string }).id;
   const problems: string[] = [];
+  if (Object.keys(want).length === 0) {
+    const held = heldRoles(await kc.get<RoleMappings>(`/realms/${enc(realm)}/users/${user}/role-mappings`));
+    if (held.length) problems.push(`client ${client.clientId} service account holds roles [${sorted(held.map((h) => h.label))}], not none`);
+    const scoped = heldRoles(await kc.get<RoleMappings>(`/realms/${enc(realm)}/clients/${client.id}/scope-mappings`));
+    if (scoped.length) problems.push(`client ${client.clientId} has roles [${sorted(scoped.map((h) => h.label))}] in scope, not none`);
+  }
   for (const [owner, roles] of Object.entries(want)) {
     const ownerId = await clientUuid(kc, realm, owner);
     const held = (await kc.get<Role[]>(`/realms/${enc(realm)}/users/${user}/role-mappings/clients/${ownerId}/composite`)).map((r) => r.name);
@@ -484,24 +503,32 @@ async function reconcileClient(kc: KeycloakAdmin, realm: string, want: ClientDef
   if (!found) {
     await kc.call("POST", base, rep);
     const created = (await kc.get<Client[]>(`${base}?clientId=${enc(want.clientId)}`))[0]!;
+    // Keycloak adds its service_account scope to a new service-account client, beside those it is given.
+    await reconcileClientScopes(kc, realm, created, want, scopeIds);
     if (serviceAccountRoles) await grantServiceAccount(kc, realm, created, serviceAccountRoles);
     return `created client ${want.clientId}`;
   }
-  const { protocolMappers = [], defaultClientScopes = [], optionalClientScopes = [], ...fields } = rep;
+  const { protocolMappers = [], defaultClientScopes: _defaults, optionalClientScopes: _optionals, ...fields } = rep;
   await kc.call("PUT", `${base}/${found.id}`, { ...fields, id: found.id });
   // A client PUT does not update mappers or client scopes; reconcile them by name.
   await reconcileMappers(kc, `${base}/${found.id}/protocol-mappers/models`, protocolMappers);
-  for (const [kind, names] of [["default-client-scopes", defaultClientScopes], ["optional-client-scopes", optionalClientScopes]] as const) {
-    const have = await kc.get<{ id: string; name: string }[]>(`${base}/${found.id}/${kind}`);
+  await reconcileClientScopes(kc, realm, found, want, scopeIds);
+  if (serviceAccountRoles) await grantServiceAccount(kc, realm, found, serviceAccountRoles);
+  return `reconciled client ${want.clientId}`;
+}
+
+/** Makes a client's default and optional client scopes exactly the definition's. */
+async function reconcileClientScopes(kc: KeycloakAdmin, realm: string, client: Client, want: ClientDefinition, scopeIds: Map<string, string>): Promise<void> {
+  const base = `/realms/${enc(realm)}/clients/${client.id}`;
+  for (const [kind, names] of [["default-client-scopes", want.defaultClientScopes ?? []], ["optional-client-scopes", want.optionalClientScopes ?? []]] as const) {
+    const have = await kc.get<{ id: string; name: string }[]>(`${base}/${kind}`);
     for (const name of names) {
       const id = scopeIds.get(name);
       if (!id) throw new Error(`client scope ${name} does not exist in realm ${realm}`);
-      if (!have.some((s) => s.name === name)) await kc.call("PUT", `${base}/${found.id}/${kind}/${id}`);
+      if (!have.some((s) => s.name === name)) await kc.call("PUT", `${base}/${kind}/${id}`);
     }
-    for (const s of have) if (!names.includes(s.name)) await kc.call("DELETE", `${base}/${found.id}/${kind}/${s.id}`);
+    for (const s of have) if (!names.includes(s.name)) await kc.call("DELETE", `${base}/${kind}/${s.id}`);
   }
-  if (serviceAccountRoles) await grantServiceAccount(kc, realm, found, serviceAccountRoles);
-  return `reconciled client ${want.clientId}`;
 }
 
 /** Makes the mappers at `path` (a client's or a client scope's) exactly the definition's, by name. */
@@ -546,9 +573,15 @@ async function configureScopes(kc: KeycloakAdmin, def: RealmDefinition): Promise
 }
 
 /** Grants a service account exactly the listed client roles and puts exactly those in its client's
- *  scope, removing any other direct grant or scope mapping of the same clients' roles. */
+ *  scope, removing any other direct grant or scope mapping of the same clients' roles. When none is
+ *  listed it removes every role, the realm's default ones included (Keycloak grants them at creation). */
 async function grantServiceAccount(kc: KeycloakAdmin, realm: string, client: Client, want: Record<string, string[]>): Promise<void> {
   const user = (await kc.get<{ id: string }>(`/realms/${enc(realm)}/clients/${client.id}/service-account-user`)).id;
+  if (Object.keys(want).length === 0) {
+    for (const base of [`/realms/${enc(realm)}/users/${user}/role-mappings`, `/realms/${enc(realm)}/clients/${client.id}/scope-mappings`]) {
+      for (const { path, role } of heldRoles(await kc.get<RoleMappings>(base))) await kc.call("DELETE", `${base}/${path}`, [role]);
+    }
+  }
   for (const [owner, names] of Object.entries(want)) {
     const ownerId = await clientUuid(kc, realm, owner);
     const roles = await Promise.all(names.map((n) => kc.get<Role>(`/realms/${enc(realm)}/clients/${ownerId}/roles/${enc(n)}`)));
