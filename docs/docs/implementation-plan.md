@@ -337,12 +337,14 @@ What G4 ruled out for members: a catalogue they browse and search, per-pack visi
 whose play a pack changes, a page showing their own usage against their limits, and pinning, rolling
 back and deprecating their own pack versions.
 
-**Briefed.** The brief was written from the owner's answers on 2026-12-12 and is in the repository's
-`design/00-brief.md`. Design has not started.
+**Designed; implementation in progress.** The brief, design, contract and slice ledger are in
+`design/`. S1 is in progress; the remaining slices are planned. Shared audiences use opt-in stable
+sharing codes on the member account surface while the service retains exact issuer/subject owner
+keys. Catalogue search is title-only. No Keycloak/tenant changes or new identity directory are needed.
 
 ### Still deferred
 
-Multiplayer, white-label and AI-assisted authoring. Community modding is no longer deferred: G4's
+Multiplayer, white-label, AI-assisted authoring, public author attribution and author search. Community modding is no longer deferred: G4's
 members publish packs that go live once they validate, and the owner's take-down, suspension and
 report review are the trust controls.
 

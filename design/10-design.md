@@ -56,8 +56,7 @@ G5 leans on them harder.
   a pack's visibility is a property of the pack, because a version is immutable and an audience is
   not.** A pack always has exactly one visibility.
 - **Audience.** `public` and `unlisted`: every account. `private`: the publisher. `shared`: the
-  publisher and the named accounts. **The publisher is always in the audience.** Naming does not check
-  that the account is enrolled.
+  publisher and the named accounts. **The publisher is always in the audience.** Naming resolves an opt-in sharing code to the exact pair, and does not check live enrolment.
 - **A pin, optional, one per pack.** It names one held version of the pack.
 - **A label, optional, per version.** Deprecated or not, with a note. A label changes no version row.
 - **A precedence key, derived.** The highest publish sequence among the pack's versions. It is read
@@ -69,6 +68,29 @@ change and a label never move it *(Owner ruling, F7)*. Publishing while pinned a
 moves the precedence to the new publish, and the pin stays the current version. Unpinning returns
 the pack's current version to its latest publish. A restart derives the same precedence from the same
 rows.
+
+### Addressing a member without publishing their identity
+
+The account contracts in G3 and G4 identify a principal by the exact verified issuer and subject.
+Platform's enrollment service and Keycloak login profiles are not a public directory; Adventures'
+account/session identifiers and mutable profile fields are not that pair. The enrollment flow may
+derive a login name from email, making an automatic username/display-name disclosure particularly
+inappropriate. Engine 0.19.6 supplies no authored pack author or title.
+
+**Owner decision (2026-12-23):** keep `OwnerKey` as the only ownership/audience identity. A member
+opts in via authenticated `PUT /account/sharing-code` to get or retrieve one stable random,
+tenant-local code. Give the code to a publisher out of band. The member HTTP surface accepts codes
+for shared audiences and resolves them to exact pairs from the local game-service store. The
+resolver, snapshot, epoch and engine never receive codes. The member sees only their own code or
+codes they explicitly supplied as a publisher. The operator's existing moderation view is unchanged.
+
+Codes are forwardable addressing tokens, not credentials: knowing one permits naming its holder,
+not impersonating or playing as them. No directory, username, email, display name, lookup or
+rotation/reassignment is added. Code issuance does not check live enrolment, change a quota,
+catalogue sequence, generation or game. Account deletion does not delete the mapping or audience;
+a new subject never inherits the old account's identity, and deleting game data cannot recycle its
+code. Revoke a grant by changing visibility, not by modifying a code. Keycloak, Adventures,
+enrollment policy and the edge need no change.
 
 ### Eligibility and the viewer
 
@@ -132,15 +154,15 @@ ledger read with the gate's month rule**, never the in-memory all-time count *(F
 
 **Recommendation: the migration gives every existing pack a `public` visibility row, in the same
 migration that creates the table.** Nothing else changes: no pointer, epoch, session or ledger row is
-touched, and no class exists, so every viewer is in the base class and resolves as G4 resolved
+touched. The sharing-code table starts empty, and no class exists, so every viewer is in the base class and resolves as G4 resolved
 *(F10)*.
 
 ## Module boundaries
 
 The modules keep G4's acyclic order. Only the changes are listed.
 
-1. **Engine** (vendored, unchanged at 0.19.5).
-2. **Store** (extended). Visibility, audience, pin and label rows; class pointer rows; the month count
+1. **Engine** (vendored, unchanged by G5; currently 0.19.6).
+2. **Store** (extended). Visibility, audience, sharing-code, pin and label rows; class pointer rows; the month count
    for a member; the same transactional commit for every change. The session adapter and the
    engine's `SessionStore` contract are unchanged.
 3. **Resolver** (extended, pure). It gains **visible-set classes**: given the live packs with their
@@ -154,8 +176,7 @@ The modules keep G4's acyclic order. Only the changes are listed.
    registry and the channel all from it.
 6. **Catalogue** (new). The two listings, search and the usage read. Pure over a snapshot and the
    store's rows. It depends on Activation and the Store.
-7. **Account surface** (extended). The member routes for the catalogue, usage and own-version
-   management, beside G4's.
+7. **Account surface** (extended). The member routes for the catalogue, usage, own-version management and self-code issuance, beside G4's. It translates member wire codes to pairs and projects member results back to permitted codes.
 8. **Composition** (extended). Builds each request's session layer from one snapshot and the
    viewer, and picks the listed registry for `list-campaigns` only.
 
@@ -167,10 +188,11 @@ module but the Account surface and Activation write visibility, pins or labels.*
 ### 1. A member publishes a pack with a visibility
 
 1. The account surface authenticates the principal, refuses a suspended publisher, and reads the
-   bounded body.
+   bounded body. For shared visibility it validates and resolves all recipient codes, after the
+   existing publisher and suspension gates; no raw pair is accepted from a member.
 2. The change enters the lane.
 3. **Prepare.**
-   1. G4's checks run: same digest returns the first receipt, another digest is refused, the pack id's
+   1. G4's checks run: same digest with valid visibility input returns the first safe receipt without applying visibility again, another digest is refused, the pack id's
       owner and take-down state, the live-pack limit.
    2. Every `dependsOn` ref is checked as visible to the publisher.
    3. **The Resolver computes the classes that the change produces**, and every campaign the pack
@@ -184,25 +206,32 @@ module but the Account surface and Activation write visibility, pins or labels.*
 5. **Commit.** One transaction writes the pack and version rows, the visibility and audience rows, the
    new epochs, the base pointers, the class pointers (inserted, updated or deleted so that the
    invariant on class pointers holds) and the change.
-6. **Activate.** New epochs are restored, then one snapshot is built and swapped.
+6. **Activate.** New epochs are restored, then one snapshot is built and swapped. The publish receipt
+   exposes only changed campaign ids the publisher was entitled to see before or after the change;
+   its original safe projection is replayed rather than recomputed.
 
 **A publish on the G4 route takes `public` for a new pack, and leaves the visibility alone for a new
 version of an existing pack.** The new route names the visibility, and requires it for a new pack.
 
 ### 2. A member changes a pack's visibility
 
-1. In the lane, prepare computes the classes **before and after** the change.
+1. The account surface authenticates and checks ownership/suspension, validates and resolves codes
+   as in a publish. In the lane, prepare computes the classes **before and after** the change.
 2. **A widening** (a new audience that contains the old) is prepared like a publish.
 3. **A narrowing** removes accounts, or all accounts but the named ones. The members it excludes are
    the old audience minus the new. Their classes are recomputed without the pack and without every
    pack that needs it.
 4. **Owner ruling (F5): if any recomputed class's resolution fails the engine's validation, the change
    is refused.** The previous visibility stays in force and nothing is written. The refusal names the
-   conflict and the affected members: each named account that falls in an invalid class, or "every
-   other member" for the base class.
+   conflict and the affected members only as previously or currently supplied recipient codes in a class whose
+   details the publisher may see. The base marker `every_other_member` is only disclosed for a
+   disclosable base class; other classes contribute only a count. No unrelated class members or
+   hidden engine errors are exposed.
 5. Otherwise it commits, and the excluded viewers' pointers move to resolutions without the pack. A
    campaign the pack alone provided becomes `withdrawn` for them. **A withdrawal is not a refusal.**
-   G4's decision A holds: a change goes through whether or not a playable fallback exists.
+   G4's decision A holds: a change goes through whether or not a playable fallback exists. The
+   withdrawal receipt contains only campaign ids the caller was entitled to see before or after the
+   change.
 6. Games already in progress for an excluded viewer keep their archived content and follow the
    engine's safe adoption (G4 control flow 4).
 
@@ -247,7 +276,7 @@ G4's flow 2, with the recomputation done for every class: a campaign falls back,
 ### 6. Boot and migration
 
 1. G4's single-instance lock, then the migration. **The migration creates G5's tables and gives every
-   existing pack one `public` visibility row.**
+   existing pack one `public` visibility row and creates the empty sharing-code table.**
 2. The live archive is created, every stored epoch is restored in change order, and
    `integrity_failure` fails the boot, as in G4.
 3. **The pack, audience, pin and visibility rows, the base pointers and the class pointers are loaded.
@@ -283,8 +312,10 @@ commit, or the commit's outcome is unknown, every campaign whose resolution chan
 - **Campaigns listing.** The campaigns live for the viewer's class whose provider is the built-in or a
   pack that is not `unlisted`. **A campaign whose only provider is an unlisted pack is in neither
   listing, and is still startable by anyone with its campaign id** *(Owner ruling, F9)*.
-- **Search** filters either listing by a case-insensitive match on title or author. It reads the same
-  visible set, so it can never return what the listing would hide.
+- **Search** filters either listing by a case-insensitive substring match on title alone. Pack title
+  is its pack id; campaign title is its `titleKey` resolved through the viewer's listed registry
+  strings. It reads the same visible set, so it can never return what the listing would hide.
+  Authorship is explicitly deferred: no author field, author search or inferred publisher name.
 - **Usage.** Live packs, starts this UTC month, and the two effective limits, for the signed-in member
   only. An unreadable store is `storage_failure`, never a zero.
 
@@ -310,7 +341,8 @@ any member in the same position plays.
 - **Edge.** No change. The catalogue, usage and version routes are account-surface routes reached as
   G4's are.
 - **Migration.** One, after G4's. It adds tables, widens the change-kind check, and inserts one
-  visibility row per pack.
+  visibility row per pack. If S2 has already landed, the code table is a subsequent additive migration.
+  No sharing code is created until its holder opts in.
 
 ## Failure modes
 
@@ -321,7 +353,9 @@ any member in the same position plays.
 | Commit outcome unknown, or restore or swap fails after commit | Touched campaigns paused for every class. `outcome_unknown` or `live: false` | Reload with backoff, or restart |
 | Postgres unreachable at a start, a usage read or a change | `quota_unavailable`, or `storage_failure`. Never a zero, never let through | Retry |
 | Boot finds a pack with no visibility row, or class rows that disagree with the audience rows | The boot fails, naming the pack or the class | Operator. The data is wrong, and the process must not guess |
-| A named account is deleted, or never enrolled | Nothing. The entry stays and matches no one | None needed |
+| A named account is deleted | Nothing. Both mapping and audience entry stay; only that exact verified pair can match | None needed |
+| A sharing code is invalid, duplicate, or not issued in this tenant | `visibility_malformed`, no write or recipient-specific detail | Correct the code out of band |
+| Code issuance or resolution cannot reach the store | `storage_failure`, no inferred identity or visibility change | Retry |
 | A dependency is narrowed away from a dependent's publisher | The dependent drops from that viewer's resolution, publisher included | Publisher republishes against a visible dependency |
 | A visibility change races a fresh start | The start completes on the snapshot it read | None. It is an existing game from then on |
 | Unlisted-only campaign | Absent from both listings, startable by id | By design |
@@ -402,11 +436,6 @@ versions of one pack answer to different viewers in one resolution.
 
 ## Open questions
 
-1. **Owner question: how does a member name another member?** The brief says "named by their
-   account". G3's principal is an `(issuer, subject)` pair, which a member cannot be expected to know
-   about someone else. The design stores and compares the pair, and accepts it from the publisher. It
-   does not decide how a publisher learns another member's pair, such as by a handle, an invitation
-   code or an owner-issued list. This blocks the member-facing flow, not the model.
 2. **Owner question: can a take-down be lifted?** Inherited from G4, still unbuilt. G5's visibility
    gives the owner no new way to restore a pack, and a taken-down pack stays out of every audience.
 3. **Implementation check, not an owner decision: where the request's operation is known.** The
@@ -414,5 +443,3 @@ versions of one pack answer to different viewers in one resolution.
    and the operation name was not read for this design.** The slice that builds it must confirm the
    composition point can tell `list-campaigns` from every other operation on both surfaces. If it
    cannot, the fallback is filtering `list-campaigns`' answer at the response.
-4. **Where a pack's title and author come from for search.** The engine's pack format is the source.
-   The contract does not declare a field until the slice reads the format.

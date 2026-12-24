@@ -314,6 +314,8 @@ true.
 | decision/2026-12-12-filemanager-is-the-bundled-issuer-s-first-consumer-and-the-issuer-runs-as-a-module-in-its-host | `unit/document/issuer-90-decisions` |
 | decision/2026-12-12-g4-s-set-archives-to-design-g4-each-inbound-citation-is-repointed-to-the-set-that-holds-it | `unit/document/g4-90-decisions` |
 | decision/2026-12-12-the-issuer-s-set-lives-in-design-issuer-beside-the-root-effort-with-k-slices | `unit/document/issuer-90-decisions` |
+| decision/2026-12-23-member-sharing-uses-stable-local-codes-not-public-identities | `unit/document/00-brief`, `unit/document/10-design`, `unit/document/20-contract`, `unit/document/30-slices`, `unit/document/90-decisions` |
+| decision/2026-12-23-search-titles-only-public-authorship-is-deferred | `unit/document/00-brief`, `unit/document/10-design`, `unit/document/20-contract`, `unit/document/30-slices`, `unit/document/90-decisions` |
 <!-- decision-affects:end -->
 
 ## Questions — blocks and answered

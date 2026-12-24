@@ -50,7 +50,8 @@ every player of its campaign.
 **Visibility** *(2026-12-12)*:
 
 - A pack can be published, or changed, to be public, unlisted, private, or shared with named
-  players.
+  players, using an opt-in sharing code supplied by the recipient, without exposing their account
+  identifier *(decided 2026-12-23)*.
 - **Visibility decides whose play a pack changes, not only who sees it listed.** A player the pack
   is not visible to plays the campaigns it attaches to or overrides as if the pack were not live. A
   player it is visible to plays them with it *(per-player content, 2026-12-12)*.
@@ -63,6 +64,8 @@ every player of its campaign.
 
 - Signed-in members browse and search two listings: **campaigns** and **packs** *(both, 2026-12-12)*.
 - Each listing shows a member only what is visible to them.
+- Search matches titles only. Public author attribution and author search are deferred; the
+  publisher's account identity is not a public author name *(decided 2026-12-23)*.
 
 **Members' usage** *(2026-12-12)*:
 
@@ -83,7 +86,7 @@ catalogue and play it *(visibility and catalogue first, 2026-12-12)*.
 
 - **The game service** is the Node workload in `workloads/game-service/`. It holds G2's durable
   Postgres stores, G3's ownership decorator, and G4's catalogue, publishing, quotas and metering. It
-  vendors the engine at 0.19.0.
+  vendors the engine (0.19.6 at the 2026-12-23 review).
 - **G4's content model** ([`g4/10-design.md`](g4/10-design.md), *Data model*):
   - Pack versions are immutable.
   - A pack id belongs to the account that first published it.
@@ -105,8 +108,8 @@ Not stated. G1–G4 were built to last and maintained for years.
 ## Assumptions and open questions
 
 - Assumed: lifespan is maintained for years, as for G1–G4.
-- Assumed: "named players" are members, named by their account. Enrolment is by invitation, so
-  there is no one else to name.
+- Resolved 2026-12-23: named players are verified principals who opt in to a local sharing code;
+  the durable audience key remains the verified issuer and subject. Enrollment rules are unchanged.
 - Assumed: the owner sees every pack, whatever its visibility, and keeps G4's take-down, suspension
   and report review over all of them.
 - Assumed: a member can report any pack visible to them, and no other.
@@ -118,7 +121,8 @@ Not stated. G1–G4 were built to last and maintained for years.
   publish does not replace it until they unpin. Rolling back is pinning an earlier version.
 - Assumed: pinning and rolling back pass the same validation as a publish, and neither is counted as
   a publish.
-- Assumed: search matches titles and authors. Nothing was said about filters or ordering.
+- Resolved 2026-12-23: title-only search. Pack title is its pack id; campaign title is resolved
+  from the viewer's registry. Author identity and searchable attribution require a separate decision.
 - Assumed: the usage page and version management are on the account surface, and the catalogue is
   where G4's routes put its listings. The game surface stays exactly as wide as the engine's.
 - Assumed: existing saves, the built-in `world-graph-mvp` campaign and every G4 pack keep playing
