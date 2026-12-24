@@ -30,6 +30,9 @@ import type {
   CatalogueChange,
   CatalogueRows,
   CatalogueStore,
+  SharingCode,
+  Visibility,
+  VisibilityRows,
   CommitFailure,
   CommittedChange,
   DatabaseInstant,
@@ -68,6 +71,7 @@ import type {
   SweepResult,
   TenantId,
 } from "./types.js";
+import { newSharingCode, SHARING_CODE_ATTEMPTS, sortedVisibility } from "./visibility.js";
 
 // int8 (`bigint` in Postgres, OID 20) columns default to a JS `string` in `pg`, to avoid silent
 // precision loss for values a JS `number` cannot represent exactly. `session.version` is exactly
@@ -1002,8 +1006,133 @@ function connectionLost(error: unknown): boolean {
 /** The durable `CatalogueStore` (`design/g4/20-contract.md`, "Persisted schemas"). Every change is one
  *  transaction under one `catalogue_change_seq` value (invariants 136, 139). `loadAll` returns the
  *  epochs in change order, the order boot restores them in (invariant 145). */
-export function createDurableCatalogueStore(pool: Pool, tenantId: TenantId, defaults: Limits): CatalogueStore {
+export function createDurableCatalogueStore(
+  pool: Pool,
+  tenantId: TenantId,
+  defaults: Limits,
+  drawCode: () => SharingCode = newSharingCode,
+): CatalogueStore {
   return {
+    async loadVisibility(): Promise<Outcome<VisibilityRows, StoreError>> {
+      let client: PoolClient | undefined;
+      try {
+        client = await pool.connect();
+        // One transaction's view, so a change committing meanwhile is in every read or in none.
+        await client.query("begin isolation level repeatable read read only");
+        const kinds = await client.query<{ pack_id: string; kind: Visibility["kind"]; owner_issuer: string; owner_subject: string; taken_down: boolean }>(
+          "select v.pack_id, v.kind, p.owner_issuer, p.owner_subject, p.taken_down_seq is not null as taken_down " +
+            "from pack_visibility v join pack p on p.tenant_id = v.tenant_id and p.pack_id = v.pack_id where v.tenant_id = $1",
+          [tenantId],
+        );
+        const named = await client.query<{ pack_id: string; member_issuer: string; member_subject: string }>(
+          "select pack_id, member_issuer, member_subject from pack_audience where tenant_id = $1",
+          [tenantId],
+        );
+        const pins = await client.query<{ pack_id: string; version: string }>(
+          "select pack_id, version from pack_pin where tenant_id = $1",
+          [tenantId],
+        );
+        const labels = await client.query<{ pack_id: string; version: string; deprecated: boolean; note: string | null }>(
+          "select pack_id, version, deprecated, note from version_label where tenant_id = $1",
+          [tenantId],
+        );
+        const pointers = await client.query<{ class_id: string; campaign_id: string; state: "live" | "withdrawn"; campaign_version: string | null; change_seq: bigint }>(
+          "select class_id, campaign_id, state, campaign_version, change_seq from class_pointer where tenant_id = $1",
+          [tenantId],
+        );
+        await client.query("commit");
+        const namedIn = new Map<string, OwnerKey[]>();
+        for (const row of named.rows) {
+          const held = namedIn.get(row.pack_id) ?? [];
+          held.push({ issuer: row.member_issuer, subject: row.member_subject });
+          namedIn.set(row.pack_id, held);
+        }
+        return ok(
+          sortedVisibility({
+            audiences: kinds.rows.map((r) => ({
+              packId: r.pack_id,
+              publisher: { issuer: r.owner_issuer, subject: r.owner_subject },
+              visibility: r.kind === "shared" ? { kind: r.kind, named: namedIn.get(r.pack_id) ?? [] } : { kind: r.kind },
+              takenDown: r.taken_down,
+            })),
+            pins: pins.rows.map((r) => ({ packId: r.pack_id, version: r.version })),
+            labels: labels.rows.map((r) => ({ packId: r.pack_id, version: r.version, deprecated: r.deprecated, note: r.note })),
+            classPointers: pointers.rows.map((r) => ({
+              classId: r.class_id,
+              campaignId: r.campaign_id,
+              state: r.state,
+              campaignVersion: r.campaign_version,
+              changeSeq: Number(r.change_seq),
+            })),
+          }),
+        );
+      } catch (error) {
+        if (client) await client.query("rollback").catch(() => {});
+        return err(classifyStoreError(error, "other"));
+      } finally {
+        client?.release();
+      }
+    },
+
+    async getOrCreateSharingCode(account: OwnerKey): Promise<Outcome<SharingCode, StoreError>> {
+      const held = (): Promise<{ rows: { code: string }[] }> =>
+        pool.query<{ code: string }>(
+          "select code from account_sharing_code where tenant_id = $1 and owner_issuer = $2 and owner_subject = $3",
+          [tenantId, account.issuer, account.subject],
+        );
+      try {
+        const existing = (await held()).rows[0];
+        if (existing !== undefined) return ok(existing.code);
+        for (let attempt = 0; attempt < SHARING_CODE_ATTEMPTS; attempt += 1) {
+          // Nothing is inserted when the account already has a code (a concurrent call won) or the
+          // drawn code is another account's; the re-read tells the two apart.
+          const inserted = await pool.query<{ code: string }>(
+            "insert into account_sharing_code (tenant_id, owner_issuer, owner_subject, code) values ($1, $2, $3, $4) " +
+              "on conflict do nothing returning code",
+            [tenantId, account.issuer, account.subject, drawCode()],
+          );
+          const row = inserted.rows[0] ?? (await held()).rows[0];
+          if (row !== undefined) return ok(row.code);
+        }
+        return err({ code: "IdCollision" });
+      } catch (error) {
+        return err(classifyStoreError(error, "other"));
+      }
+    },
+
+    async resolveSharingCodes(codes: readonly SharingCode[]): Promise<Outcome<readonly OwnerKey[] | undefined, StoreError>> {
+      try {
+        const { rows } = await pool.query<{ code: string; owner_issuer: string; owner_subject: string }>(
+          "select code, owner_issuer, owner_subject from account_sharing_code where tenant_id = $1 and code = any($2::text[])",
+          [tenantId, [...codes]],
+        );
+        const byCode = new Map(rows.map((r) => [r.code, { issuer: r.owner_issuer, subject: r.owner_subject }] as const));
+        const accounts: OwnerKey[] = [];
+        for (const code of codes) {
+          const account = byCode.get(code);
+          if (account === undefined) return ok(undefined);
+          accounts.push(account);
+        }
+        return ok(accounts);
+      } catch (error) {
+        return err(classifyStoreError(error, "other"));
+      }
+    },
+
+    async sharingCodesFor(accounts: readonly OwnerKey[]): Promise<Outcome<readonly (SharingCode | undefined)[], StoreError>> {
+      try {
+        const { rows } = await pool.query<{ code: string; owner_issuer: string; owner_subject: string }>(
+          "select code, owner_issuer, owner_subject from account_sharing_code where tenant_id = $1 " +
+            "and (owner_issuer, owner_subject) in (select * from unnest($2::text[], $3::text[]))",
+          [tenantId, accounts.map((a) => a.issuer), accounts.map((a) => a.subject)],
+        );
+        const byAccount = new Map(rows.map((r) => [JSON.stringify([r.owner_issuer, r.owner_subject]), r.code] as const));
+        return ok(accounts.map((a) => byAccount.get(JSON.stringify([a.issuer, a.subject]))));
+      } catch (error) {
+        return err(classifyStoreError(error, "other"));
+      }
+    },
+
     async loadAll(): Promise<Outcome<CatalogueRows, StoreError>> {
       try {
         const [packs, versions, epochs, pointers] = await Promise.all([
@@ -1086,7 +1215,7 @@ export function createDurableCatalogueStore(pool: Pool, tenantId: TenantId, defa
             return err({ kind: "refused", error: { code: "IdCollision" } });
           }
         } else {
-          await tx.query(
+          const added = await tx.query(
             "insert into pack (tenant_id, pack_id, owner_issuer, owner_subject, created_at) " +
               "values ($1, $2, $3, $4, now()) on conflict do nothing",
             [tenantId, change.packId, change.actor.issuer, change.actor.subject],
@@ -1101,6 +1230,13 @@ export function createDurableCatalogueStore(pool: Pool, tenantId: TenantId, defa
           if (owned.rowCount === 0) {
             await tx.query("rollback");
             return err({ kind: "refused", error: { code: "IdCollision" } });
+          }
+          // A new pack is public; a new version of an existing pack leaves its visibility alone.
+          if (added.rowCount === 1) {
+            await tx.query(
+              "insert into pack_visibility (tenant_id, pack_id, kind, change_seq, set_at) values ($1, $2, 'public', $3, now())",
+              [tenantId, change.packId, changeSeq],
+            );
           }
           await tx.query(
             "insert into pack_version (tenant_id, pack_id, version, change_seq, digest, body, source, published_at) " +

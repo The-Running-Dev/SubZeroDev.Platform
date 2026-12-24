@@ -132,8 +132,8 @@ describe.each(STORAGES)("G4 S7 on $name storage", ({ storage }) => {
 
     const listed = await listing(base);
     expect(listed.packs).toEqual([
-      { packId: "new-campaign-pack", publisher: MEMBER_B, currentVersion: "1.0.0", publishSeq: other.publishSeq, source: "upload", takenDownAt: null },
-      { packId: "override-pack", publisher: MEMBER_A, currentVersion: "1.1.0", publishSeq: second.publishSeq, source: "upload", takenDownAt: null },
+      { packId: "new-campaign-pack", publisher: MEMBER_B, currentVersion: "1.0.0", publishSeq: other.publishSeq, source: "upload", takenDownAt: null, visibility: { kind: "public" }, pinnedVersion: null },
+      { packId: "override-pack", publisher: MEMBER_A, currentVersion: "1.1.0", publishSeq: second.publishSeq, source: "upload", takenDownAt: null, visibility: { kind: "public" }, pinnedVersion: null },
     ]);
 
     const byId = new Map(listed.campaigns.map((campaign) => [campaign.campaignId, campaign]));

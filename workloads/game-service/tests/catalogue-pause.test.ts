@@ -128,6 +128,10 @@ async function rig(): Promise<Rig> {
     listReports: () => inner.listReports(),
     importRecord: (source) => inner.importRecord(source),
     writeImportRecord: (record) => inner.writeImportRecord(record),
+    loadVisibility: () => inner.loadVisibility(),
+    getOrCreateSharingCode: (account) => inner.getOrCreateSharingCode(account),
+    resolveSharingCodes: (codes) => inner.resolveSharingCodes(codes),
+    sharingCodesFor: (accounts) => inner.sharingCodesFor(accounts),
     async commit(change: CatalogueChange): Promise<Outcome<CommittedChange, CommitFailure>> {
       const fault = faults.commit;
       if (fault === "unknown_before_commit") return err({ kind: "outcome_unknown" });
