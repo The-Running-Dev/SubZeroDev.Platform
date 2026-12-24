@@ -121,7 +121,8 @@ On a fresh host, "restore the database" in step 4 means: start the database alon
 Steps 2 and 3 above need the old Keycloak alive. If the host is lost, whatever happened after the
 recorder's last window was never read, so `coverage` reports a `tail` gap and `restore` holds the realm.
 With the rehearsal's settings that stretch is a few seconds; with the defaults (a 60 s interval and a
-10 s settle) it is about 70 s. What to do then is one of the *Open owner decisions*: nothing here reopens
+10 s settle) it is about 70 s. Decided (2026-12-24): every member is reset and the realm then reopens,
+and the owner rechecks recent disables and deletions. That is not built, so today nothing here reopens
 that realm.
 
 ## The fresh-host rehearsal
@@ -206,12 +207,11 @@ production, except the one marked decided.
   than the settle delay can leave an event outside every window.
 - Any event in a gap is not replayed. The procedure detects the gap and blocks; it does not recover
   the event.
-- The PostgreSQL record store is the production solution only once its host, its backups and who can
-  reach it are decided. This workload provisions one for tests only (`docker-compose.yml`).
+- The record store is to be a managed PostgreSQL away from the identity host (decided 2026-12-24). It is
+  the production solution only once its provider, its backups and who can reach it are decided. This workload provisions one for tests only (`docker-compose.yml`).
 
 ## Open owner decisions
 
-- What to do when a gap cannot be closed: keep the realm held, or accept named members' rollback.
 - The margin before the backup start (default 60 s).
 - What to do with backups taken before fixA was applied.
 - D2, D3 and D9. The identity provider's backup frequency, which sets the recovery point, is daily

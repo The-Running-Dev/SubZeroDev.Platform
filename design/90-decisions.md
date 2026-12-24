@@ -187,6 +187,22 @@ Not settled here: a realm with a consent-asking client would get the consent rec
 would not ask again. A link in an unused enrolment email still works after a restore until it expires.
 Reversibility: cheap.
 
+### 2026-12-24 — Before others enrol: a managed record database, a reset of everyone after an unrecorded stretch, and a rehearsal on the real setup
+
+Context: issue #429. The fresh-host rehearsal used one Docker engine and a local record store, and showed
+that a host lost suddenly leaves the recorder's last interval unread, about 70 s at the default settings.
+Chosen (Owner ruling): the record database is a managed PostgreSQL away from the identity host. When a
+restore has a gap that cannot be closed, every member is reset and the realm then reopens; recent disables
+and deletions are rechecked by the owner. Others enrol only after the recorder is live, the reset of
+everyone is built, and a restore rehearsal passes against that database.
+Rejected: **a second server the owner runs** and **a machine at home** for the record. **Accepting the
+unrecorded stretch**, which silently brings back what was removed in it. **Keeping the realm closed**,
+which leaves no way back after a sudden loss. **Enrolling on the 2026-12-24 rehearsal**, or once the parts
+are built but before the chosen database has been rehearsed against.
+Not settled here: the provider, its backups and retention. Nothing is deployed and the reset of everyone
+is not built.
+Reversibility: cheap until members enrol.
+
 ## Open
 - Whether a take-down can be lifted (inherited from G4, unbuilt). Owner question.
 - Where `list-campaigns` can be told apart from other operations at composition (design *Open questions* 3). Implementation check.
