@@ -207,8 +207,9 @@ production, except the one marked decided.
   than the settle delay can leave an event outside every window.
 - Any event in a gap is not replayed. The procedure detects the gap and blocks; it does not recover
   the event.
-- The record store is to be a managed PostgreSQL away from the identity host (decided 2026-12-24). It is
-  the production solution only once its provider, its backups and who can reach it are decided. This workload provisions one for tests only (`docker-compose.yml`).
+- Where the record store runs is being planned (2026-12-24: a shared PostgreSQL on the VPS is proposed,
+  which R1-a's off-host rule does not allow as written). It is the production solution only once its host,
+  its backups and who can reach it are decided. This workload provisions one for tests only (`docker-compose.yml`).
 
 ## Open owner decisions
 
