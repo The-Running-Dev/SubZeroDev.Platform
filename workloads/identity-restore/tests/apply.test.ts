@@ -171,6 +171,41 @@ describe("rollback replay", () => {
   });
 });
 
+describe("resetting everyone over an unrecorded stretch", () => {
+  const members = (s: Scenario) => [...s.kc.users.values()];
+
+  it("removes every credential, reopens despite the gap, and owes every enabled member a reset", async () => {
+    const s = await scenario({ skipDrain: true, afterBackup: () => {} });
+    s.serviceEndedAtMs += HOUR;
+    s.storeRetiredAtMs = s.serviceEndedAtMs + 1;
+    const r = await restore(input(s, { resetEveryone: true }));
+    expect(r.coverage?.gaps.map((g) => g.kind)).toContain("tail");
+    expect(r.blocking).toEqual([]);
+    expect(r.outcome).toBe("reopened");
+    expect(members(s).flatMap((u) => u.credentials)).toEqual([]);
+    expect(r.resetEveryone?.credentialsRemoved).toBeGreaterThan(0);
+    // frank is disabled and erin is held by the lock: a reset refuses a disabled account.
+    expect(r.resetsOwed?.map((x) => x.username).sort()).toEqual(["alice", "bob", "carol"]);
+    expect(r.resetEveryone?.resetsOnceEnabled.map((x) => x.username).sort()).toEqual(["erin", "frank"]);
+  });
+
+  it("does nothing extra when the record is complete", async () => {
+    const s = await scenario();
+    const r = await restore(input(s, { resetEveryone: true, acceptResetsOwed: true }));
+    expect(r.resetEveryone).toBeUndefined();
+    expect(creds(s, s.ids.alice)).toEqual([RECOVERY_CODES]);
+  });
+
+  it("holds, and resets nobody, when the time the old store was retired is not given", async () => {
+    const s = await scenario();
+    const { storeRetiredAtMs: _unsaid, ...rest } = input(s, { resetEveryone: true, acceptResetsOwed: true });
+    const r = await restore(rest);
+    expect(r.outcome).toBe("held");
+    expect(r.resetEveryone).toBeUndefined();
+    expect(creds(s, s.ids.alice)).toEqual([RECOVERY_CODES]);
+  });
+});
+
 describe("temporary locks", () => {
   it("lifts the stand-in disable on a rerun after the lock ended between runs", async () => {
     const s = await scenario();

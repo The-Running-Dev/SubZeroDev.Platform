@@ -37,7 +37,7 @@ What happens when a gap cannot be closed is an owner decision and is not settled
 | `backup --out FILE -- CMD…` | the database dump command's | runs the dump, writes `FILE` and `FILE.meta.json` (start, finish, sha256, bytes); refuses to write metadata if the dump failed |
 | `coverage --dump FILE` | record restorer role | read-only: is the record complete for a restore of `FILE`? |
 | `plan --dump FILE` | operator client, record restorer role | read-only: the replay intents and findings |
-| `restore --dump FILE --restore-id ID [--reopen]` | operator client (master realm admin), record restorer role | the procedure below |
+| `restore --dump FILE --restore-id ID [--reopen] [--reset-everyone]` | operator client (master realm admin), record restorer role | the procedure below |
 | `release-temp-locks` | operator client, record restorer role | lifts the disables that stand in for temporary lockouts that have ended |
 
 Shared options: `--margin-ms N` (default 60000), `--service-ended-at T`, `--store-retired-at T` (epoch
@@ -121,9 +121,18 @@ On a fresh host, "restore the database" in step 4 means: start the database alon
 Steps 2 and 3 above need the old Keycloak alive. If the host is lost, whatever happened after the
 recorder's last window was never read, so `coverage` reports a `tail` gap and `restore` holds the realm.
 With the rehearsal's settings that stretch is a few seconds; with the defaults (a 60 s interval and a
-10 s settle) it is about 70 s. Decided (2026-12-24): every member is reset and the realm then reopens,
-and the owner rechecks recent disables and deletions. That is not built, so today nothing here reopens
-that realm.
+10 s settle) it is about 70 s. Decided (2026-12-24): every member is reset and the realm then reopens.
+
+1. Run `restore` as above and read the gaps. Nothing is reset yet.
+2. Rerun it with the same `--restore-id`, adding `--reset-everyone` (and `--reopen` when nothing else
+   blocks). Every credential of every member is removed on that run, so this cannot be taken back short of
+   restoring the dump again. The gap no longer blocks. A missing or inconsistent `--store-retired-at`
+   still does, and then nothing is removed.
+3. Send each member in `resetsOwed` a link, as in step 9 above. Where `reset` refuses because an earlier
+   invitation or reset "sent a link that has not been used", run the `resend` it names instead. Members in
+   `resetsOnceEnabled` are disabled, which `reset` refuses; do theirs after enabling them.
+4. Recheck by hand any account disabled or deleted during the unrecorded time: a reset of credentials
+   does not restore either, and nothing lists them.
 
 ## The fresh-host rehearsal
 
@@ -143,7 +152,8 @@ It passed on 2026-12-24 against the Keycloak image `identity-provider` pins (26.
   again, the report named every account it touched, an untouched member kept their subject, and the D6
   reset kept the subject of a member left with nothing.
 - **Lost.** The host was destroyed with one removal not yet read. `restore` exited 2 with a `tail` gap and
-  the realm stayed disabled.
+  the realm stayed disabled. With `--reset-everyone` it reopened, the unread removal could not sign in,
+  and an owner reset brought the member back with the same subject.
 
 The first run could not reopen the realm: `execute-actions-email` and an admin's grant revocation were
 `unexpected-user-action`. Every `invite` and `reset` sends the first and every `reset` does the second.
