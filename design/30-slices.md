@@ -88,7 +88,7 @@ Out of scope: any class, any visibility row, any route, and any change to what `
 returns for real data.
 
 ## S2 — Visibility is stored, and every existing pack is public
-**Status:** queued
+**Status:** in progress
 
 Delivers: a pack has exactly one visibility. A G4 database boots under G5 with every pack public and
 nothing about play changed, and the owner's listing shows each pack's visibility. A verified principal
