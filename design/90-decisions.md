@@ -4,6 +4,15 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 Once the entries pass 64 KiB, `node tools/decisions.ts --rotate` moves the oldest word for word into `design/decisions/` and lists every entry in an `## Index` here; `--show "<words>"` prints an archived one.
 
+### 2026-12-24 — S2: an existing pack's visibility row carries its first publish's change sequence
+Context: the visibility migration inserts one `public` row per stored pack, each needing a `change_seq`,
+and no catalogue change records that insert.
+Chosen: the pack's lowest publish sequence. Boot requires a visibility row for every pack, so S1's
+image cannot publish a new pack after this migration and then be upgraded again without one.
+Rejected: a new catalogue change for the backfill — the migration would have to invent an actor.
+Defaulting a missing row to `public` at boot — the contract makes it an integrity failure.
+Reversibility: cheap for the sequence; the rows stay once the migration has run
+
 ### 2026-12-24 — S1: `list-campaigns` is told apart at composition, and a snapshot answers `pointedFor`
 Context: the design left open whether composition can tell `list-campaigns` from other operations
 (*Open questions* 3), and the contract's `CatalogueSnapshot` carries no way for `channelFor` to read

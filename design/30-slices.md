@@ -88,7 +88,7 @@ Out of scope: any class, any visibility row, any route, and any change to what `
 returns for real data.
 
 ## S2 — Visibility is stored, and every existing pack is public
-**Status:** in progress
+**Status:** shipped
 
 Delivers: a pack has exactly one visibility. A G4 database boots under G5 with every pack public and
 nothing about play changed, and the owner's listing shows each pack's visibility. A verified principal
@@ -145,7 +145,7 @@ Acceptance:
 Out of scope: any way to make a pack non-public (S3), any class computation, and a member directory.
 
 ## S3 — A pack shared with named players changes only their play
-**Status:** queued
+**Status:** in progress
 
 Delivers: a member publishes a pack shared with players they name, and only those players, and the
 publisher, play the campaigns it attaches to or overrides with it. Everyone else plays as before.

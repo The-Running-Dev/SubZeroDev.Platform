@@ -251,6 +251,23 @@ interface AccountResponse {
   readonly correlation: CorrelationId;
 }
 
+const ACCOUNT_SHARING_CODE = "/account/sharing-code";
+
+/**
+ * `PUT /account/sharing-code` (G5 S2): the verified caller's own code, issued on the first call. No
+ * body is read, so nothing can name another account; publishing suspension does not apply. The code
+ * is never logged.
+ */
+async function handleSharingCode(catalogue: ComposedCatalogue, owner: OwnerKey, correlation: CorrelationId): Promise<AccountResponse> {
+  const store = catalogue.store();
+  if (store === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const code = await store.getOrCreateSharingCode(owner);
+  if (!code.ok) return accountRefusal(503, "storage_failure", correlation);
+  const encoded = canonicalEncode({ sharingCode: code.value });
+  if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
+  return { status: 200, body: encoded.value as string, correlation };
+}
+
 /**
  * The account surface (`20-contract.md`, "Account surface"): `GET /account/saves` and
  * `DELETE /account`. Two routes beside the game surface, never rows in its operation table or tools
@@ -732,6 +749,26 @@ function serve(
         tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
         response.writeHead(result.status, {
           "content-type": "application/json",
+          "x-correlation-id": result.correlation as string,
+        });
+        response.end(result.body);
+        return;
+      }
+
+      if (path === ACCOUNT_SHARING_CODE) {
+        const inbound = message.headers["traceparent"];
+        const inboundTraceParent = typeof inbound === "string" ? inbound : null;
+        const requestStartedAt = Date.now();
+        message.resume();
+        const correlation = correlationFrom(inboundTraceParent);
+        const result =
+          (message.method ?? "").toUpperCase() === "PUT"
+            ? await handleSharingCode(catalogue, verified.value, correlation)
+            : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
+        tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
+        response.writeHead(result.status, {
+          "content-type": "application/json",
+          "cache-control": "no-store",
           "x-correlation-id": result.correlation as string,
         });
         response.end(result.body);
