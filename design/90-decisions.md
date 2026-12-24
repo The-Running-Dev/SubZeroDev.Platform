@@ -212,10 +212,14 @@ Rejected: **accepting the
 unrecorded stretch**, which silently brings back what was removed in it. **Keeping the realm closed**,
 which leaves no way back after a sudden loss. **Enrolling on the 2026-12-24 rehearsal**, or once the parts
 are built but before the chosen database has been rehearsed against.
-Not settled here: where the record database runs, its backups and retention. The owner first chose a managed
-PostgreSQL elsewhere, then, the same day, asked to plan a shared PostgreSQL container on the VPS instead.
-R1-a keeps the record off Keycloak's server, so a database on that VPS would need R1-a changed: losing the
-VPS would lose the record with the realm. Nothing is deployed and the reset of everyone is not built.
+Also chosen (Owner ruling): the record database runs in a shared PostgreSQL on the VPS, with a copy of it
+leaving the VPS every minute. This amends R1-a, which kept the record off Keycloak's server: the off-host
+part is now that copy, and losing the VPS loses about the last 3 minutes of the record. It replaces the
+same day's earlier choice of a managed PostgreSQL elsewhere, which would have lost about 70 s.
+Rejected for the record: **a managed PostgreSQL elsewhere**, and **the VPS with no copy**, which loses the
+record with the realm.
+Not settled here: retention of the record and its copies. Nothing is built or deployed, and neither is the
+reset of everyone.
 Reversibility: cheap until members enrol.
 
 ## Open
