@@ -185,6 +185,46 @@ server to another address is a one-line edit of its redirect.
 **Rejected:** Using publisher subject, username, email, display name or a fabricated Unknown author. A new authored/public profile system would require a distinct contract, consent, attribution and migration decisions.
 **Reversibility:** Cheap; a later explicit attribution feature can be additive without changing ownership or replay.
 
+### 2026-12-24 — A replay treats an enrolment email and an admin grant revocation as nothing to replay
+
+Context: the fresh-host restore rehearsal (issue #429) could not reopen the realm. identity-restore
+classed any admin action on a user it did not know as blocking, which included `execute-actions-email`
+(every `invite`, `resend`, `reset` and invitation-service call) and `DELETE users/{id}/consents/{client}`
+(every `reset`). One invitation after a backup would have held every restore of it.
+Chosen: the email is an `info` finding. The grant revocation counts as a session event, like the member's
+own `REVOKE_GRANT`: the session reset refuses every token issued before the restore.
+Rejected: **replaying the revocation**, which adds an intent for a consent record no member client asks
+for (`consentRequired` is false on all of them). **Letting the operator accept unknown actions**, which
+turns a fail-closed check into a flag to pass.
+Not settled here: a realm with a consent-asking client would get the consent record back, so that client
+would not ask again. A link in an unused enrolment email still works after a restore until it expires.
+Reversibility: cheap.
+
+### 2026-12-24 — Before others enrol: a reset of everyone after an unrecorded stretch, and a rehearsal on the real setup
+
+Context: issue #429. The fresh-host rehearsal used one Docker engine and a local record store, and showed
+that a host lost suddenly leaves the recorder's last interval unread, about 70 s at the default settings.
+Chosen (Owner ruling): when a
+restore has a gap that cannot be closed, every member is reset and the realm then reopens; recent disables
+and deletions are rechecked by the owner. Others enrol only after the recorder is live, the reset of
+everyone is built, and a restore rehearsal passes against that database.
+Rejected: **accepting the
+unrecorded stretch**, which silently brings back what was removed in it. **Keeping the realm closed**,
+which leaves no way back after a sudden loss. **Enrolling on the 2026-12-24 rehearsal**, or once the parts
+are built but before the chosen database has been rehearsed against.
+Also chosen (Owner ruling): the record database runs in a shared PostgreSQL on the VPS, with a copy of it
+leaving the VPS every minute. This amends R1-a, which kept the record off Keycloak's server: the off-host
+part is now that copy, and losing the VPS loses about the last 3 minutes of the record. It replaces the
+same day's earlier choice of a managed PostgreSQL elsewhere, which would have lost about 70 s.
+Rejected for the record: **a managed PostgreSQL elsewhere**, and **the VPS with no copy**, which loses the
+record with the realm.
+Not settled here: retention of the record and its copies. Nothing is built or deployed, and neither is the
+reset of everyone.
+Reversibility: cheap until members enrol.
+
 ## Open
 - Whether a take-down can be lifted (inherited from G4, unbuilt). Owner question.
 - Where `list-campaigns` can be told apart from other operations at composition (design *Open questions* 3). Implementation check.
+
+
+- Where a pack's title and author come from for search. Settled by reading the engine's pack format.

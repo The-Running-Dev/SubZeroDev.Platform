@@ -1,0 +1,21 @@
+# The record host's side of the restore rehearsal (run.ts): a PostgreSQL of its own, in its own compose
+# project, network and volume, so destroying the identity host's project cannot touch it. Test only.
+services:
+  record:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: identity_record
+      POSTGRES_PASSWORD: identity_record
+      POSTGRES_DB: identity_record
+    ports:
+      - "127.0.0.1:5435:5432"
+    volumes:
+      - identity-record-rehearsal:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U identity_record -d identity_record"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+volumes:
+  identity-record-rehearsal:
