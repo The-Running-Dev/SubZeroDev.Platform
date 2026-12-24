@@ -1066,7 +1066,23 @@ export interface CatalogueSnapshot {
   readonly generation: number;
   status(campaignId: string): CampaignStatus | undefined;
   readonly registry: import("@the-running-dev/game-engine").ContentRegistry;
+  /** G5: the same answers for one viewer. `status` and `registry` stay the base class's. */
+  statusFor(viewer: OwnerKey, campaignId: string): ViewerStatus | undefined;
+  /** Every campaign live for the viewer. */
+  startableRegistry(viewer: OwnerKey): import("@the-running-dev/game-engine").ContentRegistry;
+  /** What `list-campaigns` shows the viewer (invariant 182). */
+  listedRegistry(viewer: OwnerKey): import("@the-running-dev/game-engine").ContentRegistry;
+  /** Undefined is the base class. */
+  classOf(viewer: OwnerKey): ClassId | undefined;
+  /** The version the viewer's channel offers: undefined when no pointer names one, and for a paused
+   *  or withdrawn campaign (invariant 179). */
+  pointedFor(viewer: OwnerKey, campaignId: string): string | undefined;
 }
+
+/** A viewer class's id (invariant 169). */
+export type ClassId = string;
+
+export type ViewerStatus = CampaignStatus;
 
 /** One pack as the owner's listing shows it (`20-contract.md`, "Owner routes"): its first
  *  publisher, its latest version, and when it was taken down, if it was. */
@@ -1154,6 +1170,8 @@ export type CatalogueRefusal =
 export interface Activation {
   snapshot(): CatalogueSnapshot;
   readonly channel: import("@the-running-dev/game-engine").ContentChannel;
+  /** G5: the channel of one request, closed over its snapshot and viewer (invariant 179). */
+  channelFor(snapshot: CatalogueSnapshot, viewer: OwnerKey): import("@the-running-dev/game-engine").ContentChannel;
   readonly archive: import("@the-running-dev/game-engine").ResolutionArchive;
   publish(submission: PackSubmission): Promise<Outcome<PublishReceipt, CatalogueRefusal>>;
   /** Restores every stored epoch the archive lacks and rebuilds from the pointer rows, in the lane.

@@ -49,7 +49,7 @@ surfaces, S1 filters the response instead and records which it did.
 ---
 
 ## S1 — A request reads one snapshot and builds its channel for its viewer
-**Status:** in progress
+**Status:** done
 
 Delivers: every request on both surfaces is served from the one snapshot it read on entry, and
 content is offered through a channel closed over the signed-in account. Nothing a player sees
