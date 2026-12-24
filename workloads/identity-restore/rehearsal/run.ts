@@ -9,7 +9,8 @@
  * Two scenarios:
  *   drained  the old Keycloak stays up until the recorder has polled past the end of service: every
  *            removal made after the backup must stay removed, and the realm reopens.
- *   lost     the identity host disappears between two polls: the restore must hold the realm closed.
+ *   lost     the identity host disappears between two polls: the restore must hold the realm closed, until
+ *            --reset-everyone removes every credential; then an owner reset brings a member back.
  *
  * It needs Docker, Node 24, `npm ci` here (identity-provider needs no runtime dependency), and ports
  * 5434, 5435, 8025, 8180 and 9180 free. It creates and removes its own compose projects
@@ -321,6 +322,7 @@ async function lost(ctx: Awaited<ReturnType<typeof setUp>>, dir: string): Promis
   must("node", ["src/cli.ts", "backup", "--out", dump]);
   await recordedThrough(Date.now());
 
+  const victimSub = sub(await signsIn(e, victim.username, victim.passkey));
   const cred = (await members.credentials(e, victim.id)).find((c: any) => c.type === PASSKEY);
   await e.kc.call("DELETE", `/realms/members/users/${victim.id}/credentials/${cred.id}`);
   const serviceEnded = Date.now();
@@ -329,12 +331,23 @@ async function lost(ctx: Awaited<ReturnType<typeof setUp>>, dir: string): Promis
   const storeRetired = Date.now();
   await freshHost(dump);
 
-  const r = restoreCli(restoreEnv, ["restore", "--dump", dump, "--service-ended-at", String(serviceEnded), "--store-retired-at", String(storeRetired),
-    "--restore-id", "lost-1", "--member-clients", "game-cli,adventures", "--reopen", "--accept-resets-owed"]);
+  const args = ["restore", "--dump", dump, "--service-ended-at", String(serviceEnded), "--store-retired-at", String(storeRetired),
+    "--restore-id", "lost-1", "--member-clients", "game-cli,adventures", "--reopen", "--accept-resets-owed"];
+  const r = restoreCli(restoreEnv, args);
   expect(r.code === 2 && r.report?.outcome === "held", "a removal the recorder never read keeps the realm held", r.report?.outcome);
   expect((r.report?.coverage?.gaps ?? []).some((g: any) => g.kind === "tail"), "the report names the unrecorded tail", r.report?.coverage?.gaps);
   expect((await members.credentials(e, victim.id)).some((c: any) => c.id === cred.id), "exposure: that removal is not replayed");
   expect((await e.kc.get("/realms/members")).enabled === false, "members are not let back in");
+
+  const again = restoreCli(restoreEnv, [...args, "--reset-everyone"]);
+  expect(again.code === 0 && again.report?.outcome === "reopened", "resetting everyone reopens the realm", again.report?.blocking);
+  expect(await signsIn(e, victim.username, victim.passkey) === undefined, "the removal the recorder never read cannot sign in");
+  expect((again.report?.resetsOwed ?? []).some((x: any) => x.username === victim.username), "that member is owed a reset", again.report?.resetsOwed);
+  must("node", ["src/cli.ts", "reset", victim.username, "--state", join(dir, "idp-state-lost")]);
+  const key = new Authenticator(e.base);
+  expect((await members.followLink(e, await members.takeLink(members.addressOf(victim.username)), key)).enrolled === true, "they enrol from the reset link");
+  const back = await signsIn(e, victim.username, key);
+  expect(back !== undefined && sub(back) === victimSub, "and keep the same subject");
 }
 
 // ----------------------------------------------------------------

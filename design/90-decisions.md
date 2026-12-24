@@ -228,3 +228,14 @@ Reversibility: cheap until members enrol.
 
 
 - Where a pack's title and author come from for search. Settled by reading the engine's pack format.
+
+### 2026-12-24 — The reset of everyone is restore's to remove and the owner's to send
+
+Context: the ruling above that every member is reset after a gap that cannot be closed.
+Chosen: `restore --reset-everyone` removes every member's credentials while the realm is held, so it can
+reopen with nothing from the gap able to sign in. The links go out through the existing owner `reset`, one
+per member, as for D6. It acts only where the record has a gap, and not on a `read-source` gap, which is a
+missing or wrong argument.
+Rejected: **the restore sending the links**, which the 2026-11-27 ruling leaves to the owner. **Reopening
+first and resetting member by member**, which leaves removed passkeys and codes usable until each reset.
+Reversibility: cheap to change; a run of it is not, short of restoring the dump again.
