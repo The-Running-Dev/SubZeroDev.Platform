@@ -16,8 +16,8 @@ declaration it amends and never restates one.
 [*Amended invariants*](#amended-invariants), not rewritten.
 
 The engine's shapes (`ContentPack`, `PackRef`, `StoredEpoch`, `ContentChannel`, `ContentScope`,
-`ContentRegistry`, the validation error) are the vendored 0.19.5's and are not restated. Owner rulings
-and recommendations are cited from the design; each is logged in [`90-decisions.md`](90-decisions.md).
+`ContentRegistry`, the validation error) are the vendored engine's (currently 0.19.6) and are not restated.
+Owner rulings and recommendations are cited from the design; each is logged in [`90-decisions.md`](90-decisions.md).
 G4's `OwnerKey`, `Outcome`, `StoreError`, `CatalogueStore`, `Activation`, `Limits`, `CampaignStatus`,
 `PublishReceipt`, `CatalogueRefusal` and `OwnerPackEntry` are cited and extended below, not restated.
 
@@ -25,7 +25,7 @@ G4's `OwnerKey`, `Outcome`, `StoreError`, `CatalogueStore`, `Activation`, `Limit
 
 | # | Invariant | Owner |
 |---|---|---|
-| 165 | A pack has exactly one visibility: `public`, `unlisted`, `private` or `shared`. Visibility belongs to the pack, never to a version. A shared pack's named accounts are `OwnerKey` pairs. Naming checks no enrolment | Store |
+| 165 | A pack has exactly one visibility: `public`, `unlisted`, `private` or `shared`. Visibility belongs to the pack, never to a version. A shared pack stores exact `OwnerKey` pairs. Member input names 1–200 distinct, locally issued sharing codes, resolved to pairs in the service's tenant. No live enrolment check is made | Store |
 | 166 | A pack's audience is: every account for `public` and `unlisted`; its publisher for `private`; its publisher and its named accounts for `shared`. The publisher is in every audience | Resolver |
 | 167 | A pack is in a viewer's resolution if and only if it is live, the viewer is in its audience, and every pack in its exact-version `dependsOn` closure is live and has the viewer in its audience. A viewer in every audience resolves the exact archived dependency | Resolver |
 | 168 | A publish names a dependency only if the dependency is visible to the publisher. Any other ref is refused `dependency_unavailable`, indistinguishable from a ref that is not stored | Activation |
@@ -36,26 +36,28 @@ G4's `OwnerKey`, `Outcome`, `StoreError`, `CatalogueStore`, `Activation`, `Limit
 | 173 | Deprecation is a label on a version. It changes no resolution, no pointer, no eligibility and no precedence. A deprecated version stays startable by new games, runnable by running games, pinnable, and eligible to be current | Store, Account surface |
 | 174 | Class pointers are eager. Every change that moves a resolution recomputes, for every class, every campaign it touches and every campaign a live restricted pack touches. A class pointer row exists exactly where its class's resolution of that campaign differs from the base's | Activation, Store |
 | 175 | Each ordered pack list is validated by the engine once, in a scratch archive restored from every epoch the live archive holds. A list whose epoch is held is reused. A change whose resolution is engine-invalid for any class commits nothing and moves no pointer | Activation |
-| 176 | A refusal names no pack, account or engine error the requester cannot see. For a class the requester is not in, a refusal carries only a count | Activation |
-| 177 | A visibility change that excludes accounts is refused `visibility_conflict` when any excluded class's recomputed resolution is engine-invalid. Nothing is written and the previous visibility stays in force. A recomputation that withdraws a campaign is not a conflict. The refusal names the affected members and the conflict, within invariant 176, and "every other member" for the base class | Activation |
+| 176 | A refusal names no pack, account or engine error the requester cannot see. For a class the requester is not in, a refusal carries only a count; member-facing affected accounts are limited to previously or currently supplied codes (invariant 197) | Activation |
+| 177 | A visibility change that excludes accounts is refused `visibility_conflict` when any excluded class's recomputed resolution is engine-invalid. Nothing is written and the previous visibility stays in force. A recomputation that withdraws a campaign is not a conflict. The member refusal names only eligible affected codes and conflict details within invariants 176 and 197; `every_other_member` denotes the base class only where its details may be disclosed | Activation |
 | 178 | Every request reads the snapshot once, at entry. The viewer's class, the campaign's status, the registry and the channel all come from that read. A start that read the snapshot before a swap completes on its epoch | Start gate, Composition |
 | 179 | The channel is built per request from one snapshot and one viewer. `current` answers synchronously with the viewer's class's pointed version, and `undefined` for a paused or withdrawn campaign. It reads no store and no session | Activation, Composition |
 | 180 | `create-session`, `load-game`, `branch-session`, `resume-session` and every action each receive the viewer from the request's authenticated principal. Nothing infers a viewer from a session id or a `profileId` | Composition |
 | 181 | A pointer moved by visibility, pin, unpin, take-down or publish reaches the snapshot only after the live archive holds the epoch it names, for the base and for every class | Activation |
 | 182 | `unlisted` reaches every account as `public` does. An unlisted pack is absent from the packs listing, a campaign whose provider for the viewer is an unlisted pack is absent from the campaigns listing, and `list-campaigns` omits it. That campaign stays startable by campaign id | Catalogue, Composition |
 | 183 | A listing shows a viewer only what is eligible for them under invariant 167 and live. The campaigns listing shows a campaign only if it is live for the viewer's class and its provider is the built-in or a pack that is not unlisted | Catalogue |
-| 184 | Search is a case-insensitive match on title and author, applied to the viewer's listing. It returns nothing the listing would not | Catalogue |
-| 185 | The catalogue, usage and own-version routes are account-surface routes for any verified principal. The game surface gains no operation and no MCP tool | Account surface |
+| 184 | Search is a case-insensitive substring match on title alone, applied to the viewer's listing. Pack title is pack id; campaign title is its `titleKey` resolved through the viewer's listed registry strings. It returns nothing the listing would not. Authorship is deferred | Catalogue |
+| 185 | The catalogue, usage, self sharing-code and own-version routes are account-surface routes for any verified principal. The game surface gains no operation and no MCP tool | Account surface |
 | 186 | A usage read returns the member's live packs, their starts in the current UTC month, and their effective limits. Live packs and limits are the gate's own reads. Starts is the count of ledger rows with the start's month rule (invariant 153). An unreadable store is `storage_failure`, never zero | Store, Account surface |
 | 187 | A member can report a pack only if it is eligible for them. Any other pack is `unknown_pack` | Account surface |
 | 188 | The owner's routes list every pack, with its visibility, and take-down is unchanged. The owner's play follows the owner's own audience and is never widened | Owner authorization, Resolver |
 | 189 | A suspended publisher's visibility changes, pins and unpins are refused `publishing_suspended`. A label write is not | Account surface |
 | 190 | Publish, take-down, visibility change, pin, unpin, import entry and reload pass one at a time through the one activation lane (invariant 140). A label write takes a change sequence and no lane slot | Activation |
 | 191 | A change's visibility and audience rows, pin row, epochs, base pointers, class pointers and change row commit in one transaction, or none do | Store |
-| 192 | The migration inserts one `public` visibility row per existing pack and touches no pointer, epoch, session or ledger row. A boot that finds a pack with no visibility row, or class pointers the audience rows do not produce, fails naming it | Store, Composition |
+| 192 | The migration creates an empty sharing-code table, inserts one `public` visibility row per existing pack and touches no pointer, epoch, session or ledger row. A boot that finds a pack with no visibility row, or class pointers the audience rows do not produce, fails naming it | Store, Composition |
 | 193 | Visibility changes no account's live-pack count. A private, unlisted or shared pack counts against its publisher as any live pack does | Store |
 | 194 | Existing saves, the built-in `world-graph-mvp` campaign and every G4 pack resolve, play and replay as before. Every session still records the resolution it started with. A visibility change, pin or label changes no stored epoch and no session | Store, Activation |
 | 195 | A pause is per campaign and applies to every class. A campaign whose resolution changed for any class is `paused` when a change's restore or swap fails after commit, or its commit's outcome is unknown. A reload that succeeds clears every pause | Activation |
+| 196 | A verified principal can opt in to one stable, tenant-local, cryptographically random sharing code for its exact `OwnerKey`. Issuance is atomic, idempotent and collision-safe. Codes aren't credentials, handles, engine inputs or authorization; no rotation, reassignment, identity-directory lookup or live identity-provider request. Account or gameplay deletion preserves the mapping and audience rows. Issuance changes no catalogue sequence, snapshot, epoch, quota or session | Store, Account surface |
+| 197 | Member wire visibility accepts and returns codes, never raw owner pairs or identity/profile claims. Conflicts expose only known recipient codes in disclosable classes, and the base marker only where permitted; other classes are count-only. Receipts expose only campaign ids the requester was entitled to see before or after the change. The original safe publish receipt is persisted and replayed; replay does not apply submitted visibility a second time. Owner moderation remains G4 | Account surface, Activation |
 
 ## Amended invariants
 
@@ -67,7 +69,7 @@ G4's `OwnerKey`, `Outcome`, `StoreError`, `CatalogueStore`, `Activation`, `Limit
 | 142 (G4) | … every campaign the change touched is `paused` … | … every campaign whose resolution changed for any class is `paused`, for every class (invariant 195) |
 | 143 (G4) | … `list-campaigns` omits it, and a fresh start is refused … | Withdrawn and paused are per class and per viewer, read from the request's snapshot. `list-campaigns` also omits a campaign whose provider for the viewer is unlisted (invariant 182) |
 | 156 (G4) | A suspended account's uploads are refused `publishing_suspended`. Suspension changes nothing about its play, its live packs or its stored versions | … Visibility changes, pins and unpins are refused too (invariant 189). Play, live packs and stored versions are unchanged |
-| 163 (G4) | Account deletion touches no G4 table … | … and no G5 table. A named account's entry in an audience stays after its deletion |
+| 163 (G4) | Account deletion touches no G4 table … | … and no G5 table. A named account's audience entry and any sharing-code mapping stay after its deletion |
 
 G4 invariants 133–135, 138, 139, 141, 144–155, 157–162 and 164 hold as written. The listed registry
 and the startable registry are both built from epochs the live archive holds, so invariant 141 holds
@@ -84,7 +86,16 @@ export type Visibility =
   | { readonly kind: "public" }
   | { readonly kind: "unlisted" }
   | { readonly kind: "private" }
-  | { readonly kind: "shared"; readonly named: readonly OwnerKey[] };   // 1 to 200 entries
+  | { readonly kind: "shared"; readonly named: readonly OwnerKey[] };   // 1 to 200 distinct pairs
+
+// Member surface only. SharingCode is validated at runtime, never an identity claim.
+export type SharingCode = string;               // exactly 38 ASCII characters: share_ + 32 lowercase hex
+export type MemberVisibility =
+  | { readonly kind: "public" }
+  | { readonly kind: "unlisted" }
+  | { readonly kind: "private" }
+  | { readonly kind: "shared"; readonly recipientCodes: readonly SharingCode[] }; // 1–200 distinct codes
+export interface SharingCodeBody { readonly sharingCode: SharingCode; }
 
 export type ClassId = string;                    // a digest of the sorted restricted pack ids
 
@@ -162,6 +173,9 @@ export interface ClassPointer {
 
 export interface CatalogueStore {                // G4's, extended
   loadVisibility(): Promise<Outcome<VisibilityRows, StoreError>>;
+  getOrCreateSharingCode(account: OwnerKey): Promise<Outcome<SharingCode, StoreError>>;
+  resolveSharingCodes(codes: readonly SharingCode[]): Promise<Outcome<readonly OwnerKey[] | undefined, StoreError>>;
+  sharingCodesFor(accounts: readonly OwnerKey[]): Promise<Outcome<readonly (SharingCode | undefined)[], StoreError>>;
   startsThisMonth(account: OwnerKey): Promise<Outcome<number, StoreError>>;   // invariant 186
   setLabel(label: VersionLabel, actor: OwnerKey): Promise<Outcome<number, StoreError>>;  // answers change_seq
 }
@@ -172,6 +186,15 @@ export interface CatalogueStore {                // G4's, extended
 
 `startsThisMonth` and the start gate's count read the same ledger rows by the same month rule. The
 in-memory store implements it with the same month filter, so the two stores agree *(F11)*.
+
+The sharing-code store is tenant-scoped. `getOrCreateSharingCode` generates 16 random bytes using
+a cryptographic RNG, encodes them as lowercase hex after `share_`, and atomically inserts or
+returns the existing mapping. A uniqueness collision with another owner retries generation; a
+same-owner race returns the winner's code. Both lookup methods preserve input order, compare
+exact strings and return no partial success on store failure. `resolveSharingCodes` returns
+`undefined` if any code is unknown in that tenant. `sharingCodesFor` is internal only; an expected
+mapping missing for a persisted recipient is an integrity/storage failure, never an excuse to
+return its pair. The in-memory implementation has the same uniqueness and idempotency semantics.
 
 ### Activation (TypeScript)
 
@@ -197,7 +220,7 @@ export interface VisibilityReceipt {
   readonly packId: string;
   readonly changeSeq: number;
   readonly live: boolean;
-  readonly withdrawnFor: readonly string[];      // campaign ids withdrawn for some class
+  readonly withdrawnFor: readonly string[];      // campaign ids withdrawn for some class, projected under invariant 197
 }
 
 export interface PinReceipt {
@@ -226,6 +249,17 @@ export interface Activation {                    // G4's, extended
 ```
 
 `hiddenCount` is the number of invalid classes the requester is not in (invariant 176).
+The lane computes conflict detail against the committed old and proposed audiences: even for a
+disclosable class, `affected` includes only recipients in this publisher's previous or submitted
+audience (not other members of the class). The base marker is allowed only for a disclosable base
+class. The account surface translates those pairs to their immutable known codes; engine errors
+are still visibility-filtered. No hidden audience information is returned on success either:
+project `PublishReceipt.campaigns` (G4) and `VisibilityReceipt.withdrawnFor` to campaign ids
+the caller is entitled to know in the before or after resolution/registry of the change, including
+a startable unlisted campaign. Record that safe publish receipt at the original commit; a
+same-digest replay returns it with `replayed: true`, not a new projection or new audience write.
+Existing G4 receipts retain their original semantics. The pack's wire body and digest exclude
+visibility metadata and sharing codes.
 
 ### Catalogue (TypeScript, pure over a snapshot and rows)
 
@@ -233,7 +267,6 @@ export interface Activation {                    // G4's, extended
 export interface PackListing {
   readonly packId: string;
   readonly title: string;
-  readonly author: string;
   readonly currentVersion: string;
   readonly pinned: boolean;
   readonly deprecated: boolean;
@@ -243,7 +276,6 @@ export interface PackListing {
 export interface CampaignListing {
   readonly campaignId: string;
   readonly title: string;
-  readonly author: string;
 }
 
 export interface Catalogue {
@@ -253,6 +285,10 @@ export interface Catalogue {
 
 export function catalogue(snapshot: CatalogueSnapshot, rows: VisibilityRows, packs: readonly LivePackVersion[]): Catalogue;
 ```
+
+Titles are derived without publisher metadata: pack id for packs, campaign `titleKey` resolved
+through the viewer's listed registry strings for campaigns. Neither listing carries an author,
+account identifier, handle, display name, email or sharing code.
 
 ### Start gate and composition (TypeScript)
 
@@ -269,6 +305,7 @@ Member routes, for any verified principal, beside G4's:
 ```text
 GET  /account/catalogue/packs?q=                 → 200 { "packs": PackListing[] }
 GET  /account/catalogue/campaigns?q=             → 200 { "campaigns": CampaignListing[] }
+PUT  /account/sharing-code                       → 200 SharingCodeBody (no request body)
 GET  /account/usage                              → 200 UsageBody
 GET  /account/packs                              → 200 { "packs": OwnPackEntry[] }
 PUT  /account/packs/{packId}/versions/{version}  body PublishRequestBody → 201 PublishReceipt
@@ -284,8 +321,15 @@ G4's `POST /account/packs` and `POST /account/packs/{packId}/reports` keep their
 visibility alone.
 
 ```ts
-export interface PublishRequestBody { readonly pack: ContentPack; readonly visibility?: Visibility; }
-export interface VisibilityBody { readonly visibility: Visibility; }
+export interface PublishRequestBody { readonly pack: ContentPack; readonly visibility?: MemberVisibility; }
+export interface VisibilityBody { readonly visibility: MemberVisibility; }
+export interface MemberVisibilityConflict {
+  readonly code: "visibility_conflict";
+  readonly correlation: string;
+  readonly affected: readonly (SharingCode | "every_other_member")[];
+  readonly errors: readonly ValidationError[];
+  readonly hiddenCount: number;
+}
 export interface PinBody { readonly version: string; }
 export interface DeprecationBody { readonly deprecated: boolean; readonly note?: string; }
 
@@ -296,7 +340,7 @@ export interface UsageBody {
 
 export interface OwnPackEntry {
   readonly packId: string;
-  readonly visibility: Visibility;
+  readonly visibility: MemberVisibility;
   readonly currentVersion: string;
   readonly pinnedVersion: string | null;
   readonly takenDownAt: string | null;
@@ -305,15 +349,38 @@ export interface OwnPackEntry {
 }
 ```
 
+`PUT /account/sharing-code` authenticates using G3's verified principal (including an operator acting
+as a player). It returns only that caller's code, with `Cache-Control: no-store`, and accepts no
+target account. It is not affected by publishing suspension. Codes are intended to be copied and
+given to a publisher; they are forwardable addressing tokens, not secrets that authorize play.
+There is no code-to-account endpoint, list, search, rotation or automatic provisioning. Do not log
+or trace codes, raw pairs or profile claims in member-facing diagnostics.
+
+For the version and visibility routes, authenticate and enforce existing publisher/unknown-pack and
+suspension gates before recipient lookup (preserve G4's publish ownership refusal and the G5
+visibility route's `unknown_pack`). Validate the strict discriminated member visibility
+shape (reject extra identity fields, raw pairs, malformed, missing, duplicate, over-limit or
+unknown/cross-tenant codes). Resolve all codes before entering the resolver; do not check Keycloak
+or create an identity. A failed validation writes nothing and returns the same
+`visibility_malformed` envelope irrespective of the failing recipient. A failed store read is
+`storage_failure`, not an unknown-code result. A same-byte retry with valid visibility input
+returns the original publish receipt and applies no audience change; explicit visibility mutation
+uses the visibility route. Own-packs projects only its publisher's own explicitly named audience
+back to the exact codes originally supplied, not implicit publishers or other class members.
+
 `OwnerPackEntry` (G4) gains `visibility: Visibility` and `pinnedVersion: string | null`.
 
 ## Persisted schemas
 
 One migration, after G4's. It adds tables, widens one check, and inserts one row per existing pack.
+If the S2 migration has already landed, add the sharing-code table in the next additive migration;
+never rewrite a deployed migration.
 `tenant_id` is a primary-key member of every new table (Platform §7).
 
 | Table | Column | Type | Null | Owner |
 |---|---|---|---|---|
+| `account_sharing_code` | `tenant_id`, `owner_issuer`, `owner_subject` | `text` | not null | Host |
+| `account_sharing_code` | `code` | `text`, `^share_[0-9a-f]{32}$` | not null | Host |
 | `pack_visibility` | `tenant_id`, `pack_id` | `text` | not null | Host |
 | `pack_visibility` | `kind` | `text`, `public`, `unlisted`, `private` or `shared` | not null | Host |
 | `pack_visibility` | `change_seq` | `bigint` | not null | Host |
@@ -332,10 +399,13 @@ One migration, after G4's. It adds tables, widens one check, and inserts one row
 | `class_pointer` | `campaign_version` | `text`, an epoch's `campaign_version` | null | Host |
 | `class_pointer` | `change_seq` | `bigint` | not null | Host |
 
-- **Keys.** `pack_visibility` and `pack_pin` `(tenant_id, pack_id)`; `pack_audience`
+- **Keys.** `account_sharing_code` `(tenant_id, owner_issuer, owner_subject)`; `pack_visibility` and `pack_pin` `(tenant_id, pack_id)`; `pack_audience`
   `(tenant_id, pack_id, member_issuer, member_subject)`; `version_label`
   `(tenant_id, pack_id, version)`; `class_pointer` `(tenant_id, class_id, campaign_id)`.
 - **Uniques and checks.**
+  - `account_sharing_code` has unique `(tenant_id, code)`, the exact code format and length checks above, and no
+    foreign key to user, gameplay or session records. Entries are immutable and never recycled.
+    The tenant is the existing service scope, not supplied by the member.
   - `pack_visibility.pack_id` references `pack`, and `pack_audience` rows exist only for a `shared`
     pack.
   - `pack_pin` references `pack_version` by `(tenant_id, pack_id, version)`.
@@ -348,7 +418,7 @@ One migration, after G4's. It adds tables, widens one check, and inserts one row
   `class_pointer (tenant_id, campaign_id)`.
 - **Existing rows.** One `pack_visibility` row, `public`, per existing `pack` row. **No existing row is
   updated.** No `campaign_pointer`, `content_epoch`, `pack_version` or `session_start` row is touched,
-  and no `class_pointer` row is written, so the base class is every viewer's class.
+  and no `class_pointer` or `account_sharing_code` row is written, so the base class is every viewer's class.
 - **Platform §7 obligations.** No G5 column enters an engine blob, and the viewer never reaches the
   engine except through the channel's closure.
 
@@ -359,7 +429,7 @@ surface, using G4's `{ code, correlation }` envelope plus the members named belo
 
 | Condition | Status | Code | Retryable |
 |---|---|---|---|
-| Visibility body invalid, or `shared` with no or over 200 named accounts | 400 | `visibility_malformed` | No |
+| Visibility body invalid, or `shared` with missing, duplicate, malformed, unknown/cross-tenant or over 200 codes | 400 | `visibility_malformed` | No |
 | Pin or label names a version the pack does not hold | 404 | `unknown_version` | No |
 | Visibility, pin or label route for a pack the caller did not first publish | 404 | `unknown_pack` | No |
 | Resolution engine-invalid for some class, on publish, pin or unpin | 422 | `resolution_invalid`, with `errors` for the caller's classes and `hiddenCount` | No |
@@ -368,7 +438,7 @@ surface, using G4's `{ code, correlation }` envelope plus the members named belo
 | Suspended publisher, on a visibility, pin or unpin route | 403 | `publishing_suspended` | No |
 | Deprecation body invalid | 400 | `request_malformed` | No |
 | Search query over 200 characters | 400 | `request_malformed` | No |
-| Usage, listing or own-packs read cannot reach the store | 503 | `storage_failure` | Yes |
+| Usage, listing, own-packs or sharing-code issuance/lookup cannot reach the store | 503 | `storage_failure` | Yes |
 | Commit outcome unknown, or committed and not yet live | 503 or 200 `live: false` | `outcome_unknown` | Yes |
 | Fresh start on a paused or withdrawn campaign, per the viewer's class | 503 or 410 | `content_paused`, `campaign_withdrawn` | As G4 |
 
@@ -380,11 +450,6 @@ pack the caller can see.
 
 ## Unresolved
 
-- **How one member names another** (design, *Open questions* 1). The contract accepts `OwnerKey`
-  pairs. It declares no handle, invitation code or lookup route.
 - **Whether a take-down can be lifted** (G4, still open). Nothing above declares a lift.
-- **Where a pack's title and author come from for search and listings.** `PackListing` and
-  `CampaignListing` carry both. The slice that builds them reads the engine's pack format and fixes
-  the source before declaring a field.
 - **The composition point that tells `list-campaigns` from other operations** (design, *Open
   questions* 3). Invariant 182 holds on either implementation.

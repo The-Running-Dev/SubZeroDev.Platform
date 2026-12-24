@@ -160,11 +160,17 @@ server to another address is a one-line edit of its redirect.
 **Rejected:** lazy resolution at a viewer's first request; per-request resolution with nothing stored; a pause scoped to a class; a per-viewer stored epoch for every account; finding the owner by session id in the channel; visibility on each version.
 **Reversibility:** moderate; class pointers are derived from audience rows and can be dropped and rebuilt.
 
-## Open
-- How a member names another member (design *Open questions* 1). Owner question.
-- Whether a take-down can be lifted (inherited from G4, unbuilt). Owner question.
-- Where `list-campaigns` can be told apart from other operations at composition (design *Open questions* 3). Implementation check.
-- Where a pack's title and author come from for search. Settled by reading the engine's pack format.
+### 2026-12-23 — Member sharing uses stable local codes, not public identities
+**Context:** The G5 model stores issuer/subject pairs but the original S3 member wire accepted them. G3/Keycloak enrollment and Adventures account contracts do not expose a stable public member handle; a login name can derive from email. Identity-provider configuration and enrollment are out of scope.
+**Chosen (Owner ruling):** Keep exact tenant-scoped OwnerKey identity in the game service. A verified principal opts in to a persistent random 128-bit sharing code through the self route. Member wire visibility and permitted affected recipients use codes; no raw pair, directory or profile information is exposed. Known codes are addressing tokens, not credentials. The existing grant is changed by the visibility route. Preserve mappings through game/account deletion and retain original safe publish receipts. S2 includes the code prerequisite before S3; the numeric roadmap ledger stays intact.
+**Rejected:** Raw issuer/subject on member HTTP; mutable or email-derived login handles; Keycloak public profiles or a separate directory; code-as-credential or rotating codes in G5. Each risks privacy, stable grants or unnecessary scope.
+**Reversibility:** Additive mapping and member DTO boundary; durable pairs, classes, digests and replay stay unchanged. Rotation or author profiles need a later explicit contract.
+
+### 2026-12-23 — Search titles only; public authorship is deferred
+**Context:** Invariant 184 promised title and author search, but S10/S11 deferred authorship and neither the vendored Engine 0.19.6 ContentPack nor the verified principal provides public author attribution.
+**Chosen (Owner ruling):** Amend invariant 184, listing DTOs and acceptance: title-only case-insensitive substring search over the viewer's eligible listing; pack title is pack id, campaign title is its titleKey resolved in the viewer's listed registry. Public authorship and author search are deferred beyond G5.
+**Rejected:** Using publisher subject, username, email, display name or a fabricated Unknown author. A new authored/public profile system would require a distinct contract, consent, attribution and migration decisions.
+**Reversibility:** Cheap; a later explicit attribution feature can be additive without changing ownership or replay.
 
 ### 2026-12-24 — A replay treats an enrolment email and an admin grant revocation as nothing to replay
 
@@ -180,3 +186,10 @@ turns a fail-closed check into a flag to pass.
 Not settled here: a realm with a consent-asking client would get the consent record back, so that client
 would not ask again. A link in an unused enrolment email still works after a restore until it expires.
 Reversibility: cheap.
+
+## Open
+- Whether a take-down can be lifted (inherited from G4, unbuilt). Owner question.
+- Where `list-campaigns` can be told apart from other operations at composition (design *Open questions* 3). Implementation check.
+
+
+- Where a pack's title and author come from for search. Settled by reading the engine's pack format.

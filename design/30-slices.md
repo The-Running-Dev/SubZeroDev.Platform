@@ -3,8 +3,8 @@
 **Document status:** Slices. Derived from [`10-design.md`](10-design.md) and
 [`20-contract.md`](20-contract.md). The contract is authoritative for every signature named below;
 **no slice may introduce one that is absent from it.** Where a slice needs a signature the contract
-does not carry, it stops and asks for a contract amendment rather than inventing one. The two
-amendments this plan already expects are named in
+does not carry, it stops and asks for a contract amendment rather than inventing one. The resolved
+scope and remaining open decisions are named in
 [*Decisions*](#decisions-that-must-be-taken-before-the-slice-that-needs-them-starts).
 
 Each slice is vertical: it runs, and its acceptance criteria are observable from outside the code
@@ -17,7 +17,8 @@ the bets under it are proved in the order they could fail.
 the engine can be offered per-viewer content by a synchronous channel closed over the request's
 principal, with one snapshot read at entry (F1, F2), before any visibility exists.
 [S2](#s2--visibility-is-stored-and-every-existing-pack-is-public) proves the migration over G4's
-data (F10). [S3](#s3--a-pack-shared-with-named-players-changes-only-their-play) is the brief's
+data (F10) and the durable self sharing-code prerequisite before S3.
+[S3](#s3--a-pack-shared-with-named-players-changes-only-their-play) is the brief's
 narrowest useful version and the first slice that computes classes and writes class pointers (F3).
 [S4](#s4--dependencies-and-invalid-resolutions-respect-the-audience) and
 [S5](#s5--a-member-changes-who-can-see-a-pack) prove the two refusals the owner ruled on (F5, and
@@ -36,9 +37,9 @@ acceptance criteria include the migration over G4-shaped data.
 
 | Needed before | Value | Whose |
 |---|---|---|
-| S10 starts | **Where a pack's title comes from.** The vendored engine's `ContentPack` has no title and no author. A campaign has `titleKey`, resolved through its strings. **Recommendation: a pack's title is its pack id, and a campaign's title is its resolved `titleKey`.** S10 and S11 amend `PackListing` and `CampaignListing` in the contract to the fields they build and log it in `90-decisions.md` | Recommendation, logged by S10 |
-| Nothing in this plan | **Where a pack's author comes from** (new owner question). G3's principal is an `(issuer, subject)` pair with no display name, so showing one to other members would expose an identifier. The options: the publisher's subject, a display name the member sets on a new account route and table, or no author. **No slice builds an author, and search matches titles only until the owner decides.** Once decided, `/plan` appends a slice. The brief's *Definition of done* asks for browse and search, and names the author only in an assumption | Owner |
-| Nothing in this plan | **How a member names another member** (design, *Open questions* 1). S3 accepts `OwnerKey` pairs and no slice adds a handle, an invitation code or a lookup route. The member-facing sharing flow waits on the answer | Owner |
+| S2 finishes, before S3 starts | **How a member names another member.** One stable opt-in tenant-local sharing code per verified `OwnerKey`, issued by the game service. Member HTTP names codes, never pairs; internal audiences remain pairs. No directory, handles, display names or tenant changes | Owner, 2026-12-23 |
+| S10 and S11 | **Title source.** Engine 0.19.6 supplies no authored pack title or author; pack title is pack id and campaign title is its `titleKey` resolved through the viewer's listed registry strings | Owner, 2026-12-23 |
+| Deferred beyond G5 | **Public attribution and author search.** Invariant 184 and listing DTOs are now title-only. An author is not inferred from publisher identity. Any later attribution requires its own brief and contract | Owner, 2026-12-23 |
 | Nothing in this plan | **Whether a take-down can be lifted** (G4, still open). No slice builds a lift, and none needs the answer | Owner |
 
 **The `list-campaigns` composition check** (design, *Open questions* 3) is settled by S1, by reading
@@ -90,15 +91,18 @@ returns for real data.
 **Status:** queued
 
 Delivers: a pack has exactly one visibility. A G4 database boots under G5 with every pack public and
-nothing about play changed, and the owner's listing shows each pack's visibility.
+nothing about play changed, and the owner's listing shows each pack's visibility. A verified principal
+can obtain or retrieve their own stable sharing code before S3 consumes codes.
 
 Touches:
 - **Store**: the one migration after G4's (`pack_visibility`, `pack_audience`, `pack_pin`,
-  `version_label`, `class_pointer`, the widened `catalogue_change.kind` check, one `public` row per
-  existing pack), `loadVisibility`, `VisibilityRows`, in both the Postgres and the in-memory store
+  `version_label`, `class_pointer`, `account_sharing_code`, the widened `catalogue_change.kind` check, one `public`
+  row per existing pack), `loadVisibility`, `VisibilityRows`, `getOrCreateSharingCode`, `resolveSharingCodes`,
+  `sharingCodesFor`, in both the Postgres and the in-memory store
 - **Composition**: the boot recomputation of class membership and the two boot checks
 - **Account surface**: `POST /account/packs` writes `public` for a new pack and leaves a new version of
-  an existing pack alone; `OwnerPackEntry` gains `visibility` and `pinnedVersion`
+  an existing pack alone; `OwnerPackEntry` gains `visibility` and `pinnedVersion`; authenticated
+  `PUT /account/sharing-code` (`SharingCodeBody`)
 
 Depends on: none.
 
@@ -106,7 +110,9 @@ Acceptance:
 - **S2.1** The migration over a database holding G4 fixture data (packs, versions, epochs, pointers,
   sessions, ledger rows) inserts one `pack_visibility` row, `public`, per `pack` row. A digest of
   every row of `pack`, `pack_version`, `content_epoch`, `campaign_pointer`, `session_start` and the
-  session tables is equal before and after. No `class_pointer` row exists.
+  session tables is equal before and after. No `class_pointer` or `account_sharing_code` row exists.
+  If S2's migration has already landed when work begins, add an ordered additive migration for the
+  empty code table instead, and test upgrades from both G4 and S2; never rewrite a deployed migration.
 - **S2.2** The migration on an empty database creates the schema, and `catalogue_change.kind` accepts
   `publish`, `take_down`, `visibility`, `pin`, `unpin` and `deprecation`.
 - **S2.3** Boot over the S2.1 database serves every G4 pack to every account as before. G4's replay and
@@ -120,8 +126,23 @@ Acceptance:
   `pinnedVersion` of `null`.
 - **S2.7** After the same sequence of writes, the in-memory store and the Postgres store return equal
   `loadVisibility` results.
+- **S2.8** An unauthenticated call to `PUT /account/sharing-code` is refused; a verified principal
+  receives its own `200 { sharingCode }`, no other account information, with `Cache-Control: no-store`.
+  Repeated, concurrent and restarted calls return the same `share_` plus 32 lowercase hex characters.
+  An operator or suspended publisher can obtain its own code; a supplied target identity cannot select
+  another principal.
+- **S2.9** Two principals with equal subjects and different issuers receive distinct codes; equal
+  pairs across gameplay profiles retain one code. Tenant-local uniqueness, format, a forced random
+  collision, atomic concurrent insertion and in-memory/Postgres parity are proved. No cross-tenant
+  lookup succeeds; the service retries the collision without reassigning an existing code.
+- **S2.10** Deletion of gameplay/account data retains the mapping. A different subject cannot inherit
+  it. Issuance outage answers `503 storage_failure`; internal lookup returns a store error, not a
+  missing member.
+  No code issuance changes catalogue sequences, pointers, epochs, quota, snapshots or sessions.
+- **S2.11** No code lookup/list endpoint or live identity-provider call is added. No public account fields
+  appear in member responses; codes and identity claims are not logged.
 
-Out of scope: any way to make a pack non-public (S3), and any class computation.
+Out of scope: any way to make a pack non-public (S3), any class computation, and a member directory.
 
 ## S3 — A pack shared with named players changes only their play
 **Status:** queued
@@ -136,13 +157,15 @@ Touches:
 - **Store**: the visibility, audience and class pointer rows in the change's one transaction
 - **Activation**: publish with a visibility, the per-class recomputation, the per-class snapshot
 - **Account surface**: `PUT /account/packs/{packId}/versions/{version}` (`PublishRequestBody`),
-  `visibility_malformed`
+  `MemberVisibility`, `visibility_malformed`
 
 Depends on: S1, S2.
 
+S2.8–S2.11 must be complete before S3 starts.
+
 Acceptance:
-- **S3.1** Account A publishes a pack providing campaign `c` with visibility `shared` naming B. Once
-  the response returns, a fresh start of `c` by B plays the pack, and so does one by A. A fresh start
+- **S3.1** Account A publishes a pack providing campaign `c` with visibility `shared` naming B by B's sharing
+  code. Once the response returns, a fresh start of `c` by B plays the pack, and so does one by A. A fresh start
   by C, and one by the owner, who is not named, plays what it played before.
 - **S3.2** `private` reaches only its publisher.
 - **S3.3** `public` and `unlisted` reach every account, exactly as a G4 pack does.
@@ -152,15 +175,24 @@ Acceptance:
 - **S3.5** Two classes that resolve `c` to the same ordered list share one epoch row.
 - **S3.6** After a restart, every account's resolution of `c` is what it was, and the class ids are
   the same.
-- **S3.7** A body with an unknown kind, `shared` with no named accounts or with 201, or a malformed
-  pair answers `400 visibility_malformed` and writes nothing. 200 named accounts are accepted, and
-  so is an account that never enrolled.
+- **S3.7** A body with an unknown kind, `shared` with no codes or with 201, duplicate, malformed,
+  unissued or cross-tenant codes, raw pairs or extra identity fields answers the same
+  `400 visibility_malformed` and writes nothing. 200 distinct issued codes are accepted. A deleted
+  account's issued code remains valid for naming its exact pair; a never-issued code is not valid.
+  A store outage is `503 storage_failure`, not a malformed recipient.
 - **S3.8** The route requires a visibility for a new pack. The same bytes uploaded again answer `200`
-  with the first receipt and `replayed: true`. `POST /account/packs` keeps G4's body and reply.
+  with the first safe receipt and `replayed: true`, including when the supplied valid visibility
+  differs. No audience change, new row or sequence occurs on replay. A different pack digest is
+  refused as before. `POST /account/packs` keeps G4's body and reply shape and public-new/unchanged-
+  existing default. The stored pack body, digest, epochs and replay contain no codes.
 - **S3.9** A private, unlisted or shared pack counts against its publisher's `packs_live` as any live
-  pack does. Deleting a named account (G3) leaves its audience row in place.
+  pack does. Deleting a named account (G3) leaves its audience row and code mapping in place.
 - **S3.10** A session B started on the shared content records that resolution, and replays exactly
   after a restart.
+- **S3.11** A member receipt reveals only changed campaign ids the publisher was entitled to see
+  before or after commit, never hidden content, codes or raw pairs. Replay after a subsequent audience
+  change still returns the stored safe receipt without new disclosure. An unauthorized or suspended
+  publisher cannot probe codes through a visibility write.
 
 Out of scope: dependencies across audiences and engine-invalid classes (S4), changing a pack's
 visibility after it is published (S5), and any listing.
@@ -202,12 +234,13 @@ publisher.
 **Status:** queued
 
 Delivers: a publisher widens or narrows a pack's audience. A narrowing that would break another
-member's campaign is refused and says what it breaks. One that only removes a campaign goes through.
+member's campaign is refused and says only what the publisher may know. One that only removes a
+campaign goes through.
 
 Touches:
 - **Activation**: `Activation.setVisibility`, `VisibilityReceipt`, `VisibilityRefusal`
   (`visibility_conflict`)
-- **Account surface**: `PUT /account/packs/{packId}/visibility` (`VisibilityBody`), `unknown_pack`,
+- **Account surface**: `PUT /account/packs/{packId}/visibility` (`VisibilityBody`, `MemberVisibilityConflict`), `unknown_pack`,
   `publishing_suspended`, `visibility_malformed`
 
 Depends on: S4.
@@ -220,20 +253,26 @@ Acceptance:
   has in progress keeps accepting actions, and its save loads.
 - **S5.3** A narrowing after which an excluded class's resolution is engine-invalid answers
   `409 visibility_conflict`. The previous visibility is still in force, no row is written and
-  `change_seq` is unchanged. `affected` lists each named account in an invalid class the caller can
-  see, or `every_other_member` for the base class, and `hiddenCount` counts the rest.
+  `change_seq` is unchanged. `affected` lists only codes from the publisher's previous or submitted
+  audience in an invalid class the caller can see; `every_other_member` names the base class only
+  when disclosable, and `hiddenCount` counts the remaining invalid classes. A same-class unrelated
+  account, hidden campaign, hidden engine error or raw owner pair is never disclosed.
 - **S5.4** A narrowing that withdraws a campaign the pack alone provided is not a conflict. The
-  receipt lists the campaign under `withdrawnFor`. An excluded account's fresh start answers
+  receipt lists the campaign under `withdrawnFor` only if the caller was entitled to see it before
+  or after the change. An excluded account's fresh start answers
   `410 campaign_withdrawn`, `list-campaigns` omits it for them, and an included account is unchanged.
 - **S5.5** A pack the caller did not first publish, and an unknown pack, answer the same
   `404 unknown_pack`. A suspended publisher answers `403 publishing_suspended`. A malformed body
-  answers `400 visibility_malformed`.
+  answers `400 visibility_malformed` (same validation and no-write proofs as S3.7). Unknown/foreign
+  packs and suspended publishers are refused before recipient lookup. Lookup outage is `503 storage_failure`.
 - **S5.6** A visibility change alters no account's `packs_live`, no stored epoch and no session.
 - **S5.7** A start that read the snapshot before a visibility change swaps completes on the epoch it
   read.
+- **S5.8** On successful narrowing, a campaign id withdrawn only for other classes is omitted from
+  the reply if the publisher was never entitled to see it. No raw owner pair or unrelated code is
+  present in member replies, errors or diagnostics.
 
-Out of scope: a failure after commit (S6), and how a publisher learns another member's key (*Decisions*
-above).
+Out of scope: a failure after commit (S6), code rotation and a member directory.
 
 ## S6 — A failure after commit pauses the campaign for every class
 **Status:** queued
@@ -354,6 +393,10 @@ Acceptance:
 - **S9.6** A version the pack does not hold answers `404 unknown_version`. A pack the caller did not
   first publish answers `404 unknown_pack`. A suspended publisher's label write is accepted.
 - **S9.7** A taken-down pack still appears in its publisher's list, with `takenDownAt` set.
+- **S9.8** Own-pack shared visibility returns only the exact previously supplied `recipientCodes`
+  for its explicit audience, not the implicit publisher or other accounts in the class. Foreign
+  packs and raw pairs are absent, even after restart or recipient account deletion. An unreadable
+  mapping returns `503 storage_failure`; the operator's moderation listing retains internal visibility.
 
 Out of scope: deprecation that stops play (brief, *Non-goals*), and a version's removal.
 
@@ -366,7 +409,6 @@ not.
 Touches:
 - **Catalogue**: `Catalogue.packs`, `catalogue()`, `PackListing`
 - **Account surface**: `GET /account/catalogue/packs?q=`
-- **Contract**: `PackListing` amended to the fields built here (*Decisions* above)
 
 Depends on: S9.
 
@@ -377,8 +419,9 @@ Acceptance:
   `packId` order.
 - **S10.2** An unlisted pack is in no account's listing, its publisher's included. Its publisher still
   sees it in `GET /account/packs`.
-- **S10.3** The engine's pack format is read, and a pack's title is its pack id, as recommended. The
-  decision and the amended `PackListing` are logged in `90-decisions.md`.
+- **S10.3** A pack's title is its pack id, as declared in the amended contract; no author or identity
+  field is present. Searching an email, login, subject, sharing code or display name that is not part of
+  a visible title returns no results.
 - **S10.4** `?q=` matches a case-insensitive substring of the title. A query of 200 characters is
   accepted and 201 answers `400 request_malformed`. A search for another member's private pack's id
   returns an empty list.
@@ -398,14 +441,14 @@ is hidden from every listing and is still startable by anyone who has its id.
 Touches:
 - **Catalogue**: `Catalogue.campaigns`, `CampaignListing`
 - **Account surface**: `GET /account/catalogue/campaigns?q=`
-- **Contract**: `CampaignListing` amended to the fields built here (*Decisions* above)
 
 Depends on: S10.
 
 Acceptance:
 - **S11.1** A member's listing holds the campaigns live for their class whose provider is the built-in
   campaign or a pack that is not unlisted. Each entry has `campaignId` and `title`, the campaign's
-  `titleKey` resolved through its strings.
+  `titleKey` resolved through the viewer's listed registry strings. No author or identity field is
+  present, including for built-in campaigns.
 - **S11.2** A campaign whose provider is an unlisted pack is in neither listing and absent from
   `list-campaigns` on HTTP and MCP. A fresh start naming its id by any account succeeds and writes one
   ledger row.
@@ -451,7 +494,7 @@ Touches:
   `workloads/game-service/README.md`
 - **Roadmap**: `lastArchivedLedger` is not touched while this effort is active
 
-Depends on: S12 and S11.
+Depends on: S12 and S11 (and their transitive prerequisites).
 
 Acceptance:
 - **S13.1** The deployed game-api reports this commit on `/health/deployed`, and readiness is ready.
@@ -463,5 +506,9 @@ Acceptance:
 - **S13.4** The implementation plan's G5 entry no longer reads as planned work, and its *Still
   deferred* list no longer names what G5 built.
 - **S13.5** The documentation build passes.
+- **S13.6** With authorized test accounts, prove self-code opt-in, idempotency, code-based shared
+  publish/change, exclusion on listings and play, and title-only search through the deployed account
+  surface. Use existing G3 authentication; no realm, tenant policy or enrollment changes. Preserve
+  G4 replay, HTTP/MCP behavior and no identity disclosure.
 
-Out of scope: a second instance, eviction from the archive, a named-member lookup, and billing.
+Out of scope: a second instance, eviction from the archive, a member directory, public author attribution, author search, code rotation, and billing.
