@@ -30,6 +30,8 @@ import type { Tracing } from "./telemetry.js";
 import { hostRefusal, INTERNAL_FAILURE, wireError } from "./wire-error.js";
 import { err, ok } from "./types.js";
 import type {
+  MemberVisibility,
+  Visibility,
   AccountStore,
   ComposedCatalogue,
   CompositionError,
@@ -334,16 +336,53 @@ function accountRefusal(
   };
 }
 
+/** `PUT /account/packs/{packId}/versions/{version}`'s path; each id is one path segment. */
+const PACK_VERSION = /^\/account\/packs\/([^/]+)\/versions\/([^/]+)$/;
+
+interface VersionTarget {
+  readonly packId: string;
+  readonly version: string;
+}
+
+function versionTarget(path: string): VersionTarget | undefined {
+  const matched = PACK_VERSION.exec(path);
+  if (matched === null) return undefined;
+  try {
+    return { packId: decodeURIComponent(matched[1]!), version: decodeURIComponent(matched[2]!) };
+  } catch {
+    return undefined;
+  }
+}
+
+const SHARING_CODE = /^share_[0-9a-f]{32}$/;
+/** `shared`'s bound (invariant 165). */
+const RECIPIENTS_MAX = 200;
+
+/** The body's visibility in exactly its declared shape, or `undefined` (`visibility_malformed`). */
+function memberVisibility(value: unknown): MemberVisibility | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const body = value as Record<string, unknown>;
+  const { kind, recipientCodes } = body;
+  if (kind === "public" || kind === "unlisted" || kind === "private") return Object.keys(body).length === 1 ? { kind } : undefined;
+  if (kind !== "shared" || Object.keys(body).length !== 2 || !Array.isArray(recipientCodes)) return undefined;
+  if (recipientCodes.length === 0 || recipientCodes.length > RECIPIENTS_MAX) return undefined;
+  if (!recipientCodes.every((code): code is string => typeof code === "string" && SHARING_CODE.test(code))) return undefined;
+  return new Set(recipientCodes).size === recipientCodes.length ? { kind, recipientCodes } : undefined;
+}
+
 /**
- * `POST /account/packs` (G4 S1): any verified principal publishes a pack it owns. The body is read
- * against the cap before anything parses it, decoded for structure (`pack_malformed`), then handed
- * to the activation, whose engine validation answers `pack_invalid` with the errors.
+ * `POST /account/packs` (G4 S1) and `PUT /account/packs/{packId}/versions/{version}` (G5 S3): any
+ * verified principal publishes a pack it owns. The second names the pack and its visibility, and
+ * sharing codes are resolved here, after the publisher's gates, so that nothing past this point sees
+ * a code. A failed code never says which. The body is read
+ * against the cap before anything parses it.
  */
 async function handlePackUpload(
   catalogue: ComposedCatalogue,
   owner: OwnerKey,
   message: IncomingMessage,
   correlation: CorrelationId,
+  target?: VersionTarget,
 ): Promise<AccountResponse> {
   // A suspended account publishes nothing (invariant 156); its body is not read.
   const store = catalogue.store();
@@ -359,11 +398,53 @@ async function handlePackUpload(
   } catch {
     return accountRefusal(400, "pack_malformed", correlation);
   }
-  const decoded = decodePack(parsed);
+  let packBody: unknown = parsed;
+  let named: unknown;
+  if (target !== undefined) {
+    const body = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined;
+    if (body === undefined || !Object.keys(body).every((member) => member === "pack" || member === "visibility")) {
+      return accountRefusal(400, "pack_malformed", correlation);
+    }
+    packBody = body["pack"];
+    named = body["visibility"];
+  }
+  const decoded = decodePack(packBody);
   if (decoded === undefined) return accountRefusal(400, "pack_malformed", correlation);
+  if (target !== undefined && (decoded.pack.id !== target.packId || decoded.pack.version !== target.version)) {
+    return accountRefusal(400, "pack_malformed", correlation);
+  }
   const activation = catalogue.activation();
   if (activation === undefined) return accountRefusal(503, "storage_failure", correlation);
-  const published = await activation.publish({ publisher: owner, pack: decoded.pack, body: decoded.body, source: "upload" });
+  let visibility: Visibility | undefined;
+  if (target !== undefined) {
+    // Whether the caller may publish this id is settled before any code is looked up, so that the
+    // route cannot be used to test codes.
+    const shown = await store.loadVisibility();
+    if (!shown.ok) return accountRefusal(503, "storage_failure", correlation);
+    const held = shown.value.audiences.find((audience) => audience.packId === target.packId);
+    if (held !== undefined && (held.publisher.issuer !== owner.issuer || held.publisher.subject !== owner.subject)) {
+      return accountRefusal(409, "pack_id_taken", correlation);
+    }
+    const member = named === undefined ? undefined : memberVisibility(named);
+    if ((named !== undefined && member === undefined) || (held === undefined && member === undefined)) {
+      return accountRefusal(400, "visibility_malformed", correlation);
+    }
+    if (member?.kind === "shared") {
+      const accounts = await store.resolveSharingCodes(member.recipientCodes);
+      if (!accounts.ok) return accountRefusal(503, "storage_failure", correlation);
+      if (accounts.value === undefined) return accountRefusal(400, "visibility_malformed", correlation);
+      visibility = { kind: "shared", named: accounts.value };
+    } else {
+      visibility = member;
+    }
+  }
+  const published = await activation.publish({
+    publisher: owner,
+    pack: decoded.pack,
+    body: decoded.body,
+    source: "upload",
+    ...(visibility === undefined ? {} : { visibility }),
+  });
   if (!published.ok) {
     const refusal = published.error;
     switch (refusal.code) {
@@ -379,6 +460,13 @@ async function handlePackUpload(
         return accountRefusal(409, refusal.code, correlation);
       case "unknown_pack":
         return accountRefusal(404, refusal.code, correlation);
+      case "resolution_invalid":
+        return accountRefusal(422, refusal.code, correlation, {
+          errors: refusal.errors as unknown as JsonValue,
+          hiddenCount: refusal.hiddenCount,
+        });
+      case "visibility_malformed":
+        return accountRefusal(400, refusal.code, correlation);
       case "storage_failure":
       case "outcome_unknown":
         return accountRefusal(503, refusal.code, correlation);
@@ -695,14 +783,15 @@ function serve(
         return;
       }
 
-      if (path === ACCOUNT_PACKS) {
+      const version = versionTarget(path);
+      if (path === ACCOUNT_PACKS || version !== undefined) {
         const inbound = message.headers["traceparent"];
         const inboundTraceParent = typeof inbound === "string" ? inbound : null;
         const requestStartedAt = Date.now();
         const correlation = correlationFrom(inboundTraceParent);
         const result =
-          (message.method ?? "").toUpperCase() === "POST"
-            ? await handlePackUpload(catalogue, verified.value, message, correlation)
+          (message.method ?? "").toUpperCase() === (version === undefined ? "POST" : "PUT")
+            ? await handlePackUpload(catalogue, verified.value, message, correlation, version)
             : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         // A refused or oversized body is not waited for; drained so the socket can be reused.
         message.resume();

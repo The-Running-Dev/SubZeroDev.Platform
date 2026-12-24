@@ -31,6 +31,7 @@ import type {
   CatalogueRows,
   CatalogueStore,
   SharingCode,
+  StoredPublishReceipt,
   Visibility,
   VisibilityRows,
   CommitFailure,
@@ -1140,8 +1141,8 @@ export function createDurableCatalogueStore(
             "select pack_id, owner_issuer, owner_subject, taken_down_seq, taken_down_at from pack where tenant_id = $1",
             [tenantId],
           ),
-          pool.query<{ pack_id: string; version: string; change_seq: bigint; digest: string; body: JsonValue; source: "upload" | "import"; published_at: Date }>(
-            "select pack_id, version, change_seq, digest, body, source, published_at from pack_version " +
+          pool.query<{ pack_id: string; version: string; change_seq: bigint; digest: string; body: JsonValue; source: "upload" | "import"; published_at: Date; receipt: StoredPublishReceipt | null }>(
+            "select pack_id, version, change_seq, digest, body, source, published_at, receipt from pack_version " +
               "where tenant_id = $1 order by change_seq",
             [tenantId],
           ),
@@ -1170,6 +1171,7 @@ export function createDurableCatalogueStore(
             body: r.body,
             source: r.source,
             publishedAt: r.published_at,
+            ...(r.receipt === null ? {} : { receipt: r.receipt }),
           })),
           epochs: epochs.rows.map((r) => ({
             campaignId: r.campaign_id,
@@ -1231,17 +1233,36 @@ export function createDurableCatalogueStore(
             await tx.query("rollback");
             return err({ kind: "refused", error: { code: "IdCollision" } });
           }
-          // A new pack is public; a new version of an existing pack leaves its visibility alone.
+          // A new pack is public unless it says otherwise; a new version leaves visibility alone.
           if (added.rowCount === 1) {
+            const visibility = change.visibility ?? { kind: "public" };
             await tx.query(
-              "insert into pack_visibility (tenant_id, pack_id, kind, change_seq, set_at) values ($1, $2, 'public', $3, now())",
-              [tenantId, change.packId, changeSeq],
+              "insert into pack_visibility (tenant_id, pack_id, kind, change_seq, set_at) values ($1, $2, $3, $4, now())",
+              [tenantId, change.packId, visibility.kind, changeSeq],
             );
+            if (visibility.kind === "shared") {
+              for (const member of visibility.named) {
+                await tx.query(
+                  "insert into pack_audience (tenant_id, pack_id, member_issuer, member_subject) values ($1, $2, $3, $4) " +
+                    "on conflict do nothing",
+                  [tenantId, change.packId, member.issuer, member.subject],
+                );
+              }
+            }
           }
           await tx.query(
-            "insert into pack_version (tenant_id, pack_id, version, change_seq, digest, body, source, published_at) " +
-              "values ($1, $2, $3, $4, $5, $6::jsonb, $7, now())",
-            [tenantId, change.packId, change.version, changeSeq, change.digest, JSON.stringify(change.body), change.source],
+            "insert into pack_version (tenant_id, pack_id, version, change_seq, digest, body, source, published_at, receipt) " +
+              "values ($1, $2, $3, $4, $5, $6::jsonb, $7, now(), $8::jsonb)",
+            [
+              tenantId,
+              change.packId,
+              change.version,
+              changeSeq,
+              change.digest,
+              JSON.stringify(change.body),
+              change.source,
+              change.receipt === undefined ? null : JSON.stringify(change.receipt),
+            ],
           );
         }
         await tx.query(
@@ -1271,6 +1292,21 @@ export function createDurableCatalogueStore(
               "on conflict (tenant_id, campaign_id) do update set state = excluded.state, " +
               "campaign_version = excluded.campaign_version, change_seq = excluded.change_seq",
             [tenantId, pointer.campaignId, pointer.state, pointer.campaignVersion, changeSeq],
+          );
+        }
+        for (const gone of change.classPointerDeletes ?? []) {
+          await tx.query("delete from class_pointer where tenant_id = $1 and class_id = $2 and campaign_id = $3", [
+            tenantId,
+            gone.classId,
+            gone.campaignId,
+          ]);
+        }
+        for (const pointer of change.classPointers ?? []) {
+          await tx.query(
+            "insert into class_pointer (tenant_id, class_id, campaign_id, state, campaign_version, change_seq) " +
+              "values ($1, $2, $3, $4, $5, $6) on conflict (tenant_id, class_id, campaign_id) do update set " +
+              "state = excluded.state, campaign_version = excluded.campaign_version, change_seq = excluded.change_seq",
+            [tenantId, pointer.classId, pointer.campaignId, pointer.state, pointer.campaignVersion, changeSeq],
           );
         }
         committing = true;

@@ -934,7 +934,12 @@ export interface PackVersionRow {
   readonly body: JsonValue;
   readonly source: "upload" | "import";
   readonly publishedAt: Date;
+  /** What the original publish answered; absent for a version published before it was recorded. */
+  readonly receipt?: StoredPublishReceipt;
 }
+
+/** The part of a publish receipt the commit cannot derive again (invariant 197). */
+export type StoredPublishReceipt = Pick<PublishReceipt, "live" | "campaigns">;
 
 export interface EpochRow {
   readonly campaignId: string;
@@ -982,7 +987,10 @@ export interface NewPointer {
  *  number (invariants 136, 139). */
 export type CatalogueChange = PublishChange | TakeDownChange;
 
-export interface PublishChange {
+export interface PublishChange extends ClassPointerChanges {
+  /** A new pack's visibility, `public` when omitted; ignored for a pack already stored. */
+  readonly visibility?: Visibility;
+  readonly receipt?: StoredPublishReceipt;
   readonly kind: "publish";
   readonly actor: OwnerKey;
   readonly packId: string;
@@ -998,7 +1006,7 @@ export interface PublishChange {
 /** G4 S8: the pack is marked taken down, and the touched campaigns' new epochs and pointers are
  *  written, under one change sequence (invariants 136, 144). A pack already taken down, or not the
  *  actor's to take down, is the activation's to refuse before this is built. */
-export interface TakeDownChange {
+export interface TakeDownChange extends ClassPointerChanges {
   readonly kind: "take_down";
   readonly actor: OwnerKey;
   readonly packId: string;
@@ -1134,6 +1142,23 @@ export interface ClassPointer {
   readonly changeSeq: number;
 }
 
+/** A class pointer a change writes; its sequence is the change's. */
+export type NewClassPointer = Omit<ClassPointer, "changeSeq">;
+
+/** What a change does to the class pointers, so that one exists exactly where a class differs from
+ *  the base (invariant 174). */
+export interface ClassPointerChanges {
+  readonly classPointers?: readonly NewClassPointer[];
+  readonly classPointerDeletes?: readonly { readonly classId: ClassId; readonly campaignId: string }[];
+}
+
+/** The visibility a member names: sharing codes, never account pairs (invariant 197). */
+export type MemberVisibility =
+  | { readonly kind: "public" }
+  | { readonly kind: "unlisted" }
+  | { readonly kind: "private" }
+  | { readonly kind: "shared"; readonly recipientCodes: readonly SharingCode[] };
+
 export interface VisibilityRows {
   readonly audiences: readonly PackAudience[];
   readonly pins: readonly PackPin[];
@@ -1224,6 +1249,10 @@ export interface TakeDownReceipt {
 }
 
 export type CatalogueRefusal =
+  /** Engine-invalid for classes the publisher is not in: a count and nothing else (invariant 176). */
+  | { readonly code: "resolution_invalid"; readonly errors: readonly import("@the-running-dev/game-engine").ValidationError[]; readonly hiddenCount: number }
+  /** A supplied visibility that differs from the stored pack's: changing it is its own route. */
+  | { readonly code: "visibility_malformed" }
   | { readonly code: "pack_invalid"; readonly errors: readonly ValidationError[] }
   | { readonly code: "dependency_unavailable"; readonly missing: readonly PackRef[] }
   | { readonly code: "version_exists" | "pack_id_taken" | "pack_taken_down" | "unknown_pack" }
@@ -1238,7 +1267,7 @@ export interface Activation {
   /** G5: the channel of one request, closed over its snapshot and viewer (invariant 179). */
   channelFor(snapshot: CatalogueSnapshot, viewer: OwnerKey): import("@the-running-dev/game-engine").ContentChannel;
   readonly archive: import("@the-running-dev/game-engine").ResolutionArchive;
-  publish(submission: PackSubmission): Promise<Outcome<PublishReceipt, CatalogueRefusal>>;
+  publish(submission: PackSubmission & { readonly visibility?: Visibility }): Promise<Outcome<PublishReceipt, CatalogueRefusal>>;
   /** Restores every stored epoch the archive lacks and rebuilds from the pointer rows, in the lane.
    *  A success clears every pause (invariant 142). */
   reload(): Promise<Outcome<void, StoreError>>;

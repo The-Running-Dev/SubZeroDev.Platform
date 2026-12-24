@@ -145,7 +145,7 @@ Acceptance:
 Out of scope: any way to make a pack non-public (S3), any class computation, and a member directory.
 
 ## S3 — A pack shared with named players changes only their play
-**Status:** in progress
+**Status:** shipped
 
 Delivers: a member publishes a pack shared with players they name, and only those players, and the
 publisher, play the campaigns it attaches to or overrides with it. Everyone else plays as before.
@@ -198,7 +198,7 @@ Out of scope: dependencies across audiences and engine-invalid classes (S4), cha
 visibility after it is published (S5), and any listing.
 
 ## S4 — Dependencies and invalid resolutions respect the audience
-**Status:** queued
+**Status:** in progress
 
 Delivers: a pack can depend on another only if its publisher can see it. A change that would leave
 any member's resolution invalid is refused without telling the publisher anything about packs they
