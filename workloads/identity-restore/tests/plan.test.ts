@@ -130,6 +130,19 @@ describe("what the plan refuses to guess (negative cases)", () => {
     expect(p.counts).toMatchObject({ otherRealm: 1, restoreOwn: 1, considered: 0 });
   });
 
+  it("an enrolment email does not block: invite, resend and reset all send one", () => {
+    const p = plan(input([admin("ACTION", "users/x/execute-actions-email", T0)]));
+    expect(p.findings).toEqual([expect.objectContaining({ severity: "info", code: "enrolment-email", userId: "x" })]);
+    expect(p.intents).toEqual([]);
+  });
+
+  it("an admin revoking a client's grant is covered by the session reset, as a member's own is", () => {
+    const p = plan(input([admin("ACTION", "users/x/consents/game-cli", T0), admin("DELETE", "users/x/consents/game-cli", T0 + 1)]));
+    expect(p.findings).toEqual([]);
+    expect(p.intents).toEqual([]);
+    expect(p.counts.session).toBe(2);
+  });
+
   it("a failed attempt is information only", () => {
     const p = plan(input([user("LOGIN_ERROR", "x", T0)]));
     expect(p.intents).toEqual([]);

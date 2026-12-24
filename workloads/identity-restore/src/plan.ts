@@ -211,6 +211,13 @@ export function plan(input: PlanInput): Plan {
     if (/^users\/[^/]+\/credentials\/[^/]+(\/.*)?$/.test(p)) return find("lost", "lost-change", ref, "an admin change to a credential's label or order is not re-applied");
     if ((m = p.match(/^attack-detection\/brute-force\/users\/([^/]+)$/)) && op === "DELETE") { fold(m[1]!).clears.push(ref); return; }
     if (p === "attack-detection/brute-force/users" && op === "DELETE") { clearsAll.push(ref); return; }
+    // Revoking a client's grant ends its offline sessions, which the session reset does for every client. It
+    // is what a member's own REVOKE_GRANT is, and every `reset` does it.
+    if (/^users\/[^/]+\/consents\/[^/]+$/.test(p) && (op === "DELETE" || op === "ACTION")) { counts.session++; return; }
+    // An enrolment email changes nothing on the account. `invite`, `resend`, `reset` and the invitation
+    // service all send one, so blocking on it would hold every realm that enrolled anyone since the backup.
+    if ((m = p.match(/^users\/([^/]+)\/execute-actions-email$/)) && op === "ACTION")
+      return find("info", "enrolment-email", ref, "an enrolment email was sent after the backup; nothing to replay", m[1]!);
     if (/^users\/[^/]+\/(logout|sessions)(\/.*)?$/.test(p) || /^sessions\/[^/]+$/.test(p) || /^(logout-all|push-revocation)$/.test(p)) { counts.session++; return; }
     if ((m = p.match(/^users\/([^/]+)\/(role-mappings|groups)(\/.*)?$/))) {
       if (op === "CREATE") return find("lost", "lost-change", ref, "access granted after the backup is lost", m[1]!);
