@@ -165,3 +165,18 @@ server to another address is a one-line edit of its redirect.
 - Whether a take-down can be lifted (inherited from G4, unbuilt). Owner question.
 - Where `list-campaigns` can be told apart from other operations at composition (design *Open questions* 3). Implementation check.
 - Where a pack's title and author come from for search. Settled by reading the engine's pack format.
+
+### 2026-12-24 — A replay treats an enrolment email and an admin grant revocation as nothing to replay
+
+Context: the fresh-host restore rehearsal (issue #429) could not reopen the realm. identity-restore
+classed any admin action on a user it did not know as blocking, which included `execute-actions-email`
+(every `invite`, `resend`, `reset` and invitation-service call) and `DELETE users/{id}/consents/{client}`
+(every `reset`). One invitation after a backup would have held every restore of it.
+Chosen: the email is an `info` finding. The grant revocation counts as a session event, like the member's
+own `REVOKE_GRANT`: the session reset refuses every token issued before the restore.
+Rejected: **replaying the revocation**, which adds an intent for a consent record no member client asks
+for (`consentRequired` is false on all of them). **Letting the operator accept unknown actions**, which
+turns a fail-closed check into a flag to pass.
+Not settled here: a realm with a consent-asking client would get the consent record back, so that client
+would not ask again. A link in an unused enrolment email still works after a restore until it expires.
+Reversibility: cheap.

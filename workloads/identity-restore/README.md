@@ -78,7 +78,15 @@ A rerun with the same `--restore-id` continues a held restore. A rerun after it 
   written as a gap and the restore stays blocked.
 - Take backups only through `backup`, so that the dump's start and finish times are recorded beside it.
 
+The restore signs in as a confidential client in the `master` realm with a service account holding the
+`admin` role (`KC_OPERATOR_CLIENT_ID`). It lives in Keycloak's database, so create it before the first
+backup a restore might use: a client made later is not in the dump.
+
 **Restore**
+
+On a fresh host, "restore the database" in step 4 means: start the database alone, put the dump into it
+(`identity-provider`'s `restore`), then start Keycloak. Keycloak can report healthy and still answer 503
+"Bootstrap in progress" for a few seconds; run the command again.
 
 1. Close public ingress to Keycloak. Leave it closed until the procedure reopens the realm. The
    realm hold stops sign-in and refresh, but it does not stop requests that reach Keycloak.
@@ -107,6 +115,39 @@ A rerun with the same `--restore-id` continues a held restore. A rerun after it 
 - Re-apply fixA to a restored realm by hand to clear a fixA finding. A backup taken before fixA was
   applied needs a decision (see below).
 - Pass `--accept-resets-owed` without reading the names it accepts. Each one is a reset you owe.
+
+## When the old host is simply gone
+
+Steps 2 and 3 above need the old Keycloak alive. If the host is lost, whatever happened after the
+recorder's last window was never read, so `coverage` reports a `tail` gap and `restore` holds the realm.
+With the rehearsal's settings that stretch is a few seconds; with the defaults (a 60 s interval and a
+10 s settle) it is about 70 s. What to do then is one of the *Open owner decisions*: nothing here reopens
+that realm.
+
+## The fresh-host rehearsal
+
+[`rehearsal/run.ts`](rehearsal/run.ts) runs the whole procedure against a real Keycloak with disposable
+accounts, and exits 0 only if every check passed. Its header says what it needs and what it does not show.
+
+```powershell
+node rehearsal/run.ts
+```
+
+It passed on 2026-12-24 against the Keycloak image `identity-provider` pins (26.8.1):
+
+- **Drained.** After the backup: a member and an admin each removed a passkey, recovery codes were used,
+  one account was deleted, one disabled, one locked out, one reset by the owner, and an offline session
+  was revoked. The identity host was destroyed with its volumes. The dump alone brought the passkeys, the
+  deleted and disabled accounts and the session back. After `restore` all of those removals were in place
+  again, the report named every account it touched, an untouched member kept their subject, and the D6
+  reset kept the subject of a member left with nothing.
+- **Lost.** The host was destroyed with one removal not yet read. `restore` exited 2 with a `tail` gap and
+  the realm stayed disabled.
+
+The first run could not reopen the realm: `execute-actions-email` and an admin's grant revocation were
+`unexpected-user-action`. Every `invite` and `reset` sends the first and every `reset` does the second.
+
+CI does not run it. Run it after changing this workload or the Keycloak image.
 
 ## What G1 established about Keycloak 26.8.1
 
@@ -154,6 +195,11 @@ production, except the one marked decided.
 - A member whose only credential was removed after the backup is left with nothing (`carol` in G1).
   *Decided (D6, 2026-11-30):* the restore names them and the owner resets each after it reopens.
   They cannot sign in until their reset is done.
+- An enrolment link sent after the backup and not yet used still enrols after the restore, until its
+  24 hours run out. Neither the session reset nor the replay ends it (observed in the rehearsal; the same
+  behaviour as #427). Whoever reads that mailbox can register a passkey on the account.
+- A backup taken within the margin (60 s) of the recorder's first window cannot be restored: the record
+  does not reach back far enough.
 - A compromised recorder can insert false `covered` windows or false events. The schema stops it from
   updating or deleting rows, not from inserting them.
 - The record trusts the clocks of the Keycloak host, the recorder and the record store. Skew wider
