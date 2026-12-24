@@ -4,6 +4,15 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 Once the entries pass 64 KiB, `node tools/decisions.ts --rotate` moves the oldest word for word into `design/decisions/` and lists every entry in an `## Index` here; `--show "<words>"` prints an archived one.
 
+### 2026-12-24 — S3: the first publish receipt is a column on `pack_version`
+Context: invariant 197 has a replay answer the original safe receipt, and the contract's schema table
+names no place to keep it.
+Chosen: a nullable `receipt` column on `pack_version`, written in the publish's own transaction and
+added by its own migration. A version published before it has none and replays as G4 did.
+Rejected: deriving the receipt again at replay — after an audience change it could name campaigns the
+publisher was not entitled to see. Editing S2's migration — a landed migration is not rewritten.
+Reversibility: cheap to stop reading; the column stays once the migration has run
+
 ### 2026-12-24 — S2: an existing pack's visibility row carries its first publish's change sequence
 Context: the visibility migration inserts one `public` row per stored pack, each needing a `change_seq`,
 and no catalogue change records that insert.

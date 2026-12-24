@@ -563,7 +563,7 @@ describe("S3.16 — migrateToHead is idempotent and safe under concurrent caller
           ].sort());
 
         const migrationRows = await raw.query("select * from pgmigrations");
-        expect(migrationRows.rows).toHaveLength(7);
+        expect(migrationRows.rows).toHaveLength(8);
       } finally {
         await raw.close();
       }

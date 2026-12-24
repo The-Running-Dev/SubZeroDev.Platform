@@ -88,7 +88,7 @@ const codeOf = async (base: string, owner: OwnerKey): Promise<string> => {
 async function digest(client: RawSchemaClient): Promise<Record<string, string[]>> {
   const found: Record<string, string[]> = {};
   for (const table of ["pack", "pack_version", "content_epoch", "campaign_pointer", "session_start", "session", "save", "profile"]) {
-    const { rows } = await client.query<{ r: string }>(`select row_to_json(t)::text as r from ${table} t order by 1`);
+    const { rows } = await client.query<{ r: string }>(`select (to_jsonb(t) - 'receipt')::text as r from ${table} t order by 1`);
     found[table] = rows.map((row) => row.r);
   }
   return found;
@@ -101,7 +101,8 @@ async function backToG4(client: RawSchemaClient): Promise<void> {
   }
   await client.query("alter table catalogue_change drop constraint catalogue_change_kind_check");
   await client.query("alter table catalogue_change add constraint catalogue_change_kind_check check (kind in ('publish', 'take_down'))");
-  await client.query("delete from pgmigrations where name like '%g5-visibility'");
+  await client.query("alter table pack_version drop column receipt");
+  await client.query("delete from pgmigrations where name like '%g5-%'");
 }
 
 describe("S2.1 and S2.3 — the migration over G4 data", () => {
