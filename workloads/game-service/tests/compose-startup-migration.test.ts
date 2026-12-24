@@ -178,11 +178,13 @@ describe("S12.4 — two composed instances starting concurrently against one nev
             // G4's catalogue, ledger and owner tables (migration 6).
             "account_limit", "campaign_pointer", "catalogue_change", "content_epoch", "content_import", "pack",
             "pack_report", "pack_version", "publishing_suspension", "session_start",
+            // G5's visibility and sharing-code tables (migration 7).
+            "account_sharing_code", "class_pointer", "pack_audience", "pack_pin", "pack_visibility", "version_label",
           ].sort(),
         );
 
         const migrationRows = await raw.query("select * from pgmigrations");
-        expect(migrationRows.rows).toHaveLength(6);
+        expect(migrationRows.rows).toHaveLength(7);
       } finally {
         await raw.close();
       }

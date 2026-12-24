@@ -43,6 +43,7 @@ import type {
   CampaignResolution,
   CampaignStatus,
   CatalogueRefusal,
+  ClassId,
   CatalogueRows,
   CatalogueSnapshot,
   CatalogueStore,
@@ -57,12 +58,15 @@ import type {
   OwnerListing,
   OwnerPackEntry,
   OwnerScopedStorage,
+  PackAudience,
   PackSubmission,
   PublishReceipt,
   StartGuard,
   StartOutcome,
   StoreError,
   TakeDownReceipt,
+  ViewerClasses,
+  VisibilityRows,
 } from "./types.js";
 
 // ------------------------------------------------------------------------------------ the pack wire form
@@ -245,6 +249,44 @@ export function resolveCatalogue(
   return resolved;
 }
 
+// ------------------------------------------------------------------------------------ viewer classes
+
+function accountKey(account: OwnerKey): string {
+  return JSON.stringify([account.issuer, account.subject]);
+}
+
+/** A viewer's class is the set of restricted live packs whose audience includes the viewer; the
+ *  empty set is the base class (invariant 169). */
+export function classesOf(audiences: readonly PackAudience[]): ViewerClasses {
+  const packsOf = new Map<string, { readonly account: OwnerKey; readonly packs: string[] }>();
+  for (const audience of audiences) {
+    if (audience.takenDown) continue;
+    const { visibility } = audience;
+    if (visibility.kind === "public" || visibility.kind === "unlisted") continue;
+    const accounts = new Map<string, OwnerKey>([[accountKey(audience.publisher), audience.publisher]]);
+    if (visibility.kind === "shared") for (const named of visibility.named) accounts.set(accountKey(named), named);
+    for (const [key, account] of accounts) {
+      const held = packsOf.get(key) ?? { account, packs: [] };
+      held.packs.push(audience.packId);
+      packsOf.set(key, held);
+    }
+  }
+  const classOfAccount = new Map<string, ClassId>();
+  const members = new Map<ClassId, OwnerKey[]>();
+  for (const [key, { account, packs }] of packsOf) {
+    const id: ClassId = canonicalDigest([...packs].sort(byString));
+    classOfAccount.set(key, id);
+    const held = members.get(id);
+    if (held === undefined) members.set(id, [account]);
+    else held.push(account);
+  }
+  return {
+    classOf: (viewer) => classOfAccount.get(accountKey(viewer)),
+    classes: new Set(members.keys()),
+    members: (id) => members.get(id) ?? [],
+  };
+}
+
 // ------------------------------------------------------------------------------------ activation
 
 interface Pointer {
@@ -397,7 +439,9 @@ function byString(a: string, b: string): number {
  * and the resolution id of the epoch it is served from. A campaign the snapshot does not know yet
  * (a change the activation has not swapped in) takes its status from its pointer row.
  */
-function listForOwner(rows: CatalogueRows, builtIn: ContentRegistry, snapshot: Snapshot): OwnerListing {
+function listForOwner(rows: CatalogueRows, visibility: VisibilityRows, builtIn: ContentRegistry, snapshot: Snapshot): OwnerListing {
+  const audiences = new Map(visibility.audiences.map((audience) => [audience.packId, audience.visibility]));
+  const pins = new Map(visibility.pins.map((pin) => [pin.packId, pin.version]));
   const latest = new Map<string, CatalogueRows["versions"][number]>();
   for (const version of rows.versions) {
     const held = latest.get(version.packId);
@@ -406,7 +450,9 @@ function listForOwner(rows: CatalogueRows, builtIn: ContentRegistry, snapshot: S
   const packs: OwnerPackEntry[] = [];
   for (const pack of rows.packs) {
     const version = latest.get(pack.packId);
-    if (version === undefined) continue;
+    const held = audiences.get(pack.packId);
+    // A pack and its visibility commit together; a read between the two queries skips the pack.
+    if (version === undefined || held === undefined) continue;
     packs.push({
       packId: pack.packId,
       publisher: { issuer: pack.owner.issuer, subject: pack.owner.subject },
@@ -414,6 +460,8 @@ function listForOwner(rows: CatalogueRows, builtIn: ContentRegistry, snapshot: S
       publishSeq: version.changeSeq,
       source: version.source,
       takenDownAt: pack.takenDownAt === null ? null : pack.takenDownAt.toISOString(),
+      visibility: held,
+      pinnedVersion: pins.get(pack.packId) ?? null,
     });
   }
   packs.sort((a, b) => byString(a.packId, b.packId));
@@ -526,6 +574,18 @@ function loadState(rows: CatalogueRows, builtIn: ContentRegistry, archive: Conte
   return ok({ live, versions, packs, owners: packOwners, takenDown, pointers, paused, persisted, held, generation });
 }
 
+/** Invariant 192: every pack has its visibility row, and no class pointer names a class the audience
+ *  rows do not produce. A boot that finds otherwise fails naming it. */
+function checkVisibility(rows: CatalogueRows, visibility: VisibilityRows): Outcome<void, BootFailure> {
+  const stored = new Set(visibility.audiences.map((audience) => audience.packId));
+  const missing = rows.packs.map((pack) => pack.packId).sort(byString).find((packId) => !stored.has(packId));
+  if (missing !== undefined) return err({ kind: "visibility_missing", packId: missing });
+  const { classes } = classesOf(visibility.audiences);
+  const unknown = visibility.classPointers.find((pointer) => !classes.has(pointer.classId));
+  if (unknown !== undefined) return err({ kind: "unknown_class", classId: unknown.classId });
+  return ok(undefined);
+}
+
 /**
  * Boot (invariant 145): the stored rows loaded and restored into `archive`, the one the engine was
  * composed over; omitted, boot makes its own. A boot that fails partway may run again over the same
@@ -540,6 +600,10 @@ export async function bootActivation(
 ): Promise<Outcome<Activation, BootFailure>> {
   const loaded = await store.loadAll();
   if (!loaded.ok) return err({ kind: "storage_failure" });
+  const visibility = await store.loadVisibility();
+  if (!visibility.ok) return err({ kind: "storage_failure" });
+  const checked = checkVisibility(loaded.value, visibility.value);
+  if (!checked.ok) return checked;
   const state = loadState(loaded.value, builtIn, archive);
   if (!state.ok) return state;
   return ok(createActivation({ store, builtIn, kinds, archive }, state.value, options.reloadBackoff ?? DEFAULT_RELOAD_BACKOFF));
@@ -1105,7 +1169,9 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     async ownerListing(): Promise<Outcome<OwnerListing, StoreError>> {
       const rows = await context.store.loadAll();
       if (!rows.ok) return rows;
-      return ok(listForOwner(rows.value, context.builtIn, snapshot));
+      const visibility = await context.store.loadVisibility();
+      if (!visibility.ok) return visibility;
+      return ok(listForOwner(rows.value, visibility.value, context.builtIn, snapshot));
     },
     close(): void {
       closed = true;

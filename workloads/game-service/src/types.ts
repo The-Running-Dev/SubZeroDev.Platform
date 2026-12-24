@@ -683,6 +683,8 @@ export type CompositionError =
   /** The in-memory catalogue's boot could not read its own rows: unreachable today, declared so
    *  the boot's `storage_failure` has a startup answer that is not a guess. */
   | { readonly code: "CatalogueUnavailable" }
+  | { readonly code: "CatalogueVisibilityMissing"; readonly packId: string }
+  | { readonly code: "CatalogueClassUnknown"; readonly classId: string }
   /** G4 invariant 161: another process held the single-instance lock for the whole bounded wait. */
   | { readonly code: "InstanceLockNotAcquired"; readonly waitedMs: number };
 
@@ -1039,6 +1041,14 @@ export interface CatalogueStore {
   importRecord(source: string): Promise<Outcome<ImportRecord | undefined, StoreError>>;
   /** Replaces the source's import record (one row per source). */
   writeImportRecord(record: ImportRecord): Promise<Outcome<void, StoreError>>;
+  /** G5: every pack's audience, the pins, the labels and the class pointers. */
+  loadVisibility(): Promise<Outcome<VisibilityRows, StoreError>>;
+  /** The account's one code, issued on the first call and the same ever after (invariant 196). */
+  getOrCreateSharingCode(account: OwnerKey): Promise<Outcome<SharingCode, StoreError>>;
+  /** The accounts in input order; `undefined` when any code was never issued in this tenant. */
+  resolveSharingCodes(codes: readonly SharingCode[]): Promise<Outcome<readonly OwnerKey[] | undefined, StoreError>>;
+  /** Internal only: each account's code in input order, `undefined` where none was issued. */
+  sharingCodesFor(accounts: readonly OwnerKey[]): Promise<Outcome<readonly (SharingCode | undefined)[], StoreError>>;
 }
 
 /** One live pack version as the resolver reads it. */
@@ -1084,6 +1094,59 @@ export type ClassId = string;
 
 export type ViewerStatus = CampaignStatus;
 
+export type Visibility =
+  | { readonly kind: "public" }
+  | { readonly kind: "unlisted" }
+  | { readonly kind: "private" }
+  | { readonly kind: "shared"; readonly named: readonly OwnerKey[] };
+
+/** `share_` + 32 lowercase hex: an address a member hands out, never a credential. */
+export type SharingCode = string;
+
+export interface SharingCodeBody {
+  readonly sharingCode: SharingCode;
+}
+
+export interface PackAudience {
+  readonly packId: string;
+  readonly publisher: OwnerKey;
+  readonly visibility: Visibility;
+  readonly takenDown: boolean;
+}
+
+export interface PackPin {
+  readonly packId: string;
+  readonly version: string;
+}
+
+export interface VersionLabel {
+  readonly packId: string;
+  readonly version: string;
+  readonly deprecated: boolean;
+  readonly note: string | null;
+}
+
+export interface ClassPointer {
+  readonly classId: ClassId;
+  readonly campaignId: string;
+  readonly state: "live" | "withdrawn";
+  readonly campaignVersion: string | null;
+  readonly changeSeq: number;
+}
+
+export interface VisibilityRows {
+  readonly audiences: readonly PackAudience[];
+  readonly pins: readonly PackPin[];
+  readonly labels: readonly VersionLabel[];
+  readonly classPointers: readonly ClassPointer[];
+}
+
+export interface ViewerClasses {
+  classOf(viewer: OwnerKey): ClassId | undefined;
+  readonly classes: ReadonlySet<ClassId>;
+  members(id: ClassId): readonly OwnerKey[];
+}
+
 /** One pack as the owner's listing shows it (`20-contract.md`, "Owner routes"): its first
  *  publisher, its latest version, and when it was taken down, if it was. */
 export interface OwnerPackEntry {
@@ -1094,6 +1157,8 @@ export interface OwnerPackEntry {
   readonly source: "upload" | "import";
   /** ISO 8601. */
   readonly takenDownAt: string | null;
+  readonly visibility: Visibility;
+  readonly pinnedVersion: string | null;
 }
 
 /** One campaign as the owner's listing shows it. `resolutionId` is `null` for the built-in at its
@@ -1198,6 +1263,8 @@ export interface Activation {
 
 export type BootFailure =
   | { readonly kind: "integrity_failure"; readonly campaignId: string; readonly campaignVersion: string }
+  | { readonly kind: "visibility_missing"; readonly packId: string }
+  | { readonly kind: "unknown_class"; readonly classId: ClassId }
   | { readonly kind: "storage_failure" };
 
 export interface ImportSettings {

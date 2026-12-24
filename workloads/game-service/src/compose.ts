@@ -328,9 +328,16 @@ export const ASSUMED_FORWARD_TIMEOUT_SECONDS = 60;
 
 /** A boot that could not finish, as `compose` answers it. */
 function bootCompositionError(failure: BootFailure): CompositionError {
-  return failure.kind === "integrity_failure"
-    ? { code: "CatalogueIntegrity", campaignId: failure.campaignId, campaignVersion: failure.campaignVersion }
-    : { code: "CatalogueUnavailable" };
+  switch (failure.kind) {
+    case "integrity_failure":
+      return { code: "CatalogueIntegrity", campaignId: failure.campaignId, campaignVersion: failure.campaignVersion };
+    case "visibility_missing":
+      return { code: "CatalogueVisibilityMissing", packId: failure.packId };
+    case "unknown_class":
+      return { code: "CatalogueClassUnknown", classId: failure.classId };
+    case "storage_failure":
+      return { code: "CatalogueUnavailable" };
+  }
 }
 
 /** The interval between background reconnection attempts while a durable store has not yet
@@ -802,12 +809,17 @@ export async function compose(
           console.error("[game-service] closing a store whose catalogue did not boot failed", closeError);
         }
         if (closed || booted.ok) return;
-        if (booted.error.kind === "integrity_failure") {
-          // A held epoch whose digest does not match cannot be fixed by a retry: the first attempt
-          // fails composition; a later one leaves the service not ready, and says why.
+        if (booted.error.kind !== "storage_failure") {
+          // Rows that contradict each other cannot be fixed by a retry: the first attempt fails
+          // composition; a later one leaves the service not ready, and says why.
           bootIntegrity ??= booted.error;
-          notReadyDetail = `catalogue_integrity:${booted.error.campaignId}@${booted.error.campaignVersion}`;
-          console.error("[game-service] catalogue boot found an epoch whose digest does not match", booted.error);
+          notReadyDetail =
+            booted.error.kind === "integrity_failure"
+              ? `catalogue_integrity:${booted.error.campaignId}@${booted.error.campaignVersion}`
+              : booted.error.kind === "visibility_missing"
+                ? `catalogue_visibility_missing:${booted.error.packId}`
+                : `catalogue_class_unknown:${booted.error.classId}`;
+          console.error("[game-service] catalogue boot found rows it cannot serve", booted.error);
           return;
         }
         notReadyDetail = "catalogue_boot_failed";
