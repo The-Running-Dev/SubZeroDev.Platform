@@ -4,6 +4,27 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 Once the entries pass 64 KiB, `node tools/decisions.ts --rotate` moves the oldest word for word into `design/decisions/` and lists every entry in an `## Index` here; `--show "<words>"` prints an archived one.
 
+### 2026-12-23 — n8n reads the Dashboard as a service account of its own, `n8n`, in the operators realm
+
+Context: the owner's n8n posts a daily GitHub digest from the morning brief the Dashboard stores, which it
+reads through the Dashboard's read-only MCP endpoint. That job runs with nobody present, and an operator's
+sign-in cannot serve it: the realm ends a session after 2 idle hours or 10 hours in total and has no
+offline access, by design (D9).
+Chosen (the owner, 2026-12-23): a confidential operators client, `n8n`, with a service account. It uses
+client credentials only and takes a new 5-minute token on each run, so there is no session to keep and
+every lifetime stays as it is. Its one optional scope is `dashboard:read`, so it and the assistants are the
+only holders of the MCP audience, and it is the only operators client with a service account. The account
+holds no role: an empty `serviceAccountRoles` now means none at all, which `configure` applies by removing
+the realm's default roles, and `check` enforces. Keycloak generates the secret. The token's `sub` is the
+account's own id, which the Dashboard is set to admit for MCP reads (its own change, in its own repository).
+Rejected: **longer sessions or `offline_access` for an operator sign-in**, which weakens every operator's
+session for one job and leaves a long-lived token carrying the owner's identity. **Reusing an assistant's
+client**, which is public, needs the operator's passkey and consent, and would tie the job's revocation to
+the assistant's. **Leaving the default roles on the account**, which are harmless in a token
+(`fullScopeAllowed` is false) but are grants nobody chose.
+Reversibility: cheap. Disable or delete the client to end the access at once. `configure` does not delete a
+client whose entry is removed from `realm/operators.json`, so removing it takes both steps.
+
 ### 2026-12-20 — The members realm sends its enrolment email in its own theme, carried by a built Keycloak image
 
 Context: the first invitation the invitation service sent reached the owner as Keycloak's stock
