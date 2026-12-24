@@ -505,32 +505,41 @@ export async function compose(
     : null;
 
   /** One request's ports: the unbound seam decorated with its owner, the session layer over it
-   *  built from the catalogue's current snapshot and channel, and a fresh start through the start
-   *  gate. Without an activation (a durable store not yet booted) the built-in registry serves. */
+   *  built from one read of the catalogue's snapshot and the owner as viewer (invariants 178, 180),
+   *  and a fresh start through the start gate. `list-campaigns` alone is served from the listed
+   *  registry. Without an activation (a durable store not yet booted) the built-in registry serves. */
   const requestPorts = (
     storage: OwnerScopedStorage,
     owner: OwnerKey,
     activation: Activation | undefined,
     catalogueStore: CatalogueStore | undefined,
+    snapshot: CatalogueSnapshot | undefined = activation?.snapshot(),
   ): RequestPorts => {
     const seam = composeStorageSeam(UNBOUND_SEAM, ownershipDecorator(storage, owner));
-    const layerRegistry = activation?.snapshot().registry ?? registry.value;
-    const layer = (persistence: typeof seam.persistence): SessionStore =>
+    const startable = snapshot?.startableRegistry(owner) ?? registry.value;
+    const listed = snapshot?.listedRegistry(owner) ?? registry.value;
+    const content = activation && snapshot ? activation.channelFor(snapshot, owner) : undefined;
+    const layer = (persistence: typeof seam.persistence, served: ContentRegistry = startable): SessionStore =>
       createSessionLayer({
         engine,
-        registry: layerRegistry,
-        ...(activation ? { content: activation.channel } : {}),
+        registry: served,
+        ...(content ? { content } : {}),
         persistence,
         profiles: seam.profiles,
         ...(replaySources ?? {}),
       });
-    const store = layer(seam.persistence);
+    const startableStore = layer(seam.persistence);
+    // Every operation reaches the store by its own method, so `list-campaigns` is told apart here.
+    const store: SessionStore =
+      listed === startable
+        ? startableStore
+        : { ...startableStore, listCampaigns: layer(seam.persistence, listed).listCampaigns };
     if (activation === undefined || catalogueStore === undefined) {
       // Not booted: the limit cannot be read, so a fresh start is refused `quota_unavailable`
       // and no session is written (invariant 154).
       return { ...seam, store, start: async () => ({ kind: "refused", refusal: { code: "quota_unavailable", status: 503 } }) };
     }
-    const gate = startGate(activation, storage, catalogueStore);
+    const gate = startGate(activation, storage, catalogueStore, snapshot);
     return { ...seam, store, start: (config, idempotencyKey) => gate.createSession(owner, config, layer, idempotencyKey) };
   };
 
@@ -564,7 +573,7 @@ export async function compose(
         const snapshot = activation.snapshot();
         const existing = layers.get(key);
         if (existing !== undefined && existing.snapshot === snapshot) return existing.ports;
-        const created = requestPorts(memory.storage, owner, activation, catalogueStore);
+        const created = requestPorts(memory.storage, owner, activation, catalogueStore, snapshot);
         layers.set(key, { snapshot, ports: created });
         return created;
       },

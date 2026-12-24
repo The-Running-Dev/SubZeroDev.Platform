@@ -49,7 +49,7 @@ surfaces, S1 filters the response instead and records which it did.
 ---
 
 ## S1 — A request reads one snapshot and builds its channel for its viewer
-**Status:** in progress
+**Status:** shipped
 
 Delivers: every request on both surfaces is served from the one snapshot it read on entry, and
 content is offered through a channel closed over the signed-in account. Nothing a player sees
@@ -88,7 +88,7 @@ Out of scope: any class, any visibility row, any route, and any change to what `
 returns for real data.
 
 ## S2 — Visibility is stored, and every existing pack is public
-**Status:** queued
+**Status:** in progress
 
 Delivers: a pack has exactly one visibility. A G4 database boots under G5 with every pack public and
 nothing about play changed, and the owner's listing shows each pack's visibility. A verified principal
