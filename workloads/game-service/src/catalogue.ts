@@ -562,6 +562,21 @@ interface Snapshot extends CatalogueSnapshot {
   pointed(campaignId: string): string | undefined;
 }
 
+type BaseSnapshot = Pick<Snapshot, "generation" | "status" | "registry" | "pointed">;
+
+/** No pack can be restricted yet, so every viewer is in the base class and each per-viewer answer is
+ *  the base's. */
+function forEveryViewer(base: BaseSnapshot): Snapshot {
+  return {
+    ...base,
+    classOf: () => undefined,
+    statusFor: (_viewer, campaignId) => base.status(campaignId),
+    startableRegistry: () => base.registry,
+    listedRegistry: () => base.registry,
+    pointedFor: (_viewer, campaignId) => base.pointed(campaignId),
+  };
+}
+
 function buildSnapshot(context: ActivationContext, state: LoadedState): Snapshot {
   const { builtIn, archive } = context;
   const campaigns = new Map<string, Campaign>(builtIn.campaigns);
@@ -588,7 +603,7 @@ function buildSnapshot(context: ActivationContext, state: LoadedState): Snapshot
   const registry: ContentRegistry = { campaigns, strings, provenance };
   const pointers = new Map(state.pointers);
   const paused = new Set(state.paused);
-  return {
+  return forEveryViewer({
     generation: state.generation,
     registry,
     status(campaignId: string): CampaignStatus | undefined {
@@ -607,7 +622,7 @@ function buildSnapshot(context: ActivationContext, state: LoadedState): Snapshot
       const pointer = pointers.get(campaignId);
       return pointer?.state === "live" && pointer.campaignVersion !== null ? pointer.campaignVersion : undefined;
     },
-  };
+  });
 }
 
 /** `previous` with every campaign in `touched` paused. It reads nothing from the archive, so the
@@ -617,24 +632,24 @@ function pausedOver(previous: Snapshot, touched: ReadonlySet<string>, generation
   const campaigns = new Map(previous.registry.campaigns);
   for (const campaignId of pausing) campaigns.delete(campaignId);
   const registry: ContentRegistry = { ...previous.registry, campaigns };
-  return {
+  return forEveryViewer({
     generation,
     registry,
     status: (campaignId) => (pausing.has(campaignId) ? { state: "paused" } : previous.status(campaignId)),
     pointed: (campaignId) => (pausing.has(campaignId) ? undefined : previous.pointed(campaignId)),
-  };
+  });
 }
 
 /** `previous` with every campaign it knows paused: the swap the single-instance lock's loss needs.
  *  Like `pausedOver`, it reads nothing from the archive (invariant 161). */
 function pausedEverywhere(previous: Snapshot): Snapshot {
   const registry: ContentRegistry = { ...previous.registry, campaigns: new Map() };
-  return {
+  return forEveryViewer({
     generation: previous.generation,
     registry,
     status: (campaignId) => (previous.status(campaignId) === undefined ? undefined : { state: "paused" }),
     pointed: () => undefined,
-  };
+  });
 }
 
 function createActivation(context: ActivationContext, initial: LoadedState, backoff: ReloadBackoff): Activation {
@@ -1080,6 +1095,7 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
   return {
     snapshot: () => snapshot,
     channel,
+    channelFor: (held, viewer) => ({ current: (scope) => held.pointedFor(viewer, scope.campaignId) }),
     archive: context.archive,
     publish: (submission) => inLane(() => publishNow(submission)),
     takeDown: (packId, actor) => inLane(() => takeDownNow(packId, actor)),
@@ -1131,12 +1147,20 @@ const IDEMPOTENCY_KEY = /^[ -~]{1,200}$/;
  * quota check and the ledger row commit with the session row; a refusal is read back off the guard,
  * never off the thrown message. Anything else thrown is the engine's to classify.
  *
+ * The snapshot is the one the request read at entry, and the one `open`'s session layer is built
+ * over (invariant 178); omitted, the gate reads it once here.
+ *
  * A key already in the owner's ledger (invariant 152) answers that session's id and current scene
  * through `resumeSession`, which reads and writes nothing; under another campaign it is refused.
  * The gate looks the key up before the engine is called, and the adapter re-reads it under the
  * owner's lock, so a retry racing its original replays rather than counting twice.
  */
-export function startGate(activation: Activation, storage: OwnerScopedStorage, store: CatalogueStore): CreateSessionGate {
+export function startGate(
+  activation: Activation,
+  storage: OwnerScopedStorage,
+  store: CatalogueStore,
+  entry?: CatalogueSnapshot,
+): CreateSessionGate {
   return {
     async createSession(
       owner: OwnerKey,
@@ -1151,7 +1175,7 @@ export function startGate(activation: Activation, storage: OwnerScopedStorage, s
       const campaignId = typeof requested === "string" ? requested : "";
       // A paused campaign is refused, and a withdrawn one (G4 S8), before the engine is called
       // (invariant 143).
-      const status = activation.snapshot().status(campaignId);
+      const status = (entry ?? activation.snapshot()).statusFor(owner, campaignId);
       if (status?.state === "paused") {
         return { kind: "refused", refusal: { code: "content_paused", status: 503 } };
       }

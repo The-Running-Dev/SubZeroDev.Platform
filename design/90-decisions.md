@@ -4,6 +4,19 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 Once the entries pass 64 KiB, `node tools/decisions.ts --rotate` moves the oldest word for word into `design/decisions/` and lists every entry in an `## Index` here; `--show "<words>"` prints an archived one.
 
+### 2026-12-24 — S1: `list-campaigns` is told apart at composition, and a snapshot answers `pointedFor`
+Context: the design left open whether composition can tell `list-campaigns` from other operations
+(*Open questions* 3), and the contract's `CatalogueSnapshot` carries no way for `channelFor` to read
+a viewer's pointed version.
+Chosen: every operation reaches the session store by its own method, so composition serves
+`listCampaigns` alone from the listed registry; no response filtering. `CatalogueSnapshot` gains
+`pointedFor(viewer, campaignId)`, and `startGate` takes the request's snapshot as an optional last
+argument, with the viewer being the `owner` it already receives.
+Rejected: filtering the listing response — not needed. Deriving the offer from
+`startableRegistry(viewer)` — it names a version for a built-in campaign with no pointer, so a running
+session would be offered content G4 never offered it.
+Reversibility: cheap
+
 ### 2026-12-23 — n8n reads the Dashboard as a service account of its own, `n8n`, in the operators realm
 
 Context: the owner's n8n posts a daily GitHub digest from the morning brief the Dashboard stores, which it
