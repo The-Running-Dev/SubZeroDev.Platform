@@ -47,6 +47,8 @@ import type {
   CatalogueRows,
   CatalogueSnapshot,
   CatalogueStore,
+  CatalogueChange,
+  VisibilityReceipt,
   StoredPublishReceipt,
   ClassPointer,
   ClassPointerChanges,
@@ -474,6 +476,15 @@ interface StoredVersion {
  *  reads (invariant 137). */
 function lookupIn(packs: ReadonlyMap<string, ContentPack>, takenDown: ReadonlyMap<string, number>): PackLookup {
   return (ref) => (takenDown.has(ref.id) ? undefined : packs.get(epochKey(ref.id, ref.version)));
+}
+
+/** Whether some account that saw the pack no longer does. */
+function narrows(before: Visibility, after: Visibility): boolean {
+  if (after.kind === "public" || after.kind === "unlisted") return false;
+  if (before.kind === "public" || before.kind === "unlisted") return true;
+  if (before.kind === "private" || after.kind === "shared" && before.kind !== "shared") return false;
+  const kept = after.kind === "shared" ? after.named : [];
+  return before.named.some((named) => !kept.some((other) => sameOwner(other, named)));
 }
 
 function sameVisibility(a: Visibility, b: Visibility): boolean {
@@ -981,6 +992,7 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     lookup: PackLookup,
     onInvalid: "refuse" | "withdraw",
     publisher?: OwnerKey,
+    failures?: Map<ClassId | "base", ValidationError[]>,
   ): Outcome<Prepared, CatalogueRefusal> {
     // Validated in a scratch archive holding everything the live one does (invariant 135): a held
     // key republished with other content is refused here, before anything is written (invariant 133).
@@ -1087,7 +1099,12 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
         resolution === "withdrawn" || (resolution?.provider === "built-in" && resolution.packs.length === 0);
       if (existing === undefined && untouched && restrictedReach.has(campaignId)) continue;
       const resolved = pointerFor(campaignId, resolution, baseLive);
-      if (!resolved.ok && onInvalid === "refuse") return err({ code: "pack_invalid", errors: resolved.error });
+      if (!resolved.ok && onInvalid === "refuse") {
+        // A caller that must say who is affected hears every failure, not the first.
+        if (failures === undefined) return err({ code: "pack_invalid", errors: resolved.error });
+        failures.set("base", [...(failures.get("base") ?? []), ...resolved.error]);
+        continue;
+      }
       if (!resolved.ok) {
         console.error("[game-service] a take-down's fallback did not validate; the campaign is withdrawn", { campaignId, errors: resolved.error });
       }
@@ -1117,6 +1134,7 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
       for (const campaignId of [...reached].sort()) {
         const answer = pointerFor(campaignId, resolved.get(campaignId), live);
         if (!answer.ok && onInvalid === "refuse") {
+          failures?.set(classId, [...(failures.get(classId) ?? []), ...answer.error]);
           if (publisher !== undefined && classes.classOf(publisher) === classId) {
             ownInvalid = true;
             invalidOwn.push(...answer.error);
@@ -1128,6 +1146,9 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
         if (served.state === pointer.state && served.campaignVersion === pointer.campaignVersion) continue;
         rows.set(epochKey(classId, campaignId), { classId, ...pointer });
       }
+    }
+    if (failures !== undefined && failures.size > 0) {
+      return err({ code: "resolution_invalid", errors: [], hiddenCount: failures.size });
     }
     // A failure in the base alone answered above, as G4 did; one in a class is G5's (invariant 176).
     if (ownInvalid || hidden.size > 0) return err({ code: "resolution_invalid", errors: invalidOwn, hiddenCount: hidden.size });
@@ -1383,45 +1404,66 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     const { epochs, pointers, classPointers, classPointerDeletes } = prepared.value;
     const changed = changedBy(touched, prepared.value);
 
+    const outcome = await commitAndActivate(
+      { kind: "take_down", actor, packId, epochs, pointers, classPointers, classPointerDeletes },
+      prepared.value,
+      changed,
+      { packId, takeDown: true },
+      (changeSeq) => {
+        const live = new Map(state.live);
+        live.delete(packId);
+        return { live, takenDown: new Map(state.takenDown).set(packId, changeSeq) };
+      },
+    );
+    if (!outcome.ok) return outcome;
+    const { changeSeq, activated } = outcome.value;
+    const fellBack = pointers.filter((pointer) => pointer.state === "live").map((pointer) => pointer.campaignId).sort(byString);
+    const withdrawn = pointers.filter((pointer) => pointer.state === "withdrawn").map((pointer) => pointer.campaignId).sort(byString);
+    return ok({ packId, changeSeq, live: activated, fellBack, withdrawn });
+  }
+
+  /**
+   * One prepared change committed and then activated, as a publish is (invariant 141); no epoch
+   * leaves the archive or the store (invariant 144). `activated` is false when the change committed
+   * and this process does not serve it.
+   */
+  async function commitAndActivate(
+    change: CatalogueChange,
+    prepared: Prepared,
+    changed: ReadonlySet<string>,
+    detail: Record<string, unknown>,
+    overrides: (changeSeq: number) => Partial<Pick<LoadedState, "live" | "visibility" | "takenDown">>,
+  ): Promise<Outcome<{ readonly changeSeq: number; readonly activated: boolean }, CatalogueRefusal>> {
+    const { epochs, pointers } = prepared;
     let committed: Awaited<ReturnType<CatalogueStore["commit"]>>;
     try {
-      committed = await context.store.commit({ kind: "take_down", actor, packId, epochs, pointers, classPointers, classPointerDeletes });
+      committed = await context.store.commit(change);
     } catch (thrown) {
+      // A commit that threw may or may not have reached the database: its outcome is unknown.
       committed = err({ kind: "outcome_unknown" });
       console.error("[game-service] a catalogue commit threw", thrown);
     }
     if (!committed.ok) {
       if (committed.error.kind !== "outcome_unknown") return err({ code: "storage_failure" });
-      pauseAfterFault(changed, snapshot.generation, { packId, takeDown: true, cause: "outcome_unknown" });
+      pauseAfterFault(changed, snapshot.generation, { ...detail, cause: "outcome_unknown" });
       return err({ code: "outcome_unknown" });
     }
     const changeSeq = committed.value.changeSeq;
-    const fellBack = pointers.filter((pointer) => pointer.state === "live").map((pointer) => pointer.campaignId).sort(byString);
-    const withdrawn = pointers.filter((pointer) => pointer.state === "withdrawn").map((pointer) => pointer.campaignId).sort(byString);
-    const answer = (live: boolean): TakeDownReceipt => ({ packId, changeSeq, live, fellBack, withdrawn });
-
-    // Activated as a publish is (invariant 141); no epoch leaves the archive or the store (invariant 144).
     try {
       const restoredEpochs: StoredEpoch[] = [];
       for (const epoch of epochs) {
         if (context.archive.stored(epoch.campaignId, epoch.campaignVersion) !== undefined) continue;
         const restored = context.archive.restore(asStored(epoch.stored));
         if (restored.outcome !== "restored") {
-          pauseAfterFault(changed, changeSeq, { packId, takeDown: true, epoch: restored.ref, outcome: restored.outcome });
-          return ok(answer(false));
+          pauseAfterFault(changed, changeSeq, { ...detail, epoch: restored.ref, outcome: restored.outcome });
+          return ok({ changeSeq, activated: false });
         }
         restoredEpochs.push(asStored(epoch.stored));
       }
-      const live = new Map(state.live);
-      live.delete(packId);
       const next: LoadedState = {
-        live,
-        versions: state.versions,
-        packs: state.packs,
-        owners: state.owners,
-        visibility: state.visibility,
-        classPointers: classPointersAfter(state.classPointers, prepared.value, changeSeq),
-        takenDown: new Map(state.takenDown).set(packId, changeSeq),
+        ...state,
+        ...overrides(changeSeq),
+        classPointers: classPointersAfter(state.classPointers, prepared, changeSeq),
         pointers: new Map(state.pointers),
         paused: new Set(state.paused),
         persisted: new Set(state.persisted),
@@ -1438,12 +1480,145 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
       }
       const built = buildSnapshot(context, next);
       state = next;
+      // The lock was lost while this change was in flight: it is committed and activated, but the
+      // served snapshot stays paused until a reload.
       if (!suspended) snapshot = built;
     } catch (thrown) {
-      pauseAfterFault(changed, changeSeq, { packId, takeDown: true, cause: thrown });
-      return ok(answer(false));
+      pauseAfterFault(changed, changeSeq, { ...detail, cause: thrown });
+      return ok({ changeSeq, activated: false });
     }
-    return ok(answer(!suspended));
+    return ok({ changeSeq, activated: !suspended });
+  }
+
+  /** The campaigns that were live for some account before a change and are not after it. */
+  function lostBy(
+    campaigns: ReadonlySet<string>,
+    before: ViewerClasses,
+    after: ViewerClasses,
+    prepared: Prepared,
+  ): ReadonlySet<string> {
+    const pointersAfter = new Map<string, Pick<NewPointer, "state">>(state.pointers);
+    for (const pointer of prepared.pointers) pointersAfter.set(pointer.campaignId, pointer);
+    const rowsAfter = classPointersAfter(state.classPointers, prepared, Number.MAX_SAFE_INTEGER);
+    const liveFor = (
+      classId: ClassId | undefined,
+      campaignId: string,
+      base: ReadonlyMap<string, Pick<NewPointer, "state">>,
+      rows: ReadonlyMap<string, ClassPointer>,
+    ): boolean => {
+      const row = (classId === undefined ? undefined : rows.get(epochKey(classId, campaignId))) ?? base.get(campaignId);
+      return row === undefined ? context.builtIn.campaigns.has(campaignId) : row.state === "live";
+    };
+    // Every account some class names, and `undefined` for one no class names.
+    const accounts: (OwnerKey | undefined)[] = [undefined];
+    for (const classes of [before, after]) for (const id of classes.classes) accounts.push(...classes.members(id));
+    const lost = new Set<string>();
+    for (const account of accounts) {
+      const was = account === undefined ? undefined : before.classOf(account);
+      const is = account === undefined ? undefined : after.classOf(account);
+      for (const campaignId of campaigns) {
+        if (liveFor(was, campaignId, state.pointers, state.classPointers) && !liveFor(is, campaignId, pointersAfter, rowsAfter)) {
+          lost.add(campaignId);
+        }
+      }
+    }
+    return lost;
+  }
+
+  /**
+   * Who a refused narrowing may name (invariants 176, 197). A class is disclosable when the publisher
+   * sees every restricted pack in it: only such a class contributes recipients, the base marker or
+   * engine errors. Every other invalid class is a count.
+   */
+  function conflictOf(
+    failures: ReadonlyMap<ClassId | "base", readonly ValidationError[]>,
+    publisher: OwnerKey,
+    recipients: readonly OwnerKey[],
+    audiences: readonly PackAudience[],
+  ): CatalogueRefusal {
+    const classes = classesOf(audiences);
+    const visible = visibilityTo(audiences, classes);
+    const mine = visible(classes.classOf(publisher));
+    const disclosable = (key: ClassId | "base"): boolean =>
+      key === "base" || audiences.every((audience) => !visible(key)(audience.packId) || mine(audience.packId));
+    const affected: (OwnerKey | "every_other_member")[] = recipients.filter((recipient) => {
+      const key = classes.classOf(recipient) ?? "base";
+      return !sameOwner(recipient, publisher) && failures.has(key) && disclosable(key);
+    });
+    if (failures.has("base")) affected.push("every_other_member");
+    const shown = [...failures].filter(([key]) => disclosable(key));
+    return {
+      code: "visibility_conflict",
+      affected,
+      errors: shown.flatMap(([, errors]) => errors),
+      hiddenCount: failures.size - shown.length,
+    };
+  }
+
+  /** Control flow §2: a widening is prepared like a publish, and a narrowing is refused when any
+   *  excluded class's resolution would not validate (invariant 177). Precedence never moves. */
+  async function setVisibilityNow(
+    packId: string,
+    publisher: OwnerKey,
+    visibility: Visibility,
+  ): Promise<Outcome<VisibilityReceipt, CatalogueRefusal>> {
+    if (suspended) return err({ code: "storage_failure" });
+    if (reloadOwed) {
+      const reloaded = await reloadNow();
+      if (!reloaded.ok) return err({ code: "storage_failure" });
+    }
+    const owner = state.owners.get(packId);
+    if (owner === undefined || !sameOwner(owner, publisher)) return err({ code: "unknown_pack" });
+    if (state.takenDown.has(packId)) return err({ code: "pack_taken_down" });
+    const previous = state.visibility.get(packId) ?? { kind: "public" };
+
+    const lookup = lookupIn(state.packs, state.takenDown);
+    const current = state.live.get(packId);
+    const touched = new Set<string>(current === undefined ? [] : reachedBy(current.pack));
+    for (const entry of state.live.values()) {
+      if (entry.packId === packId) continue;
+      const reached = dependencyClosure(entry.pack, lookup);
+      if ([...reached.packs, ...reached.missing].some((ref) => ref.id === packId)) {
+        for (const campaignId of reachedBy(entry.pack)) touched.add(campaignId);
+      }
+    }
+    const liveAfter = [...state.live.values()];
+    const shown = new Map(state.visibility).set(packId, visibility);
+    const before = audiencesOf(state.visibility, state.owners, state.takenDown);
+    const audiences = audiencesOf(shown, state.owners, state.takenDown);
+    const failures = new Map<ClassId | "base", ValidationError[]>();
+    const prepared = prepare(touched, liveAfter, audiences, lookup, "refuse", publisher, failures);
+    if (!prepared.ok) {
+      if (failures.size === 0) return prepared;
+      const classes = classesOf(audiences);
+      const visible = visibilityTo(audiences, classes);
+      const excluded = [...failures.keys()].some((key) => !visible(key === "base" ? undefined : key)(packId));
+      if (narrows(previous, visibility) && excluded) {
+        const named = [previous, visibility].flatMap((held) => (held.kind === "shared" ? held.named : []));
+        const recipients = [...new Map(named.map((o) => [JSON.stringify([o.issuer, o.subject]), o])).values()];
+        return err(conflictOf(failures, publisher, recipients, audiences));
+      }
+      const own = classes.classOf(publisher) ?? "base";
+      return err({ code: "resolution_invalid", errors: failures.get(own) ?? [], hiddenCount: failures.size - (failures.has(own) ? 1 : 0) });
+    }
+    const changed = changedBy(touched, prepared.value);
+    const lost = lostBy(changed, classesOf(before), classesOf(audiences), prepared.value);
+    // Only campaigns reached by a pack the publisher sees are theirs to hear of (invariant 197).
+    const classes = classesOf(audiences);
+    const sees = visibilityTo(audiences, classes)(classes.classOf(publisher));
+    const known = new Set(liveAfter.filter((entry) => sees(entry.packId)).flatMap((entry) => reachedBy(entry.pack)));
+
+    const { epochs, pointers, classPointers, classPointerDeletes } = prepared.value;
+    const outcome = await commitAndActivate(
+      { kind: "visibility", actor: publisher, packId, visibility, epochs, pointers, classPointers, classPointerDeletes },
+      prepared.value,
+      changed,
+      { packId, visibility: true },
+      () => ({ visibility: shown }),
+    );
+    if (!outcome.ok) return outcome;
+    const { changeSeq, activated } = outcome.value;
+    return ok({ packId, changeSeq, live: activated, withdrawnFor: [...lost].filter((id) => known.has(id)).sort(byString) });
   }
 
   return {
@@ -1453,6 +1628,7 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     archive: context.archive,
     publish: (submission) => inLane(() => publishNow(submission)),
     takeDown: (packId, actor) => inLane(() => takeDownNow(packId, actor)),
+    setVisibility: (packId, publisher, visibility) => inLane(() => setVisibilityNow(packId, publisher, visibility)),
     knows: (packId, version) =>
       state.owners.has(packId) && (version === null || state.versions.has(epochKey(packId, version))),
     reload: () => inLane(reloadNow),

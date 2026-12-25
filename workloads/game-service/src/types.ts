@@ -985,7 +985,25 @@ export interface NewPointer {
 
 /** One catalogue change: everything it writes commits in one transaction under one sequence
  *  number (invariants 136, 139). */
-export type CatalogueChange = PublishChange | TakeDownChange;
+export type CatalogueChange = PublishChange | TakeDownChange | VisibilityChange;
+
+/** G5 S5: a pack's visibility and audience rows, with what the change does to the pointers. */
+export interface VisibilityChange extends ClassPointerChanges {
+  readonly kind: "visibility";
+  readonly actor: OwnerKey;
+  readonly packId: string;
+  readonly visibility: Visibility;
+  readonly epochs: readonly NewEpoch[];
+  readonly pointers: readonly NewPointer[];
+}
+
+/** `withdrawnFor` names only campaigns the publisher was entitled to know (invariant 197). */
+export interface VisibilityReceipt {
+  readonly packId: string;
+  readonly changeSeq: number;
+  readonly live: boolean;
+  readonly withdrawnFor: readonly string[];
+}
 
 export interface PublishChange extends ClassPointerChanges {
   /** A new pack's visibility, `public` when omitted; ignored for a pack already stored. */
@@ -1251,6 +1269,13 @@ export interface TakeDownReceipt {
 export type CatalogueRefusal =
   /** Engine-invalid for classes the publisher is not in: a count and nothing else (invariant 176). */
   | { readonly code: "resolution_invalid"; readonly errors: readonly import("@the-running-dev/game-engine").ValidationError[]; readonly hiddenCount: number }
+  /** A narrowing that would leave an excluded member's resolution invalid (invariant 177). */
+  | {
+      readonly code: "visibility_conflict";
+      readonly affected: readonly (OwnerKey | "every_other_member")[];
+      readonly errors: readonly import("@the-running-dev/game-engine").ValidationError[];
+      readonly hiddenCount: number;
+    }
   /** A supplied visibility that differs from the stored pack's: changing it is its own route. */
   | { readonly code: "visibility_malformed" }
   | { readonly code: "pack_invalid"; readonly errors: readonly ValidationError[] }
@@ -1268,6 +1293,7 @@ export interface Activation {
   channelFor(snapshot: CatalogueSnapshot, viewer: OwnerKey): import("@the-running-dev/game-engine").ContentChannel;
   readonly archive: import("@the-running-dev/game-engine").ResolutionArchive;
   publish(submission: PackSubmission & { readonly visibility?: Visibility }): Promise<Outcome<PublishReceipt, CatalogueRefusal>>;
+  setVisibility(packId: string, publisher: OwnerKey, visibility: Visibility): Promise<Outcome<VisibilityReceipt, CatalogueRefusal>>;
   /** Restores every stored epoch the archive lacks and rebuilds from the pointer rows, in the lane.
    *  A success clears every pause (invariant 142). */
   reload(): Promise<Outcome<void, StoreError>>;
