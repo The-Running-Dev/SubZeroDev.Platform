@@ -9,6 +9,10 @@ sidebar_label: ADR-003 Package Scopes
 
 Accepted
 
+Amended 2026-12-25: the public npm scope is `@subzerodevelopment`, not `@subzerodev`. The npm
+account name `subzerodev` belongs to someone else, so no organization can be created under it.
+The other three identifiers are unchanged.
+
 ## Context
 
 Two package scopes are in use across these repositories and they appeared to disagree.
@@ -37,7 +41,7 @@ downstream is a consequence of that.
 | Registry | Scope / prefix | Why |
 |---|---|---|
 | GitHub Packages (private) | `@the-running-dev/*` | Forced — the scope must match the organization |
-| Public npm | `@subzerodev/*` | The brand identity; reserved now, published to later or never |
+| Public npm | `@subzerodevelopment/*` | Nearest to the brand that is available; the owner already publishes under it |
 | NuGet | `SubZeroDev.*` | The ecosystem convention; Platform's packaging target |
 | Container registry | `subzerodev-*` | |
 | PowerShell Gallery | `SubZeroDev.*` | |
@@ -67,12 +71,9 @@ one part of this that expires.
   Node package, not Platform.
 - **The org-versus-brand mismatch is recorded rather than resolved**, and it is the thing to
   revisit if the coordinates ever become genuinely confusing.
-- **Nothing has published on `@subzerodev`**, so the reservation window is *probably* still
-  open. Stated with that hedge deliberately: a read-only check of the public registries found
-  no published packages under the npm scope, the NuGet prefix or the PowerShell Gallery
-  prefix — but *not published* is not *not owned*, an npm organisation can be held without
-  publishing, and the container namespace needs authentication to check at all. Only signing
-  in settles it. The operational state and the four actions are tracked in
+- **The npm scope differs from the other three names.** `@subzerodevelopment` sits beside
+  `SubZeroDev.*` and `subzerodev-*`, and beside the ecosystem naming ADR, which still says
+  `@subzerodev`. What is reserved on each registry is tracked in
   [issue #81](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/81).
 
 ## Alternatives considered
