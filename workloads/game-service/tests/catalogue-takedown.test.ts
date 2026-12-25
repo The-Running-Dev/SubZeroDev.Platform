@@ -370,6 +370,7 @@ async function activate(faults: { unknown: boolean } = { unknown: false }): Prom
     limits: (account) => inner.limits(account),
     liveCount: (publisher) => inner.liveCount(publisher),
     startsThisMonth: (account) => inner.startsThisMonth(account),
+    setLabel: (label, actor) => inner.setLabel(label, actor),
     findStart: (owner, idempotencyKey) => inner.findStart(owner, idempotencyKey),
     setOverride: (account, override) => inner.setOverride(account, override),
     suspended: (account) => inner.suspended(account),

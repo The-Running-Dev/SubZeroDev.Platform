@@ -63,6 +63,7 @@ import type {
   Outcome,
   OwnerCampaignEntry,
   OwnerKey,
+  OwnPackRecord,
   OwnerListing,
   OwnerPackEntry,
   OwnerScopedStorage,
@@ -562,6 +563,33 @@ function listForOwner(rows: CatalogueRows, visibility: VisibilityRows, builtIn: 
     return { campaignId, status, resolutionId };
   });
   return { packs, campaigns };
+}
+
+function listOwn(rows: CatalogueRows, visibility: VisibilityRows, publisher: OwnerKey): readonly OwnPackRecord[] {
+  const audiences = new Map(visibility.audiences.map((audience) => [audience.packId, audience.visibility]));
+  const pins = new Map(visibility.pins.map((pin) => [pin.packId, pin.version]));
+  const labels = new Map(visibility.labels.map((label) => [`${label.packId}\u0000${label.version}`, label]));
+  const own: OwnPackRecord[] = [];
+  for (const pack of rows.packs) {
+    if (pack.owner.issuer !== publisher.issuer || pack.owner.subject !== publisher.subject) continue;
+    const held = audiences.get(pack.packId);
+    const versions = rows.versions.filter((row) => row.packId === pack.packId).sort((a, b) => a.changeSeq - b.changeSeq);
+    const latest = versions.at(-1);
+    // A pack and its visibility commit together; a read between the two queries skips the pack.
+    if (latest === undefined || held === undefined) continue;
+    own.push({
+      packId: pack.packId,
+      visibility: held,
+      currentVersion: pins.get(pack.packId) ?? latest.version,
+      pinnedVersion: pins.get(pack.packId) ?? null,
+      takenDownAt: pack.takenDownAt === null ? null : pack.takenDownAt.toISOString(),
+      versions: versions.map((row) => {
+        const label = labels.get(`${row.packId}\u0000${row.version}`);
+        return { version: row.version, publishSeq: row.changeSeq, deprecated: label?.deprecated ?? false, note: label?.note ?? null };
+      }),
+    });
+  }
+  return own.sort((a, b) => byString(a.packId, b.packId));
 }
 
 type IntegrityFailure = Extract<BootFailure, { readonly kind: "integrity_failure" }>;
@@ -1709,6 +1737,13 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
       const visibility = await context.store.loadVisibility();
       if (!visibility.ok) return visibility;
       return ok(listForOwner(rows.value, visibility.value, context.builtIn, snapshot));
+    },
+    async ownListing(publisher: OwnerKey): Promise<Outcome<readonly OwnPackRecord[], StoreError>> {
+      const rows = await context.store.loadAll();
+      if (!rows.ok) return rows;
+      const visibility = await context.store.loadVisibility();
+      if (!visibility.ok) return visibility;
+      return ok(listOwn(rows.value, visibility.value, publisher));
     },
     close(): void {
       closed = true;

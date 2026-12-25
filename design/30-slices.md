@@ -365,7 +365,7 @@ Acceptance:
 Out of scope: plans, tiers, billing and any past month's history.
 
 ## S9 — A member sees and labels their own versions
-**Status:** in progress
+**Status:** shipped
 
 Delivers: a member lists their own packs and versions, and marks a version deprecated or not. A
 deprecated version stays fully playable.
@@ -401,7 +401,7 @@ Acceptance:
 Out of scope: deprecation that stops play (brief, *Non-goals*), and a version's removal.
 
 ## S10 — Members browse and search the packs listing
-**Status:** queued
+**Status:** in progress
 
 Delivers: a signed-in member browses and searches the packs visible to them, and sees nothing that is
 not.

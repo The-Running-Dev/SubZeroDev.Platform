@@ -301,6 +301,14 @@ export function createInMemoryCatalogueStore(defaults: Limits, drawCode: () => S
       return ok(live);
     },
 
+    async setLabel(label: VersionLabel): Promise<Outcome<number, StoreError>> {
+      sequence += 1;
+      const i = labels.findIndex((held) => held.packId === label.packId && held.version === label.version);
+      if (i >= 0) labels.splice(i, 1);
+      labels.push({ ...label });
+      return ok(sequence);
+    },
+
     async startsThisMonth(account: OwnerKey): Promise<Outcome<number, StoreError>> {
       return ok(ledger.countThisMonth(account));
     },
