@@ -484,7 +484,7 @@ Acceptance:
 Out of scope: notifying the owner outside the route, and any change to the owner's report routes.
 
 ## S13 — G5 serves in production, and its documentation says so
-**Status:** in progress
+**Status:** shipped
 
 Delivers: the live game-api serves G5, existing G4 packs and saves behave as they did, and the
 documents that listed G5 as planned say it shipped.
@@ -498,17 +498,64 @@ Depends on: S12 and S11 (and their transitive prerequisites).
 
 Acceptance:
 - **S13.1** The deployed game-api reports this commit on `/health/deployed`, and readiness is ready.
-- **S13.2** Through the live edge, a member's `GET /account/usage` and
-  `GET /account/catalogue/packs` answer `200`, and an unauthenticated call is refused as an account
-  route is.
-- **S13.3** Through the live edge, `list-campaigns` still includes each imported Adventures campaign
-  and `world-graph-mvp`, and a save made before G5 loads.
+- **S13.2** Through the live edge, an unauthenticated `GET /account/usage` is refused as an account
+  route is. The signed-in half is L1.1.
+- **S13.3** Moved to L1.2.
 - **S13.4** The implementation plan's G5 entry no longer reads as planned work, and its *Still
   deferred* list no longer names what G5 built.
 - **S13.5** The documentation build passes.
-- **S13.6** With authorized test accounts, prove self-code opt-in, idempotency, code-based shared
-  publish/change, exclusion on listings and play, and title-only search through the deployed account
-  surface. Use existing G3 authentication; no realm, tenant policy or enrollment changes. Preserve
-  G4 replay, HTTP/MCP behavior and no identity disclosure.
+- **S13.6** Moved to L1.3.
 
 Out of scope: a second instance, eviction from the archive, a member directory, public author attribution, author search, code rotation, and billing.
+
+## S14 — The owner restores a pack they took down
+**Status:** in progress
+
+Delivers: the owner undoes a take-down. The publisher has the same pack id and versions back, and new
+games can use the pack again.
+
+Touches:
+- **Store**: a `restore` change that clears the pack's take-down mark, in one transaction with the
+  pointers it writes
+- **Activation and account surface**: `POST /account/owner/packs/{packId}/restore`
+- **[`20-contract.md`](20-contract.md)**: the route, its receipt, and the take-down invariant (147 in
+  G4), which says nothing reverses a take-down
+
+Depends on: S13.
+
+Acceptance:
+- **S14.1** After a restore the pack has the current version, visibility and place in publish order it
+  had before the take-down, and every class that can see it resolves it again.
+- **S14.2** A pack that dropped out only because its closure included the restored pack resolves again.
+- **S14.3** The publisher can publish a new version under the same id. A restore is not refused by the
+  publisher's live-pack limit, and lifts no suspension.
+- **S14.4** Games and saves started while the pack was down stay on the content they started with,
+  under the engine's safe adoption.
+- **S14.5** A restore of a pack that is not taken down changes nothing, an unknown pack answers
+  `404 unknown_pack`, and anyone but the owner gets the unrouted response.
+- **S14.6** A take-down, restore and take-down sequence survives a restart, with each change numbered
+  in order.
+
+Out of scope: restoring single versions, notifying the publisher, and a restore on the MCP surface.
+
+## Later: L1 — Signed-in members prove G5 on the live service
+
+Marked for doing later (Owner, 2026-12-25). It is outside the ledger's numbered slices, so it has no
+status and nothing picks it up as the next slice. To start it, give it the next slice number and a
+status.
+
+Delivers: the signed-in checks that S13 did not run.
+
+Touches: the deployed game-api only. No code.
+
+Depends on: S13, and two test member accounts the owner authorizes.
+
+Acceptance:
+- **L1.1** Through the live edge, a member's `GET /account/usage` and
+  `GET /account/catalogue/packs` answer `200`.
+- **L1.2** Through the live edge, `list-campaigns` still includes each imported Adventures campaign
+  and `world-graph-mvp`, and a save made before G5 loads.
+- **L1.3** With the authorized test accounts, prove self-code opt-in, idempotency, code-based shared
+  publish and change, exclusion on listings and play, and title-only search through the deployed
+  account surface. Use existing G3 authentication; no realm, tenant policy or enrollment changes.
+  Preserve G4 replay and HTTP/MCP behavior, and disclose no identity.
