@@ -462,7 +462,7 @@ Acceptance:
 Out of scope: an author, and the player-facing browse page.
 
 ## S12 — A member reports only a pack they can see
-**Status:** in progress
+**Status:** shipped
 
 Delivers: a member reports a pack visible to them, and cannot learn that any other exists.
 
@@ -484,7 +484,7 @@ Acceptance:
 Out of scope: notifying the owner outside the route, and any change to the owner's report routes.
 
 ## S13 — G5 serves in production, and its documentation says so
-**Status:** queued
+**Status:** in progress
 
 Delivers: the live game-api serves G5, existing G4 packs and saves behave as they did, and the
 documents that listed G5 as planned say it shipped.

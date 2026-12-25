@@ -975,7 +975,10 @@ async function handleReport(
   const activation = catalogue.activation();
   const store = catalogue.store();
   if (activation === undefined || store === undefined) return accountRefusal(503, "storage_failure", correlation);
-  if (!activation.knows(packId, body.version)) return accountRefusal(404, "unknown_pack", correlation);
+  // One answer for a pack that does not exist and one the reporter cannot see (invariant 187).
+  if (!activation.knows(packId, body.version) || !activation.eligibleToReport(packId, reporter)) {
+    return accountRefusal(404, "unknown_pack", correlation);
+  }
   const reportId = randomUUID();
   const added = await store.addReport({ reportId, packId, version: body.version, reporter, text: body.text, reportedAt: new Date() });
   if (!added.ok) return accountRefusal(503, "storage_failure", correlation);

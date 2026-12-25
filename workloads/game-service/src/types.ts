@@ -1350,6 +1350,9 @@ export interface Activation {
   /** The current version of every live pack the viewer is eligible for, unlisted ones included
    *  (invariant 167): what the packs listing reads. */
   eligibleLive(viewer: OwnerKey): readonly LivePackVersion[];
+  /** Whether the viewer may report `packId` (invariant 187). A taken-down pack stays reportable by
+   *  its audience, as under G4. */
+  eligibleToReport(packId: string, viewer: OwnerKey): boolean;
   readonly channel: import("@the-running-dev/game-engine").ContentChannel;
   /** G5: the channel of one request, closed over its snapshot and viewer (invariant 179). */
   channelFor(snapshot: CatalogueSnapshot, viewer: OwnerKey): import("@the-running-dev/game-engine").ContentChannel;
