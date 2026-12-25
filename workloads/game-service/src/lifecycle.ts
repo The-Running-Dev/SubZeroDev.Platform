@@ -9,6 +9,7 @@
  * criteria S3.9, S3.10 and S6.4 each start the service against a crafted artifact, and the
  * contract's signature leaves no parameter to pass one through.
  */
+import { utcMonth } from "./catalogue-store.js";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
@@ -266,6 +267,30 @@ async function handleSharingCode(catalogue: ComposedCatalogue, owner: OwnerKey, 
   const code = await store.getOrCreateSharingCode(owner);
   if (!code.ok) return accountRefusal(503, "storage_failure", correlation);
   const encoded = canonicalEncode({ sharingCode: code.value });
+  if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
+  return { status: 200, body: encoded.value as string, correlation };
+}
+
+const ACCOUNT_USAGE = "/account/usage";
+
+/**
+ * `GET /account/usage` (G5 S8): the verified caller's live packs and this month's starts, each against
+ * its effective limit. Nothing in the request names an account, and an unreadable store is a refusal,
+ * never a zero (invariant 186).
+ */
+async function handleUsage(catalogue: ComposedCatalogue, owner: OwnerKey, correlation: CorrelationId): Promise<AccountResponse> {
+  const store = catalogue.store();
+  if (store === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const [packs, starts, limits] = await Promise.all([store.liveCount(owner), store.startsThisMonth(owner), store.limits(owner)]);
+  if (!packs.ok || !starts.ok || !limits.ok) return accountRefusal(503, "storage_failure", correlation);
+  const encoded = canonicalEncode({
+    packsLive: { used: packs.value, limit: limits.value.packsLive },
+    sessionsThisMonth: {
+      used: starts.value,
+      limit: limits.value.sessionsPerMonth,
+      resetsAt: utcMonth(new Date()).resetsAt.toISOString(),
+    },
+  });
   if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
   return { status: 200, body: encoded.value as string, correlation };
 }
@@ -1076,6 +1101,25 @@ function serve(
         response.writeHead(result.status, {
           "content-type": "application/json",
           "cache-control": "no-store",
+          "x-correlation-id": result.correlation as string,
+        });
+        response.end(result.body);
+        return;
+      }
+
+      if (path === ACCOUNT_USAGE) {
+        const inbound = message.headers["traceparent"];
+        const inboundTraceParent = typeof inbound === "string" ? inbound : null;
+        const requestStartedAt = Date.now();
+        message.resume();
+        const correlation = correlationFrom(inboundTraceParent);
+        const result =
+          (message.method ?? "").toUpperCase() === "GET"
+            ? await handleUsage(catalogue, verified.value, correlation)
+            : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
+        tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
+        response.writeHead(result.status, {
+          "content-type": "application/json",
           "x-correlation-id": result.correlation as string,
         });
         response.end(result.body);

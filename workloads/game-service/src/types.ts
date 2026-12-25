@@ -1069,6 +1069,8 @@ export interface CatalogueStore {
   liveCount(publisher: OwnerKey): Promise<Outcome<number, StoreError>>;
   /** The defaults with the account's override applied, member by member. */
   limits(account: OwnerKey): Promise<Outcome<Limits, StoreError>>;
+  /** The account's ledger rows in the current UTC month, by the start gate's rule (invariant 186). */
+  startsThisMonth(account: OwnerKey): Promise<Outcome<number, StoreError>>;
   /** The owner's ledger entry under `idempotencyKey`, if a fresh start has taken it (invariant 152). */
   findStart(owner: OwnerKey, idempotencyKey: string): Promise<Outcome<LedgerEntry | undefined, StoreError>>;
   /** Writes the account's override; both members `null` deletes it, so the defaults apply (S9.3). */
