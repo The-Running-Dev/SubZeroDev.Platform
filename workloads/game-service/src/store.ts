@@ -1412,6 +1412,21 @@ export function createDurableCatalogueStore(
       }
     },
 
+    // The month is the database clock's, by the expression the start gate writes (invariant 186).
+    async startsThisMonth(account: OwnerKey): Promise<Outcome<number, StoreError>> {
+      try {
+        const { rows } = await pool.query<{ n: number }>(
+          "select count(*)::int as n from session_start " +
+            "where tenant_id = $1 and owner_issuer = $2 and owner_subject = $3 " +
+            "and month = date_trunc('month', now() at time zone 'utc')::date",
+          [tenantId, account.issuer, account.subject],
+        );
+        return ok(Number(rows[0]?.n ?? 0));
+      } catch (error) {
+        return err(classifyStoreError(error, "other"));
+      }
+    },
+
     async limits(account: OwnerKey): Promise<Outcome<Limits, StoreError>> {
       try {
         return ok(await readLimits(pool, tenantId, defaults, account));

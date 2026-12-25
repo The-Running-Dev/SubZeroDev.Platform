@@ -338,7 +338,7 @@ Acceptance:
 Out of scope: deprecation (S9), and counting a pin as a publish.
 
 ## S8 — A member sees their usage against their limits
-**Status:** in progress
+**Status:** shipped
 
 Delivers: a member reads their live packs and this month's starts against their limits, and the same
 count the start gate enforces.
@@ -365,7 +365,7 @@ Acceptance:
 Out of scope: plans, tiers, billing and any past month's history.
 
 ## S9 — A member sees and labels their own versions
-**Status:** queued
+**Status:** in progress
 
 Delivers: a member lists their own packs and versions, and marks a version deprecated or not. A
 deprecated version stays fully playable.

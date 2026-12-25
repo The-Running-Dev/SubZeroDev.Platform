@@ -4,6 +4,14 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 Once the entries pass 64 KiB, `node tools/decisions.ts --rotate` moves the oldest word for word into `design/decisions/` and lists every entry in an `## Index` here; `--show "<words>"` prints an archived one.
 
+### 2026-12-25 — S8: `resetsAt` on the usage read comes from the process clock
+Context: the contract's `startsThisMonth` answers a count only. The gate takes both the month and the
+reset instant from the database clock.
+Chosen: the count uses the database clock's month, as the gate does, and `resetsAt` is computed from
+the process clock. The two differ only while the clocks disagree across a month boundary.
+Rejected: widening `startsThisMonth` to answer the reset instant.
+Reversibility: cheap
+
 ### 2026-12-25 — S7: a version published while pinned is validated when it becomes current
 Context: the contract validates a pin and an unpin as a publish, and does not say whether a version
 published under a pin, which resolves nothing yet, is validated too.

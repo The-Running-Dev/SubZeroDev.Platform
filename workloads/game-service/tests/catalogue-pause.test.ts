@@ -120,6 +120,7 @@ async function rig(): Promise<Rig> {
     },
     limits: (account) => inner.limits(account),
     liveCount: (publisher) => inner.liveCount(publisher),
+    startsThisMonth: (account) => inner.startsThisMonth(account),
     findStart: (owner, idempotencyKey) => inner.findStart(owner, idempotencyKey),
     setOverride: (account, override) => inner.setOverride(account, override),
     suspended: (account) => inner.suspended(account),
