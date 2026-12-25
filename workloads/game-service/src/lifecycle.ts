@@ -467,6 +467,9 @@ async function handlePackUpload(
         });
       case "visibility_malformed":
         return accountRefusal(400, refusal.code, correlation);
+      // Only a change of visibility answers this; a publish never does.
+      case "visibility_conflict":
+        return accountRefusal(409, refusal.code, correlation);
       case "storage_failure":
       case "outcome_unknown":
         return accountRefusal(503, refusal.code, correlation);
@@ -475,6 +478,101 @@ async function handlePackUpload(
   const encoded = canonicalEncode(published.value as unknown as JsonValue);
   if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
   return { status: published.value.replayed ? 200 : 201, body: encoded.value as string, correlation };
+}
+
+/** Room for 200 codes (invariant 165) and nothing like a pack. */
+const VISIBILITY_BODY_MAX = 16 * 1024;
+
+/** `PUT /account/packs/{packId}/visibility`'s path; the id is one path segment. */
+const PACK_VISIBILITY = /^\/account\/packs\/([^/]+)\/visibility$/;
+
+function visibilityTarget(path: string): string | undefined {
+  const matched = PACK_VISIBILITY.exec(path);
+  if (matched === null) return undefined;
+  try {
+    return decodeURIComponent(matched[1]!);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `PUT /account/packs/{packId}/visibility` (G5 S5): the publisher widens or narrows a pack's
+ * audience. The publisher's gates come before any code is looked up, as on a publish, and a refusal
+ * names affected accounts by the codes they were named with (invariant 197).
+ */
+async function handleVisibility(
+  catalogue: ComposedCatalogue,
+  owner: OwnerKey,
+  message: IncomingMessage,
+  correlation: CorrelationId,
+  packId: string,
+): Promise<AccountResponse> {
+  const store = catalogue.store();
+  if (store === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const suspended = await store.suspended(owner);
+  if (!suspended.ok) return accountRefusal(503, "storage_failure", correlation);
+  if (suspended.value) return accountRefusal(403, "publishing_suspended", correlation);
+  const raw = await readCappedBody(message, VISIBILITY_BODY_MAX);
+  if (raw === PACK_TOO_LARGE) return accountRefusal(400, "visibility_malformed", correlation);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(raw).toString("utf8"));
+  } catch {
+    return accountRefusal(400, "visibility_malformed", correlation);
+  }
+  const shown = await store.loadVisibility();
+  if (!shown.ok) return accountRefusal(503, "storage_failure", correlation);
+  const held = shown.value.audiences.find((audience) => audience.packId === packId);
+  if (held === undefined || held.publisher.issuer !== owner.issuer || held.publisher.subject !== owner.subject) {
+    return accountRefusal(404, "unknown_pack", correlation);
+  }
+  const body = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined;
+  const member = body !== undefined && Object.keys(body).length === 1 ? memberVisibility(body["visibility"]) : undefined;
+  if (member === undefined) return accountRefusal(400, "visibility_malformed", correlation);
+  let visibility: Visibility;
+  if (member.kind === "shared") {
+    const accounts = await store.resolveSharingCodes(member.recipientCodes);
+    if (!accounts.ok) return accountRefusal(503, "storage_failure", correlation);
+    if (accounts.value === undefined) return accountRefusal(400, "visibility_malformed", correlation);
+    visibility = { kind: "shared", named: accounts.value };
+  } else {
+    visibility = member;
+  }
+  const activation = catalogue.activation();
+  if (activation === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const changed = await activation.setVisibility(packId, owner, visibility);
+  if (!changed.ok) {
+    const refusal = changed.error;
+    switch (refusal.code) {
+      case "unknown_pack":
+        return accountRefusal(404, refusal.code, correlation);
+      case "pack_taken_down":
+        return accountRefusal(409, refusal.code, correlation);
+      case "resolution_invalid":
+        return accountRefusal(422, refusal.code, correlation, {
+          errors: refusal.errors as unknown as JsonValue,
+          hiddenCount: refusal.hiddenCount,
+        });
+      case "visibility_conflict": {
+        const accounts = refusal.affected.filter((one): one is OwnerKey => one !== "every_other_member");
+        const codes = await store.sharingCodesFor(accounts);
+        if (!codes.ok) return accountRefusal(503, "storage_failure", correlation);
+        const affected: string[] = codes.value.filter((code) => code !== undefined).sort();
+        if (accounts.length !== refusal.affected.length) affected.push("every_other_member");
+        return accountRefusal(409, refusal.code, correlation, {
+          affected,
+          errors: refusal.errors as unknown as JsonValue,
+          hiddenCount: refusal.hiddenCount,
+        });
+      }
+      default:
+        return accountRefusal(503, refusal.code === "outcome_unknown" ? refusal.code : "storage_failure", correlation);
+    }
+  }
+  const encoded = canonicalEncode(changed.value as unknown as JsonValue);
+  if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
+  return { status: 200, body: encoded.value as string, correlation };
 }
 
 const OWNER_PACKS = "/account/owner/packs";
@@ -792,6 +890,27 @@ function serve(
         const result =
           (message.method ?? "").toUpperCase() === (version === undefined ? "POST" : "PUT")
             ? await handlePackUpload(catalogue, verified.value, message, correlation, version)
+            : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
+        // A refused or oversized body is not waited for; drained so the socket can be reused.
+        message.resume();
+        tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
+        response.writeHead(result.status, {
+          "content-type": "application/json",
+          "x-correlation-id": result.correlation as string,
+        });
+        response.end(result.body);
+        return;
+      }
+
+      const restricted = visibilityTarget(path);
+      if (restricted !== undefined) {
+        const inbound = message.headers["traceparent"];
+        const inboundTraceParent = typeof inbound === "string" ? inbound : null;
+        const requestStartedAt = Date.now();
+        const correlation = correlationFrom(inboundTraceParent);
+        const result =
+          (message.method ?? "").toUpperCase() === "PUT"
+            ? await handleVisibility(catalogue, verified.value, message, correlation, restricted)
             : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         // A refused or oversized body is not waited for; drained so the socket can be reused.
         message.resume();

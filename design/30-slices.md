@@ -231,7 +231,7 @@ Out of scope: changing visibility (S5), pins (S7), and any message to a member o
 publisher.
 
 ## S5 — A member changes who can see a pack
-**Status:** in progress
+**Status:** shipped
 
 Delivers: a publisher widens or narrows a pack's audience. A narrowing that would break another
 member's campaign is refused and says only what the publisher may know. One that only removes a
@@ -275,7 +275,7 @@ Acceptance:
 Out of scope: a failure after commit (S6), code rotation and a member directory.
 
 ## S6 — A failure after commit pauses the campaign for every class
-**Status:** queued
+**Status:** in progress
 
 Delivers: if a change commits and its epochs cannot be made live, the campaigns it changed stop
 serving new starts for every player, and a reload brings them back.
