@@ -240,6 +240,8 @@ A release is a tag. Pushing `v*.*.*` runs
 which refuses any tag that is not `v0.<minor>.<patch>`, builds the API reference, packs, publishes
 to the GitHub Packages feed, restores what it published to rerun the tests and sample against it,
 and creates a GitHub release carrying the API reference as `api-reference.zip`.
+The release is published only after each uploaded asset matches the local file. If that fails it
+stays a draft: delete the draft, then rerun the failed job.
 
 ## Where to go next
 
