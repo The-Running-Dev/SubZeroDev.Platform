@@ -484,7 +484,7 @@ Acceptance:
 Out of scope: notifying the owner outside the route, and any change to the owner's report routes.
 
 ## S13 — G5 serves in production, and its documentation says so
-**Status:** in progress
+**Status:** shipped
 
 Delivers: the live game-api serves G5, existing G4 packs and saves behave as they did, and the
 documents that listed G5 as planned say it shipped.
@@ -498,17 +498,34 @@ Depends on: S12 and S11 (and their transitive prerequisites).
 
 Acceptance:
 - **S13.1** The deployed game-api reports this commit on `/health/deployed`, and readiness is ready.
-- **S13.2** Through the live edge, a member's `GET /account/usage` and
-  `GET /account/catalogue/packs` answer `200`, and an unauthenticated call is refused as an account
-  route is.
-- **S13.3** Through the live edge, `list-campaigns` still includes each imported Adventures campaign
-  and `world-graph-mvp`, and a save made before G5 loads.
+- **S13.2** Through the live edge, an unauthenticated `GET /account/usage` is refused as an account
+  route is. The signed-in half is L1.1.
+- **S13.3** Moved to L1.2.
 - **S13.4** The implementation plan's G5 entry no longer reads as planned work, and its *Still
   deferred* list no longer names what G5 built.
 - **S13.5** The documentation build passes.
-- **S13.6** With authorized test accounts, prove self-code opt-in, idempotency, code-based shared
-  publish/change, exclusion on listings and play, and title-only search through the deployed account
-  surface. Use existing G3 authentication; no realm, tenant policy or enrollment changes. Preserve
-  G4 replay, HTTP/MCP behavior and no identity disclosure.
+- **S13.6** Moved to L1.3.
 
 Out of scope: a second instance, eviction from the archive, a member directory, public author attribution, author search, code rotation, and billing.
+
+## Later: L1 — Signed-in members prove G5 on the live service
+
+Marked for doing later (Owner, 2026-12-25). It is outside the ledger's numbered slices, so it has no
+status and nothing picks it up as the next slice. To start it, give it the next slice number and a
+status.
+
+Delivers: the signed-in checks that S13 did not run.
+
+Touches: the deployed game-api only. No code.
+
+Depends on: S13, and two test member accounts the owner authorizes.
+
+Acceptance:
+- **L1.1** Through the live edge, a member's `GET /account/usage` and
+  `GET /account/catalogue/packs` answer `200`.
+- **L1.2** Through the live edge, `list-campaigns` still includes each imported Adventures campaign
+  and `world-graph-mvp`, and a save made before G5 loads.
+- **L1.3** With the authorized test accounts, prove self-code opt-in, idempotency, code-based shared
+  publish and change, exclusion on listings and play, and title-only search through the deployed
+  account surface. Use existing G3 authentication; no realm, tenant policy or enrollment changes.
+  Preserve G4 replay and HTTP/MCP behavior, and disclose no identity.

@@ -4,6 +4,13 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 Once the entries pass 64 KiB, `node tools/decisions.ts --rotate` moves the oldest word for word into `design/decisions/` and lists every entry in an `## Index` here; `--show "<words>"` prints an archived one.
 
+### 2026-12-25 — The signed-in live check of G5 is left for later, as L1
+Context: S13's signed-in checks need two authorized test member accounts.
+Chosen (Owner): they are not run now. They are L1, under a `## Later:` heading, and S13 is shipped
+on what was checked: the live revision and readiness, the unauthenticated refusal, and the documents.
+Rejected: a `queued` status, which the ledger allows only beside an `in progress` slice.
+Reversibility: cheap
+
 ### 2026-12-25 — S12: a taken-down pack stays reportable by its audience
 Context: invariant 187 allows a report only of an eligible pack, eligibility (167) needs the pack
 live, and G4 S10.1 lets a taken-down pack be reported.
