@@ -68,6 +68,23 @@ signs nothing, so an operation request sent through it is refused the same way a
 probes work end to end. In `Terminate` it authenticates the caller's bearer token against an
 issuer's pinned keys and signs the assertion for the workload (below).
 
+## Member routes (G5)
+
+Every one takes a verified principal assertion, as above, and acts on the caller alone. None is a
+game operation or an MCP tool.
+
+| Route | Does |
+|---|---|
+| `PUT /account/sharing-code` | The caller's own code, issued on the first call. A publisher names members by it |
+| `POST /account/packs`, `PUT /account/packs/{packId}/versions/{version}` | Publish; the second also sets visibility |
+| `PUT /account/packs/{packId}/visibility` | `public`, `unlisted`, `private`, or `shared` with sharing codes |
+| `PUT`, `DELETE /account/packs/{packId}/pin` | Hold a version as current; return to the latest |
+| `PUT /account/packs/{packId}/versions/{version}/deprecation` | Label a version; it stays playable |
+| `GET /account/packs` | The caller's own packs and versions |
+| `GET /account/usage` | Live packs and this month's starts against their limits |
+| `GET /account/catalogue/packs?q=`, `.../campaigns?q=` | Browse and title-search what the caller may play |
+| `POST /account/packs/{packId}/reports` | Report a pack the caller can see |
+
 ## Build and start the edge
 
 From the repository root, with the workload already running:
