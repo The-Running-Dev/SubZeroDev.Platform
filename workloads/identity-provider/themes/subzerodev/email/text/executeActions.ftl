@@ -23,6 +23,12 @@ ${msg("executeActionsUsername", user.username)}
 
 ${msg("executeActionsExpiry", linkExpirationFormatter(linkExpiration))}
 
+<#assign homeUrl = msg("homeUrl")>
+<#if homeUrl?has_content && homeUrl != "homeUrl">
+${msg("executeActionsReturn")}
+${homeUrl}
+
+</#if>
 ${msg("executeActionsReset")}
 
 ${msg("executeActionsIgnore")}
