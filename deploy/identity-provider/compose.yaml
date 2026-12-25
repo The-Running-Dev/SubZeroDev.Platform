@@ -40,7 +40,7 @@ services:
     # and published by container.yml as platform-identity-keycloak). Its base is the stock image this line
     # used to name, pinned by digest there; a new Keycloak version is a change to that file and a new
     # digest here.
-    image: ghcr.io/the-running-dev/platform-identity-keycloak@sha256:cc45f844c0cb823798634e90252a563bca571753d258e5e0f4c181b933f22301
+    image: ghcr.io/the-running-dev/platform-identity-keycloak@sha256:d892c343aa3339285e997d2ac066a88c1939a76f20537f65c6638e69d1440225
     restart: unless-stopped
     command:
       - start
