@@ -337,10 +337,11 @@ What G4 ruled out for members: a catalogue they browse and search, per-pack visi
 whose play a pack changes, a page showing their own usage against their limits, and pinning, rolling
 back and deprecating their own pack versions.
 
-**Designed; implementation in progress.** The brief, design, contract and slice ledger are in
-`design/`. S1 is in progress; the remaining slices are planned. Shared audiences use opt-in stable
-sharing codes on the member account surface while the service retains exact issuer/subject owner
-keys. Catalogue search is title-only. No Keycloak/tenant changes or new identity directory are needed.
+**Shipped.** G5 shipped in game-service: a pack is public, unlisted, private or shared by opt-in
+sharing codes; members change that, pin, roll back and deprecate their versions, read their usage,
+and browse and search packs and campaigns. Search is by title only, and nothing names an author.
+Its slices and decisions are in the repository's `design/` set. No Keycloak or tenant change and no
+new identity directory were needed.
 
 ### Still deferred
 
