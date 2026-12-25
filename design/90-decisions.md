@@ -4,6 +4,15 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 Once the entries pass 64 KiB, `node tools/decisions.ts --rotate` moves the oldest word for word into `design/decisions/` and lists every entry in an `## Index` here; `--show "<words>"` prints an archived one.
 
+### 2026-12-25 — S7: a version published while pinned is validated when it becomes current
+Context: the contract validates a pin and an unpin as a publish, and does not say whether a version
+published under a pin, which resolves nothing yet, is validated too.
+Chosen: it is stored with the publish's structural and dependency checks only, and the engine sees it
+at the unpin or the pin that makes it current, which refuses it then. A `PinBody` that is not
+`{ version }` answers `pack_malformed`.
+Rejected: resolving the catalogue a second time, without the pin, on every publish.
+Reversibility: cheap
+
 ### 2026-12-25 — S5: a class is disclosable when the publisher sees every restricted pack in it
 Context: a `visibility_conflict` may name recipients and engine errors only for a class whose details
 the publisher may see, and the contract does not say which those are.
