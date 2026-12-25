@@ -33,6 +33,11 @@
 
 <p style="margin:0 0 16px;padding:12px 16px;background-color:#f4f6fb;border-left:4px solid #31e6e2;border-radius:4px;">${msg("executeActionsUsername", user.username)}</p>
 <p style="margin:0 0 16px;">${msg("executeActionsExpiry", linkExpirationFormatter(linkExpiration))}</p>
+<#assign homeUrl = msg("homeUrl")>
+<#if homeUrl?has_content && homeUrl != "homeUrl">
+<p style="margin:0 0 16px;">${msg("executeActionsReturn")}<br>
+<a href="${homeUrl}" target="_blank" rel="noopener" style="color:#1b6ea8;word-break:break-all;">${homeUrl}</a></p>
+</#if>
 <p style="margin:0 0 16px;color:#4a5378;font-size:14px;">${msg("executeActionsReset")}</p>
 <p style="margin:0 0 24px;color:#4a5378;font-size:14px;">${msg("executeActionsIgnore")}</p>
 
