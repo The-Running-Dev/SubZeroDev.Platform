@@ -5,8 +5,8 @@ Two packed npm tarballs, declared as `file:` dependencies in
 
 | Tarball | Built from |
 |---|---|
-| `subzerodev-service-contract-0.21.0.tgz` | `SubZeroDev.ServiceContract`, `npm pack` of `main` at [`eb00eb5`](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/commit/eb00eb5660d51a169306c17b6a847078311027b9) ([ServiceContract #34](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/pull/34)); sha256 `6d28195c41dd44bdb9ba1b3cecbf7bd42fbb3ac349b3abc4ef57a332b76204a0` |
-| `the-running-dev-game-engine-0.19.6.tgz` | `SubZeroDev.GameEngine` `0.19.6` release candidate, commit [`13ee85e`](https://github.com/The-Running-Dev/SubZeroDev.GameEngine/commit/13ee85ef1e63c148483f434e8af501b89ae5e7ad), not yet published: the archive the release validation run `50836198652` packed, which publishing re-verifies (and byte-identical to the copy vendored in `SubZeroDev.ServiceContract`); sha256 `6b07205c4fda869500c2d776918d202fe3a19a4c9f9ad97f82a916053f662db5` |
+| `subzerodev-service-contract-0.22.0.tgz` | `SubZeroDev.ServiceContract`, `npm pack` of `main` at [`7e4ac82`](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/commit/7e4ac821bad178f2110a9c576116b4031adb042e) ([ServiceContract #35](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/pull/35)); sha256 `ab9809b2e607c49b503e91af28d14bbf00c75edea02eea1a37ace37431770b74` |
+| `the-running-dev-game-engine-0.20.0.tgz` | `SubZeroDev.GameEngine` `0.20.0` release candidate, commit [`734f023`](https://github.com/The-Running-Dev/SubZeroDev.GameEngine/commit/734f02357274c7ffdb5e948cfbec4a415b0ad505), not yet published; publishing re-packs the tagged commit and re-verifies the digest (byte-identical to the copy vendored in `SubZeroDev.ServiceContract`); sha256 `1fae280269557efa913bf262be8531f60d90f0d001ecb7bf78c7c3f36ea4fbdb` |
 
 **Neither package is published to a public registry yet.** The `@subzerodev` npm organisation is
 still unreserved — [Platform issue #81](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/81)
@@ -30,8 +30,13 @@ Both tarballs are replaced wholesale on a version bump — never edited in place
 schedule.** `compose()` asserts the loaded contract's recorded `engineVersion` against
 `ENGINE_VERSION`, resolved from whichever engine package is actually installed
 (`20-contract.md`, "the artifact cannot claim a version the resolved engine does not have").
-`SubZeroDev.ServiceContract` generates its `0.21.0` contract against the engine's `0.19.6`, so both
+`SubZeroDev.ServiceContract` generates its `0.22.0` contract against the engine's `0.20.0`, so both
 pins move together in this bump.
+
+**At `0.20.0` sessions can be deleted.** `SessionRecordStore.delete` is a required port member, so
+both adapters implement it, conditional on `revision`, and the conformance checks cover it. Contract
+`0.22.0` adds the `delete-session` operation (MCP tool `delete_session`), which both transports serve
+from the contract row. No migration changes.
 
 **At `0.19.6` nothing this workload implements changes.** The one source change is
 `SceneBody.bindings`, optional and projection-only; the adapter, migrations and conformance
@@ -94,7 +99,7 @@ changes (`revision`, `initialization`, profile `kindData`) landed in #353 and ar
 **The engine tarball is vendored before it is published.** The engine's release workflow runs
 this workload against the exact archive it is about to publish, so each version's archive is
 vendored as a release candidate first. Publishing re-packs the tagged commit and refuses unless the
-digest matches, so once published the vendored file is the published archive byte for byte. `0.19.6`
+digest matches, so once published the vendored file is the published archive byte for byte. `0.20.0`
 is vendored as a candidate and is not published yet. The contract tarball is still unpublished (above). Its digest is not reproducible across checkouts: the content contract's
 generated definition names carry a structure hash that differs between builds of the same commit,
 with identical bodies. The digest above is the pack of the merged commit, and is the identity.
