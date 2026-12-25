@@ -401,7 +401,7 @@ Acceptance:
 Out of scope: deprecation that stops play (brief, *Non-goals*), and a version's removal.
 
 ## S10 — Members browse and search the packs listing
-**Status:** in progress
+**Status:** shipped
 
 Delivers: a signed-in member browses and searches the packs visible to them, and sees nothing that is
 not.
@@ -433,7 +433,7 @@ Out of scope: an author, filters, any ordering beyond `packId`, and a listing fo
 signed in (brief, *Non-goals*).
 
 ## S11 — Members browse campaigns, and an unlisted-only campaign stays startable
-**Status:** queued
+**Status:** in progress
 
 Delivers: a member browses the campaigns they can play. A campaign provided only by an unlisted pack
 is hidden from every listing and is still startable by anyone who has its id.
