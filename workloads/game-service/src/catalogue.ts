@@ -1773,6 +1773,8 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
   return {
     snapshot: () => snapshot,
     eligibleLive: (viewer) => eligibleFor(state, viewer),
+    eligibleToReport: (packId, viewer) =>
+      state.takenDown.has(packId) ? inAudience(state, packId, viewer) : eligibleFor(state, viewer).some((entry) => entry.packId === packId),
     channel,
     channelFor: (held, viewer) => ({ current: (scope) => held.pointedFor(viewer, scope.campaignId) }),
     archive: context.archive,

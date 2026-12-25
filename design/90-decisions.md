@@ -4,6 +4,14 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 Once the entries pass 64 KiB, `node tools/decisions.ts --rotate` moves the oldest word for word into `design/decisions/` and lists every entry in an `## Index` here; `--show "<words>"` prints an archived one.
 
+### 2026-12-25 — S12: a taken-down pack stays reportable by its audience
+Context: invariant 187 allows a report only of an eligible pack, eligibility (167) needs the pack
+live, and G4 S10.1 lets a taken-down pack be reported.
+Chosen: a taken-down pack is reportable by the accounts in its audience; any other pack needs the
+reporter to be eligible for it.
+Rejected: refusing every report of a taken-down pack, which drops G4 behaviour no G5 slice removes.
+Reversibility: cheap
+
 ### 2026-12-25 — S9: a shared audience is listed with its codes sorted
 Context: the store keeps a pack's audience as accounts, not in the order the codes were supplied.
 Chosen: `GET /account/packs` answers the exact codes, in sorted order. A label body that is not
