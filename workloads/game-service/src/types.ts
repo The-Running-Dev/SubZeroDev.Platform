@@ -1183,6 +1183,20 @@ export interface OwnPackRecord {
   }[];
 }
 
+/** One row of the packs listing. It names no account (invariant 183). */
+export interface PackListing {
+  readonly packId: string;
+  readonly title: string;
+  readonly currentVersion: string;
+  readonly pinned: boolean;
+  readonly deprecated: boolean;
+  readonly visibility: "public" | "private" | "shared";
+}
+
+export interface Catalogue {
+  packs(viewer: OwnerKey, query?: string): readonly PackListing[];
+}
+
 export interface VersionLabel {
   readonly packId: string;
   readonly version: string;
@@ -1327,6 +1341,9 @@ export type CatalogueRefusal =
  *  leaves implicit (`design/g4/90-decisions.md`, "Activation exposes its live archive"). */
 export interface Activation {
   snapshot(): CatalogueSnapshot;
+  /** The current version of every live pack the viewer is eligible for, unlisted ones included
+   *  (invariant 167): what the packs listing reads. */
+  eligibleLive(viewer: OwnerKey): readonly LivePackVersion[];
   readonly channel: import("@the-running-dev/game-engine").ContentChannel;
   /** G5: the channel of one request, closed over its snapshot and viewer (invariant 179). */
   channelFor(snapshot: CatalogueSnapshot, viewer: OwnerKey): import("@the-running-dev/game-engine").ContentChannel;

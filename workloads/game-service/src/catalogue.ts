@@ -340,6 +340,23 @@ function eligibleLive(live: readonly LivePackVersion[], visible: (packId: string
   );
 }
 
+/** The live packs `viewer` is eligible for: in the pack's audience and in that of every pack in its
+ *  closure, each of them live (invariant 167). */
+function eligibleFor(state: LoadedState, viewer: OwnerKey): readonly LivePackVersion[] {
+  const lookup = lookupIn(state.packs, state.takenDown);
+  const seen = (packId: string): boolean => inAudience(state, packId, viewer);
+  return eligibleLive([...state.live.values()], seen, lookup).filter((entry) => dependencyClosure(entry.pack, lookup).missing.length === 0);
+}
+
+/** Whether the pack's audience holds the account (invariant 166). */
+function inAudience(state: LoadedState, packId: string, viewer: OwnerKey): boolean {
+  const visibility = state.visibility.get(packId);
+  const publisher = state.owners.get(packId);
+  if (visibility === undefined || publisher === undefined) return false;
+  if (visibility.kind === "public" || visibility.kind === "unlisted") return true;
+  return sameOwner(viewer, publisher) || (visibility.kind === "shared" && visibility.named.some((named) => sameOwner(viewer, named)));
+}
+
 // ------------------------------------------------------------------------------------ activation
 
 interface Pointer {
@@ -1720,6 +1737,7 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
 
   return {
     snapshot: () => snapshot,
+    eligibleLive: (viewer) => eligibleFor(state, viewer),
     channel,
     channelFor: (held, viewer) => ({ current: (scope) => held.pointedFor(viewer, scope.campaignId) }),
     archive: context.archive,

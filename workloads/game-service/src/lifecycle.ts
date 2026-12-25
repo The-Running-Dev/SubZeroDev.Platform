@@ -10,6 +10,7 @@
  * contract's signature leaves no parameter to pass one through.
  */
 import { utcMonth } from "./catalogue-store.js";
+import { catalogue } from "./listing.js";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
@@ -348,6 +349,29 @@ async function handleOwnPacks(catalogue: ComposedCatalogue, owner: OwnerKey, cor
     }
     packs.push({ ...pack, visibility });
   }
+  const encoded = canonicalEncode({ packs } as unknown as JsonValue);
+  if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
+  return { status: 200, body: encoded.value as string, correlation };
+}
+
+const CATALOGUE_PACKS = "/account/catalogue/packs";
+const QUERY_MAX = 200;
+
+/** `GET /account/catalogue/packs?q=` (G5 S10): what the verified caller may see, and nothing else. */
+async function handlePackListing(
+  composed: ComposedCatalogue,
+  viewer: OwnerKey,
+  pathAndQuery: string,
+  correlation: CorrelationId,
+): Promise<AccountResponse> {
+  const query = new URLSearchParams(pathAndQuery.slice(CATALOGUE_PACKS.length)).get("q") ?? undefined;
+  if (query !== undefined && [...query].length > QUERY_MAX) return accountRefusal(400, "request_malformed", correlation);
+  const store = composed.store();
+  const activation = composed.activation();
+  if (store === undefined || activation === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const rows = await store.loadVisibility();
+  if (!rows.ok) return accountRefusal(503, "storage_failure", correlation);
+  const packs = catalogue(rows.value, (account) => activation.eligibleLive(account)).packs(viewer, query);
   const encoded = canonicalEncode({ packs } as unknown as JsonValue);
   if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
   return { status: 200, body: encoded.value as string, correlation };
@@ -1207,6 +1231,25 @@ function serve(
         response.writeHead(result.status, {
           "content-type": "application/json",
           "cache-control": "no-store",
+          "x-correlation-id": result.correlation as string,
+        });
+        response.end(result.body);
+        return;
+      }
+
+      if (path === CATALOGUE_PACKS) {
+        const inbound = message.headers["traceparent"];
+        const inboundTraceParent = typeof inbound === "string" ? inbound : null;
+        const requestStartedAt = Date.now();
+        message.resume();
+        const correlation = correlationFrom(inboundTraceParent);
+        const result =
+          (message.method ?? "").toUpperCase() === "GET"
+            ? await handlePackListing(catalogue, verified.value, message.url ?? "", correlation)
+            : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
+        tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
+        response.writeHead(result.status, {
+          "content-type": "application/json",
           "x-correlation-id": result.correlation as string,
         });
         response.end(result.body);
