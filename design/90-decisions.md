@@ -4,6 +4,16 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 Once the entries pass 64 KiB, `node tools/decisions.ts --rotate` moves the oldest word for word into `design/decisions/` and lists every entry in an `## Index` here; `--show "<words>"` prints an archived one.
 
+### 2026-12-25 — S5: a class is disclosable when the publisher sees every restricted pack in it
+Context: a `visibility_conflict` may name recipients and engine errors only for a class whose details
+the publisher may see, and the contract does not say which those are.
+Chosen: a class holding no restricted pack the publisher cannot see. The base is always one. Every
+other invalid class adds to `hiddenCount` and nothing else. A change to a taken-down pack answers
+`pack_taken_down`.
+Rejected: only the publisher's own class — the publisher is in every audience of their pack, so no
+excluded class is ever theirs and a conflict could never say anything.
+Reversibility: cheap
+
 ### 2026-12-25 — S4: a failure in the base alone stays `pack_invalid`
 Context: the contract answers `resolution_invalid` for a resolution invalid for some class, and G4's
 publish answers `pack_invalid`.

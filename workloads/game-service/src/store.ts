@@ -1239,7 +1239,28 @@ export function createDurableCatalogueStore(
             await tx.query("rollback");
             return err({ kind: "refused", error: { code: "IdCollision" } });
           }
-        } else {
+        } else if (change.kind === "visibility") {
+          const updated = await tx.query(
+            "update pack_visibility set kind = $3, change_seq = $4, set_at = now() where tenant_id = $1 and pack_id = $2 " +
+              "and exists (select 1 from pack where tenant_id = $1 and pack_id = $2 and owner_issuer = $5 and owner_subject = $6 " +
+              "and taken_down_seq is null)",
+            [tenantId, change.packId, change.visibility.kind, changeSeq, change.actor.issuer, change.actor.subject],
+          );
+          if (updated.rowCount === 0) {
+            await tx.query("rollback");
+            return err({ kind: "refused", error: { code: "IdCollision" } });
+          }
+          await tx.query("delete from pack_audience where tenant_id = $1 and pack_id = $2", [tenantId, change.packId]);
+          if (change.visibility.kind === "shared") {
+            for (const member of change.visibility.named) {
+              await tx.query(
+                "insert into pack_audience (tenant_id, pack_id, member_issuer, member_subject) values ($1, $2, $3, $4) " +
+                  "on conflict do nothing",
+                [tenantId, change.packId, member.issuer, member.subject],
+              );
+            }
+          }
+        } else if (change.kind === "publish") {
           const added = await tx.query(
             "insert into pack (tenant_id, pack_id, owner_issuer, owner_subject, created_at) " +
               "values ($1, $2, $3, $4, now()) on conflict do nothing",
