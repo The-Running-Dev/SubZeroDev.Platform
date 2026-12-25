@@ -433,7 +433,7 @@ Out of scope: an author, filters, any ordering beyond `packId`, and a listing fo
 signed in (brief, *Non-goals*).
 
 ## S11 — Members browse campaigns, and an unlisted-only campaign stays startable
-**Status:** in progress
+**Status:** shipped
 
 Delivers: a member browses the campaigns they can play. A campaign provided only by an unlisted pack
 is hidden from every listing and is still startable by anyone who has its id.
@@ -462,7 +462,7 @@ Acceptance:
 Out of scope: an author, and the player-facing browse page.
 
 ## S12 — A member reports only a pack they can see
-**Status:** queued
+**Status:** in progress
 
 Delivers: a member reports a pack visible to them, and cannot learn that any other exists.
 

@@ -816,8 +816,38 @@ function statusOf(pointer: Pointer): CampaignStatus {
     : { state: "withdrawn" };
 }
 
+/** For each class, the base under `undefined`: the campaigns whose provider for it is an unlisted
+ *  pack, which no listing names though each stays startable (invariant 182). */
+function unlistedProvided(
+  context: ActivationContext,
+  state: LoadedState,
+  classes: ViewerClasses,
+): ReadonlyMap<ClassId | undefined, ReadonlySet<string>> {
+  const unlisted = new Set([...state.visibility].filter(([, held]) => held.kind === "unlisted").map(([packId]) => packId));
+  const hidden = new Map<ClassId | undefined, ReadonlySet<string>>();
+  if (unlisted.size === 0) return hidden;
+  const live = [...state.live.values()];
+  const carried = new Set(live.filter((entry) => unlisted.has(entry.packId)).flatMap((entry) => campaignIds(entry.pack)));
+  const lookup = lookupIn(state.packs, state.takenDown);
+  const visible = visibilityTo(audiencesOf(state.visibility, state.owners, state.takenDown), classes);
+  for (const classId of [undefined, ...classes.classes]) {
+    const resolved = resolveCatalogue(eligibleLive(live, visible(classId), lookup), context.builtIn, carried, lookup);
+    const ids = new Set<string>();
+    for (const [campaignId, resolution] of resolved) {
+      if (resolution !== "withdrawn" && resolution.provider !== "built-in" && unlisted.has(resolution.provider.id)) ids.add(campaignId);
+    }
+    hidden.set(classId, ids);
+  }
+  return hidden;
+}
+
 /** A viewer reads their class's row first, then the base's; a pause covers every class (invariant 195). */
-function forViewers(base: BaseSnapshot, classes: ViewerClasses, views: ReadonlyMap<ClassId, ClassView>): Snapshot {
+function forViewers(
+  base: BaseSnapshot,
+  classes: ViewerClasses,
+  views: ReadonlyMap<ClassId, ClassView>,
+  hidden: ReadonlyMap<ClassId | undefined, ReadonlySet<string>>,
+): Snapshot {
   const viewOf = (viewer: OwnerKey): ClassView | undefined => {
     const id = classes.classOf(viewer);
     return id === undefined ? undefined : views.get(id);
@@ -831,7 +861,12 @@ function forViewers(base: BaseSnapshot, classes: ViewerClasses, views: ReadonlyM
       return row === undefined || paused(campaignId) ? base.status(campaignId) : statusOf(row);
     },
     startableRegistry: (viewer) => viewOf(viewer)?.registry ?? base.registry,
-    listedRegistry: (viewer) => viewOf(viewer)?.registry ?? base.registry,
+    listedRegistry(viewer) {
+      const registry = viewOf(viewer)?.registry ?? base.registry;
+      const unlisted = hidden.get(classes.classOf(viewer));
+      if (unlisted === undefined || unlisted.size === 0) return registry;
+      return { ...registry, campaigns: new Map([...registry.campaigns].filter(([id]) => !unlisted.has(id))) };
+    },
     pointedFor(viewer, campaignId) {
       const row = viewOf(viewer)?.pointers.get(campaignId);
       if (row === undefined || paused(campaignId)) return base.pointed(campaignId);
@@ -906,7 +941,7 @@ function buildSnapshot(context: ActivationContext, state: LoadedState): Snapshot
       return pointer?.state === "live" && pointer.campaignVersion !== null ? pointer.campaignVersion : undefined;
     },
   };
-  return forViewers(base, classes, views);
+  return forViewers(base, classes, views, unlistedProvided(context, state, classes));
 }
 
 /** `previous` with every campaign in `touched` paused. It reads nothing from the archive, so the
