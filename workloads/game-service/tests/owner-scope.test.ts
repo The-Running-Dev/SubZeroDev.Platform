@@ -310,7 +310,11 @@ describe("S2.7 — the decorated store serializes as the undecorated one", () =>
     const sessions = new Map<string, StoredSessionRecord>();
     const saves = new Map<string, StoredSaveRecord>();
     const persistence: SessionPersistence = {
-      sessions: { get: async (id) => sessions.get(id), put: async (record) => void sessions.set(record.sessionId, record) },
+      sessions: {
+        get: async (id) => sessions.get(id),
+        put: async (record) => void sessions.set(record.sessionId, record),
+        delete: async (id) => void sessions.delete(id),
+      },
       saves: {
         get: async (id) => saves.get(id),
         put: async (record) => void saves.set(record.saveId, record),

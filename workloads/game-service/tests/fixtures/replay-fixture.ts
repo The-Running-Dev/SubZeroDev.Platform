@@ -57,5 +57,6 @@ export const REPLAY_FIXTURE: ReplayFixture = {
     { operation: "load-game" as OperationId, arguments: { saveId: SAVE_ID } },
     { operation: "list-saves" as OperationId, arguments: { profileId: PROFILE_ID } },
     { operation: "delete-save" as OperationId, arguments: { profileId: PROFILE_ID, saveId: SAVE_ID, expectedSavedAt: EXPECTED_SAVED_AT } },
+    { operation: "delete-session" as OperationId, arguments: { sessionId: SESSION_ID, profileId: PROFILE_ID } },
   ],
 };

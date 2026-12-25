@@ -101,6 +101,13 @@ function saveDeleteConflictError(): Error {
   return error;
 }
 
+/** `SessionRecordStore.delete`'s brand, on the same footing as `saveDeleteConflictError`. */
+function sessionDeleteConflictError(): Error {
+  const error = new Error("in-memory session delete: revision mismatch");
+  Object.defineProperty(error, "name", { value: SESSION_PERSISTENCE_CONFLICT, enumerable: false });
+  return error;
+}
+
 /** `KindRegistry` is a plain record keyed by kind id; kinds are engine-owned and are not ports. */
 function kinds(): KindRegistry {
   return {
@@ -187,6 +194,11 @@ function inMemoryStorage(catalogue: InMemoryCatalogueStore): {
           }
           write();
         },
+        // Another owner's record reads as absent, and an absent record refuses (engine §7.4).
+        delete: async (sessionId, expectedRevision) => {
+          if (mine(sessions.get(sessionId))?.revision !== expectedRevision) throw sessionDeleteConflictError();
+          sessions.delete(sessionId);
+        },
       },
       saves: {
         get: async (saveId) => mine(saves.get(saveId)),
@@ -268,6 +280,7 @@ function unavailablePersistence(guard?: StartGuard): SessionPersistence {
         if (guard !== undefined) guard.refusal = { kind: "quota_unavailable" };
         return fail();
       },
+      delete: async () => fail(),
     },
     saves: { get: async () => fail(), put: async () => fail(), listByProfile: async () => fail(), delete: async () => fail() },
   };

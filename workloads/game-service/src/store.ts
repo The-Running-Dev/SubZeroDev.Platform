@@ -114,6 +114,12 @@ function sleep(ms: number): Promise<void> {
   return ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve();
 }
 
+function sessionDeleteConflictError(): SessionPersistenceConflict {
+  const error = new Error("durable session delete: revision mismatch");
+  Object.defineProperty(error, "name", { value: CONFLICT_BRAND, enumerable: false });
+  return error as unknown as SessionPersistenceConflict;
+}
+
 /** `"insert"` context is what lets a primary-key collision (`23505`) classify as `IdCollision`
  *  rather than an ordinary `StatementFailed` — the distinction the S3.12 caller depends on.
  *
@@ -411,6 +417,23 @@ export function saveDeleteStatement(
       "delete from save where tenant_id = $1 and save_id = $2 and saved_at = $3 " +
       "and owner_issuer = $4 and owner_subject = $5",
     values: [tenantId, saveId, expectedSavedAt, owner.issuer, owner.subject],
+  };
+}
+
+/** Conditional (engine `04-core.md` §7.4): removes `sessionId` only while its stored `revision`
+ *  still equals `expectedRevision`. Carries no `expires_at` predicate, as `saveDeleteStatement`
+ *  carries none. */
+export function sessionDeleteStatement(
+  tenantId: TenantId,
+  owner: OwnerKey,
+  sessionId: string,
+  expectedRevision: number,
+): Statement {
+  return {
+    text:
+      "delete from session where tenant_id = $1 and session_id = $2 and revision = $3 " +
+      "and owner_issuer = $4 and owner_subject = $5",
+    values: [tenantId, sessionId, expectedRevision, owner.issuer, owner.subject],
   };
 }
 
@@ -1641,6 +1664,19 @@ export async function openDurableStore(
           if (outcome.value !== "applied") {
             throw conflictError(outcome.value);
           }
+        },
+        // Unlike `saves.delete`, a session that is already gone refuses too (engine §7.4), so zero
+        // rows needs no re-read.
+        delete: async (sessionId: string, expectedRevision: number): Promise<void> => {
+          const statement = sessionDeleteStatement(tenantId, owner, sessionId, expectedRevision);
+          let affected: number;
+          try {
+            const result = await pool.query(statement.text, statement.values as unknown[]);
+            affected = result.rowCount ?? 0;
+          } catch (error) {
+            throw new Error("durable session delete failed", { cause: classifyStoreError(error, "other") });
+          }
+          if (affected === 0) throw sessionDeleteConflictError();
         },
       },
       saves: {
