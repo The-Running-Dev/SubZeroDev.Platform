@@ -18,7 +18,7 @@ import { TEST_CATALOGUE, TEST_HANDOFF, TEST_OWNER } from "./support/handoff.js";
 function rawSeam(): StorageSeam {
   return {
     persistence: {
-      sessions: { get: async () => undefined, put: async () => undefined },
+      sessions: { get: async () => undefined, put: async () => undefined, delete: async () => undefined },
       saves: {
         get: async () => undefined,
         put: async () => undefined,
@@ -48,6 +48,7 @@ describe("S13.8 — a decorator applied at the seam reaches persistence, profile
             return seam.persistence.sessions.get(id);
           },
           put: seam.persistence.sessions.put,
+          delete: seam.persistence.sessions.delete,
         },
         saves: seam.persistence.saves,
       },

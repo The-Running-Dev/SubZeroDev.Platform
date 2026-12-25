@@ -22,6 +22,7 @@ import {
   sessionLifecycleStatement,
   sessionReclassifyStatement,
   sessionSelectStatement,
+  sessionDeleteStatement,
   sweepStatements,
   writeSessionRow,
 } from "../src/store.js";
@@ -383,6 +384,7 @@ describe("S3.9 — tenant_id in every statement", () => {
       saveListByProfileStatement(tenantId, OWNER, "p1"),
       saveUpsertStatement(tenantId, OWNER, saveInput, ENGINE_VERSION_A, 10),
       saveDeleteStatement(tenantId, OWNER, "sv1", "2026-01-01T00:00:00.000Z" as EngineInstant),
+      sessionDeleteStatement(tenantId, OWNER, "s1", 0),
       sessionLifecycleStatement(tenantId, OWNER, "s1"),
       saveLifecycleStatement(tenantId, OWNER, "sv1"),
     ];

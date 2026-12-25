@@ -116,6 +116,7 @@ describe("S9 — port conformance", () => {
     type Leak =
       | "sessions.get"
       | "sessions.put"
+      | "sessions.delete"
       | "saves.get"
       | "saves.put"
       | "saves.listByProfile"
@@ -139,6 +140,10 @@ describe("S9 — port conformance", () => {
               put: async (record) => {
                 await own.sessions.put(record);
                 if (leak === "sessions.put") await peer.sessions.put(record);
+              },
+              delete: async (id, expectedRevision) => {
+                const reachesPeer = leak === "sessions.delete" && (await peer.sessions.get(id)) !== undefined;
+                await (reachesPeer ? peer : own).sessions.delete(id, expectedRevision);
               },
             },
             saves: {
@@ -182,6 +187,7 @@ describe("S9 — port conformance", () => {
     const LEAKS: readonly Leak[] = [
       "sessions.get",
       "sessions.put",
+      "sessions.delete",
       "saves.get",
       "saves.put",
       "saves.listByProfile",

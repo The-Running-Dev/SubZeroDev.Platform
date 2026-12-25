@@ -63,9 +63,10 @@ removes a route and a tool together. The current table has thirteen rows:
 | `load-game` | `load_game` | `loadGame` |
 | `delete-save` | `delete_save` | `deleteSave` |
 | `branch-session` | `branch_session` | `branchSession` |
+| `delete-session` | `delete_session` | `deleteSession` |
 
 The table has grown since the brief: it was nine operations, then ten, and `list-saves`,
-`delete-save` and `branch-session` arrived with engine 0.10.0. The tool names are a naming
+`delete-save` and `branch-session` arrived with engine 0.10.0, and `delete-session` with 0.20.0. The tool names are a naming
 choice no type expresses (`submitAction` is `choose`), which is why the table is authored data
 and not derived. Rows also carry *narrowings* — fields of the engine's signature deliberately
 not exposed — and both surfaces inherit them. `create-session` drops `audience` from the

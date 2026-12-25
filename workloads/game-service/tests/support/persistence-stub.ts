@@ -64,6 +64,9 @@ export function controlledPersistence(): ControlledPersistence {
           if (failure) throw failure();
           sessions.set(record.sessionId, record);
         },
+        delete: async (sessionId: string) => {
+          sessions.delete(sessionId);
+        },
       },
       saves: {
         get: async (saveId: string) => saves.get(saveId),

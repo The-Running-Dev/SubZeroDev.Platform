@@ -65,6 +65,7 @@ const MATRIX: Readonly<Record<string, RequestBuilder>> = {
   "load-game": (ids) => ({ saveId: ids.saveId }),
   "delete-save": (ids) => ({ profileId: ids.profileId, saveId: ids.saveId, expectedSavedAt: ids.savedAt }),
   "branch-session": (ids) => ({ sessionId: ids.sessionId, atActionCount: 0 }),
+  "delete-session": (ids) => ({ sessionId: ids.sessionId, profileId: ids.profileId }),
 };
 
 interface SchemaNode {

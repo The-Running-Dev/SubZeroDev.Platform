@@ -97,6 +97,7 @@ function bind(target: ConformanceTarget, owner: OwnerKey): { readonly view: Boun
           touched.sessions.add(record.sessionId);
           return persistence.sessions.put(record);
         },
+        delete: (sessionId, expectedRevision) => persistence.sessions.delete(sessionId, expectedRevision),
       },
       saves: {
         get: (saveId) => {
@@ -176,7 +177,22 @@ async function assertOtherOwnerSeesNothing(
     }
   }
 
-  // A delete by the other owner is a no-op that reveals nothing: not a conflict (that would say the
+  // A session delete by the other owner refuses, as it does for an id that never existed (04 §7.4),
+  // and removes nothing.
+  for (const sessionId of touched.sessions) {
+    const held = await own.persistence.sessions.get(sessionId);
+    if (held === undefined) continue;
+    try {
+      await foreign.persistence.sessions.delete(sessionId, held.revision);
+    } catch {
+      // The expected refusal; what matters is that the row is still there.
+    }
+    if ((await own.persistence.sessions.get(sessionId)) === undefined) {
+      return leaked(target, "sessions.delete", `the other owner's delete removed session ${sessionId}`);
+    }
+  }
+
+  // A save delete by the other owner is a no-op that reveals nothing: not a conflict (that would say the
   // row exists), and not a removal. Both savedAt values are tried — the matching one is the delete
   // that would succeed against the owner's own row.
   for (const [saveId, savedAt] of touched.saves) {
@@ -362,6 +378,42 @@ async function checkSavesDelete(target: BoundTarget): Promise<Outcome<void, Conf
       detail: "deleting an absent save id failed instead of being a no-op",
     });
   }
+  return ok(undefined);
+}
+
+// ---------------------------------------------------------------------------- sessions.delete
+
+async function checkSessionsDelete(target: BoundTarget): Promise<Outcome<void, ConformanceError>> {
+  const sessionId = freshId("conformance-delete-session");
+  const diverged = (detail: string): Outcome<void, ConformanceError> =>
+    err({ code: "MethodDiverged", method: "sessions.delete", target: target.label, detail });
+  const refused = async (id: string, expectedRevision: number): Promise<boolean> => {
+    try {
+      await target.persistence.sessions.delete(id, expectedRevision);
+      return false;
+    } catch (error) {
+      return isConflictError(error);
+    }
+  };
+  await target.persistence.sessions.put({
+    sessionId,
+    blob: JSON.stringify({ marker: freshId("delete-session-blob") }),
+    audience: "player",
+    attemptCounter: 0,
+    replayCompatible: true,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    revision: 0,
+  });
+
+  if (!(await refused(sessionId, 1))) return diverged("deleting with a stale revision did not raise the SessionPersistenceConflict brand");
+  if ((await target.persistence.sessions.get(sessionId)) === undefined) return diverged("a delete refused for a stale revision removed the record anyway");
+
+  await target.persistence.sessions.delete(sessionId, 0);
+  if ((await target.persistence.sessions.get(sessionId)) !== undefined) return diverged("a deleted session was still returned by sessions.get");
+
+  // Unlike saves.delete, an absent session refuses too (04 §7.4).
+  if (!(await refused(sessionId, 0))) return diverged("deleting an absent session did not raise the SessionPersistenceConflict brand");
   return ok(undefined);
 }
 
@@ -792,6 +844,7 @@ async function checkEngineCallerProperty(target: BoundTarget): Promise<Outcome<v
 const STEPS: readonly ((target: BoundTarget) => Promise<Outcome<void, ConformanceError>>)[] = [
   checkSessionsAndSaves,
   checkSavesDelete,
+  checkSessionsDelete,
   checkSavesListByProfile,
   checkProfileMissing,
   checkProfileCorrupt,
@@ -969,6 +1022,14 @@ function inMemoryReferencePersistence(): ReferencePersistence {
       put: async (record) => {
         sessions.set(record.sessionId, record);
       },
+      delete: async (sessionId, expectedRevision) => {
+        if (sessions.get(sessionId)?.revision !== expectedRevision) {
+          const conflict = new Error("in-memory reference session delete: revision mismatch");
+          Object.defineProperty(conflict, "name", { value: SESSION_PERSISTENCE_CONFLICT, enumerable: false });
+          throw conflict;
+        }
+        sessions.delete(sessionId);
+      },
     },
     saves: {
       get: async (saveId) => saves.get(saveId),
@@ -1081,6 +1142,7 @@ function guardedReferencePersistence(
         }
         await plain.sessions.put(record);
       },
+      delete: (sessionId, expectedRevision) => plain.sessions.delete(sessionId, expectedRevision),
     },
     saves: plain.saves,
   };
