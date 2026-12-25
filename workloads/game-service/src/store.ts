@@ -53,6 +53,7 @@ import type {
   Outcome,
   OwnedLifecycleProbe,
   OwnerKey,
+  VersionLabel,
   OwnerScopedStorage,
   ProfileAchievementRow,
   ReportEntry,
@@ -1409,6 +1410,34 @@ export function createDurableCatalogueStore(
         return ok(row === undefined ? undefined : { sessionId: row.session_id, campaignId: row.campaign_id, month: row.month, startedAt: row.started_at });
       } catch (error) {
         return err(classifyStoreError(error, "other"));
+      }
+    },
+
+    async setLabel(label: VersionLabel, actor: OwnerKey): Promise<Outcome<number, StoreError>> {
+      let client: PoolClient | undefined;
+      try {
+        client = await pool.connect();
+        await client.query("begin");
+        const seq = await client.query<{ seq: bigint }>("select nextval('catalogue_change_seq') as seq");
+        const changeSeq = Number(seq.rows[0]?.seq);
+        await client.query(
+          "insert into catalogue_change (tenant_id, change_seq, kind, pack_id, version, actor_issuer, actor_subject, committed_at) " +
+            "values ($1, $2, 'deprecation', $3, $4, $5, $6, now())",
+          [tenantId, changeSeq, label.packId, label.version, actor.issuer, actor.subject],
+        );
+        await client.query(
+          "insert into version_label (tenant_id, pack_id, version, deprecated, note, change_seq) values ($1, $2, $3, $4, $5, $6) " +
+            "on conflict (tenant_id, pack_id, version) do update " +
+            "set deprecated = excluded.deprecated, note = excluded.note, change_seq = excluded.change_seq",
+          [tenantId, label.packId, label.version, label.deprecated, label.note, changeSeq],
+        );
+        await client.query("commit");
+        return ok(changeSeq);
+      } catch (error) {
+        if (client) await client.query("rollback").catch(() => {});
+        return err(classifyStoreError(error, "other"));
+      } finally {
+        client?.release();
       }
     },
 

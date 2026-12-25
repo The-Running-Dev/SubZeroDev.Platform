@@ -1071,6 +1071,9 @@ export interface CatalogueStore {
   limits(account: OwnerKey): Promise<Outcome<Limits, StoreError>>;
   /** The account's ledger rows in the current UTC month, by the start gate's rule (invariant 186). */
   startsThisMonth(account: OwnerKey): Promise<Outcome<number, StoreError>>;
+  /** Writes a version's label under its own change sequence number, which it answers. It takes no
+   *  lane: a label changes no resolution (invariant 173). */
+  setLabel(label: VersionLabel, actor: OwnerKey): Promise<Outcome<number, StoreError>>;
   /** The owner's ledger entry under `idempotencyKey`, if a fresh start has taken it (invariant 152). */
   findStart(owner: OwnerKey, idempotencyKey: string): Promise<Outcome<LedgerEntry | undefined, StoreError>>;
   /** Writes the account's override; both members `null` deletes it, so the defaults apply (S9.3). */
@@ -1163,6 +1166,21 @@ export interface PackAudience {
 export interface PackPin {
   readonly packId: string;
   readonly version: string;
+}
+
+/** `OwnPackEntry` before the account surface renders its audience as sharing codes. */
+export interface OwnPackRecord {
+  readonly packId: string;
+  readonly visibility: Visibility;
+  readonly currentVersion: string;
+  readonly pinnedVersion: string | null;
+  readonly takenDownAt: string | null;
+  readonly versions: readonly {
+    readonly version: string;
+    readonly publishSeq: number;
+    readonly deprecated: boolean;
+    readonly note: string | null;
+  }[];
 }
 
 export interface VersionLabel {
@@ -1323,6 +1341,8 @@ export interface Activation {
   /** G4 S7: every pack and every campaign, for `GET /account/owner/packs`. Packs are read from the
    *  store; each campaign's status is the snapshot's, so the listing shows what is served. */
   ownerListing(): Promise<Outcome<OwnerListing, StoreError>>;
+  /** G5 S9: the publisher's own packs, taken-down ones included, in pack id order. */
+  ownListing(publisher: OwnerKey): Promise<Outcome<readonly OwnPackRecord[], StoreError>>;
   /** G4 S8: takes `packId` down, in the lane. A repeat answers the first receipt; a pack id with no
    *  pack row — a built-in campaign's included — is `unknown_pack`. */
   takeDown(packId: string, actor: OwnerKey): Promise<Outcome<TakeDownReceipt, CatalogueRefusal>>;

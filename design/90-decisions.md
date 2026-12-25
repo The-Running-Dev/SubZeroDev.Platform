@@ -4,6 +4,14 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 Once the entries pass 64 KiB, `node tools/decisions.ts --rotate` moves the oldest word for word into `design/decisions/` and lists every entry in an `## Index` here; `--show "<words>"` prints an archived one.
 
+### 2026-12-25 — S9: a shared audience is listed with its codes sorted
+Context: the store keeps a pack's audience as accounts, not in the order the codes were supplied.
+Chosen: `GET /account/packs` answers the exact codes, in sorted order. A label body that is not
+`DeprecationBody`, or whose note holds a NUL, answers `request_malformed`, after the `unknown_pack`
+and `unknown_version` checks.
+Rejected: storing the supplied order.
+Reversibility: cheap
+
 ### 2026-12-25 — S8: `resetsAt` on the usage read comes from the process clock
 Context: the contract's `startsThisMonth` answers a count only. The gate takes both the month and the
 reset instant from the database clock.
