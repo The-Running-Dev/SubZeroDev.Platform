@@ -198,7 +198,7 @@ Out of scope: dependencies across audiences and engine-invalid classes (S4), cha
 visibility after it is published (S5), and any listing.
 
 ## S4 — Dependencies and invalid resolutions respect the audience
-**Status:** in progress
+**Status:** shipped
 
 Delivers: a pack can depend on another only if its publisher can see it. A change that would leave
 any member's resolution invalid is refused without telling the publisher anything about packs they
@@ -231,7 +231,7 @@ Out of scope: changing visibility (S5), pins (S7), and any message to a member o
 publisher.
 
 ## S5 — A member changes who can see a pack
-**Status:** queued
+**Status:** in progress
 
 Delivers: a publisher widens or narrows a pack's audience. A narrowing that would break another
 member's campaign is refused and says only what the publisher may know. One that only removes a
