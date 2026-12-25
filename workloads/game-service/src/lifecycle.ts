@@ -9,6 +9,8 @@
  * criteria S3.9, S3.10 and S6.4 each start the service against a crafted artifact, and the
  * contract's signature leaves no parameter to pass one through.
  */
+import { utcMonth } from "./catalogue-store.js";
+import { catalogue } from "./listing.js";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
@@ -270,6 +272,139 @@ async function handleSharingCode(catalogue: ComposedCatalogue, owner: OwnerKey, 
   return { status: 200, body: encoded.value as string, correlation };
 }
 
+/** `PUT /account/packs/{packId}/versions/{version}/deprecation`'s path. */
+const PACK_DEPRECATION = /^\/account\/packs\/([^/]+)\/versions\/([^/]+)\/deprecation$/;
+const DEPRECATION_BODY_MAX = 8 * 1024;
+const NOTE_MAX = 500;
+
+function deprecationTarget(path: string): VersionTarget | undefined {
+  const matched = PACK_DEPRECATION.exec(path);
+  if (matched === null) return undefined;
+  try {
+    return { packId: decodeURIComponent(matched[1]!), version: decodeURIComponent(matched[2]!) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** `DeprecationBody` as the label it writes, or `undefined` for any other body. A version no longer
+ *  deprecated keeps no note. */
+async function deprecationBody(message: IncomingMessage): Promise<{ deprecated: boolean; note: string | null } | undefined> {
+  const raw = await readCappedBody(message, DEPRECATION_BODY_MAX);
+  if (raw === PACK_TOO_LARGE) return undefined;
+  try {
+    const body: unknown = JSON.parse(Buffer.from(raw).toString("utf8"));
+    if (typeof body !== "object" || body === null || Array.isArray(body)) return undefined;
+    const { deprecated, note, ...rest } = body as Record<string, unknown>;
+    if (typeof deprecated !== "boolean" || Object.keys(rest).length > 0) return undefined;
+    // Counted in characters, as the column's check counts them; Postgres text holds no NUL.
+    if (note !== undefined && (typeof note !== "string" || [...note].length > NOTE_MAX || note.includes("\u0000"))) return undefined;
+    return { deprecated, note: deprecated ? (note ?? null) : null };
+  } catch {
+    return undefined;
+  }
+}
+
+/** A version's deprecation label (G5 S9). It changes no resolution, so it takes no lane and a
+ *  suspended publisher may still write it (invariant 173). */
+async function handleDeprecation(
+  catalogue: ComposedCatalogue,
+  owner: OwnerKey,
+  message: IncomingMessage,
+  correlation: CorrelationId,
+  target: VersionTarget,
+): Promise<AccountResponse> {
+  const store = catalogue.store();
+  const activation = catalogue.activation();
+  if (store === undefined || activation === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const own = await activation.ownListing(owner);
+  if (!own.ok) return accountRefusal(503, "storage_failure", correlation);
+  const pack = own.value.find((one) => one.packId === target.packId);
+  if (pack === undefined) return accountRefusal(404, "unknown_pack", correlation);
+  if (!pack.versions.some((one) => one.version === target.version)) return accountRefusal(404, "unknown_version", correlation);
+  const label = await deprecationBody(message);
+  if (label === undefined) return accountRefusal(400, "request_malformed", correlation);
+  const written = await store.setLabel({ ...target, ...label }, owner);
+  if (!written.ok) return accountRefusal(503, "storage_failure", correlation);
+  return { status: 204, body: "", correlation };
+}
+
+/** `GET /account/packs` (G5 S9): the caller's own packs, a shared audience as the codes it was named
+ *  with. A code that cannot be read back is a failure, never a pair (invariant 197). */
+async function handleOwnPacks(catalogue: ComposedCatalogue, owner: OwnerKey, correlation: CorrelationId): Promise<AccountResponse> {
+  const store = catalogue.store();
+  const activation = catalogue.activation();
+  if (store === undefined || activation === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const own = await activation.ownListing(owner);
+  if (!own.ok) return accountRefusal(503, "storage_failure", correlation);
+  const packs: unknown[] = [];
+  for (const pack of own.value) {
+    let visibility: MemberVisibility;
+    if (pack.visibility.kind === "shared") {
+      const codes = await store.sharingCodesFor(pack.visibility.named);
+      if (!codes.ok || !codes.value.every((code) => code !== undefined)) return accountRefusal(503, "storage_failure", correlation);
+      visibility = { kind: "shared", recipientCodes: [...codes.value].sort() };
+    } else {
+      visibility = { kind: pack.visibility.kind };
+    }
+    packs.push({ ...pack, visibility });
+  }
+  const encoded = canonicalEncode({ packs } as unknown as JsonValue);
+  if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
+  return { status: 200, body: encoded.value as string, correlation };
+}
+
+const CATALOGUE_PACKS = "/account/catalogue/packs";
+const CATALOGUE_CAMPAIGNS = "/account/catalogue/campaigns";
+const QUERY_MAX = 200;
+
+/** `GET /account/catalogue/packs?q=` and `.../campaigns?q=` (G5 S10, S11): what the verified caller
+ *  may see, and nothing else. */
+async function handleListing(
+  composed: ComposedCatalogue,
+  viewer: OwnerKey,
+  path: string,
+  pathAndQuery: string,
+  correlation: CorrelationId,
+): Promise<AccountResponse> {
+  const query = new URLSearchParams(pathAndQuery.slice(path.length)).get("q") ?? undefined;
+  if (query !== undefined && [...query].length > QUERY_MAX) return accountRefusal(400, "request_malformed", correlation);
+  const store = composed.store();
+  const activation = composed.activation();
+  if (store === undefined || activation === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const rows = await store.loadVisibility();
+  if (!rows.ok) return accountRefusal(503, "storage_failure", correlation);
+  const listings = catalogue(activation.snapshot(), rows.value, (account) => activation.eligibleLive(account));
+  const body = path === CATALOGUE_PACKS ? { packs: listings.packs(viewer, query) } : { campaigns: listings.campaigns(viewer, query) };
+  const encoded = canonicalEncode(body as unknown as JsonValue);
+  if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
+  return { status: 200, body: encoded.value as string, correlation };
+}
+
+const ACCOUNT_USAGE = "/account/usage";
+
+/**
+ * `GET /account/usage` (G5 S8): the verified caller's live packs and this month's starts, each against
+ * its effective limit. Nothing in the request names an account, and an unreadable store is a refusal,
+ * never a zero (invariant 186).
+ */
+async function handleUsage(catalogue: ComposedCatalogue, owner: OwnerKey, correlation: CorrelationId): Promise<AccountResponse> {
+  const store = catalogue.store();
+  if (store === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const [packs, starts, limits] = await Promise.all([store.liveCount(owner), store.startsThisMonth(owner), store.limits(owner)]);
+  if (!packs.ok || !starts.ok || !limits.ok) return accountRefusal(503, "storage_failure", correlation);
+  const encoded = canonicalEncode({
+    packsLive: { used: packs.value, limit: limits.value.packsLive },
+    sessionsThisMonth: {
+      used: starts.value,
+      limit: limits.value.sessionsPerMonth,
+      resetsAt: utcMonth(new Date()).resetsAt.toISOString(),
+    },
+  });
+  if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
+  return { status: 200, body: encoded.value as string, correlation };
+}
+
 /**
  * The account surface (`20-contract.md`, "Account surface"): `GET /account/saves` and
  * `DELETE /account`. Two routes beside the game surface, never rows in its operation table or tools
@@ -470,6 +605,9 @@ async function handlePackUpload(
       // Only a change of visibility answers this; a publish never does.
       case "visibility_conflict":
         return accountRefusal(409, refusal.code, correlation);
+      // Only a pin names a version; a publish never does.
+      case "unknown_version":
+        return accountRefusal(404, refusal.code, correlation);
       case "storage_failure":
       case "outcome_unknown":
         return accountRefusal(503, refusal.code, correlation);
@@ -571,6 +709,80 @@ async function handleVisibility(
     }
   }
   const encoded = canonicalEncode(changed.value as unknown as JsonValue);
+  if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
+  return { status: 200, body: encoded.value as string, correlation };
+}
+
+/** `PUT` and `DELETE /account/packs/{packId}/pin`'s path. */
+const PACK_PIN = /^\/account\/packs\/([^/]+)\/pin$/;
+const PIN_BODY_MAX = 4 * 1024;
+
+function pinTarget(path: string): string | undefined {
+  const matched = PACK_PIN.exec(path);
+  if (matched === null) return undefined;
+  try {
+    return decodeURIComponent(matched[1]!);
+  } catch {
+    return undefined;
+  }
+}
+
+/** `PinBody`'s version, or `undefined` for any other body. */
+async function pinBody(message: IncomingMessage): Promise<string | undefined> {
+  const raw = await readCappedBody(message, PIN_BODY_MAX);
+  if (raw === PACK_TOO_LARGE) return undefined;
+  try {
+    const body: unknown = JSON.parse(Buffer.from(raw).toString("utf8"));
+    if (typeof body !== "object" || body === null || Array.isArray(body) || Object.keys(body).length !== 1) return undefined;
+    const version = (body as Record<string, unknown>)["version"];
+    return typeof version === "string" && version !== "" ? version : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `PUT` pins a held version and `DELETE` returns to the latest (G5 S7, invariant 172). */
+async function handlePin(
+  catalogue: ComposedCatalogue,
+  owner: OwnerKey,
+  message: IncomingMessage,
+  correlation: CorrelationId,
+  packId: string,
+): Promise<AccountResponse> {
+  const store = catalogue.store();
+  if (store === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const suspended = await store.suspended(owner);
+  if (!suspended.ok) return accountRefusal(503, "storage_failure", correlation);
+  if (suspended.value) return accountRefusal(403, "publishing_suspended", correlation);
+  let version: string | undefined;
+  const unpinning = (message.method ?? "").toUpperCase() === "DELETE";
+  if (!unpinning) {
+    version = await pinBody(message);
+    if (version === undefined) return accountRefusal(400, "pack_malformed", correlation);
+  }
+  const activation = catalogue.activation();
+  if (activation === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const pinned = version === undefined ? await activation.unpin(packId, owner) : await activation.pin(packId, owner, version);
+  if (!pinned.ok) {
+    const refusal = pinned.error;
+    switch (refusal.code) {
+      case "unknown_pack":
+      case "unknown_version":
+        return accountRefusal(404, refusal.code, correlation);
+      case "pack_taken_down":
+        return accountRefusal(409, refusal.code, correlation);
+      case "dependency_unavailable":
+        return accountRefusal(422, refusal.code, correlation, { missing: refusal.missing as unknown as JsonValue });
+      case "resolution_invalid":
+        return accountRefusal(422, refusal.code, correlation, {
+          errors: refusal.errors as unknown as JsonValue,
+          hiddenCount: refusal.hiddenCount,
+        });
+      default:
+        return accountRefusal(503, refusal.code === "outcome_unknown" ? refusal.code : "storage_failure", correlation);
+    }
+  }
+  const encoded = canonicalEncode(pinned.value as unknown as JsonValue);
   if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
   return { status: 200, body: encoded.value as string, correlation };
 }
@@ -763,7 +975,10 @@ async function handleReport(
   const activation = catalogue.activation();
   const store = catalogue.store();
   if (activation === undefined || store === undefined) return accountRefusal(503, "storage_failure", correlation);
-  if (!activation.knows(packId, body.version)) return accountRefusal(404, "unknown_pack", correlation);
+  // One answer for a pack that does not exist and one the reporter cannot see (invariant 187).
+  if (!activation.knows(packId, body.version) || !activation.eligibleToReport(packId, reporter)) {
+    return accountRefusal(404, "unknown_pack", correlation);
+  }
   const reportId = randomUUID();
   const added = await store.addReport({ reportId, packId, version: body.version, reporter, text: body.text, reportedAt: new Date() });
   if (!added.ok) return accountRefusal(503, "storage_failure", correlation);
@@ -887,9 +1102,33 @@ function serve(
         const inboundTraceParent = typeof inbound === "string" ? inbound : null;
         const requestStartedAt = Date.now();
         const correlation = correlationFrom(inboundTraceParent);
+        const verb = (message.method ?? "").toUpperCase();
         const result =
-          (message.method ?? "").toUpperCase() === (version === undefined ? "POST" : "PUT")
-            ? await handlePackUpload(catalogue, verified.value, message, correlation, version)
+          version === undefined && verb === "GET"
+            ? await handleOwnPacks(catalogue, verified.value, correlation)
+            : verb === (version === undefined ? "POST" : "PUT")
+              ? await handlePackUpload(catalogue, verified.value, message, correlation, version)
+              : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
+        // A refused or oversized body is not waited for; drained so the socket can be reused.
+        message.resume();
+        tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
+        response.writeHead(result.status, {
+          "content-type": "application/json",
+          "x-correlation-id": result.correlation as string,
+        });
+        response.end(result.body);
+        return;
+      }
+
+      const labelled = deprecationTarget(path);
+      if (labelled !== undefined) {
+        const inbound = message.headers["traceparent"];
+        const inboundTraceParent = typeof inbound === "string" ? inbound : null;
+        const requestStartedAt = Date.now();
+        const correlation = correlationFrom(inboundTraceParent);
+        const result =
+          (message.method ?? "").toUpperCase() === "PUT"
+            ? await handleDeprecation(catalogue, verified.value, message, correlation, labelled)
             : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         // A refused or oversized body is not waited for; drained so the socket can be reused.
         message.resume();
@@ -911,6 +1150,28 @@ function serve(
         const result =
           (message.method ?? "").toUpperCase() === "PUT"
             ? await handleVisibility(catalogue, verified.value, message, correlation, restricted)
+            : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
+        // A refused or oversized body is not waited for; drained so the socket can be reused.
+        message.resume();
+        tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
+        response.writeHead(result.status, {
+          "content-type": "application/json",
+          "x-correlation-id": result.correlation as string,
+        });
+        response.end(result.body);
+        return;
+      }
+
+      const pinnedPack = pinTarget(path);
+      if (pinnedPack !== undefined) {
+        const inbound = message.headers["traceparent"];
+        const inboundTraceParent = typeof inbound === "string" ? inbound : null;
+        const requestStartedAt = Date.now();
+        const correlation = correlationFrom(inboundTraceParent);
+        const verb = (message.method ?? "").toUpperCase();
+        const result =
+          verb === "PUT" || verb === "DELETE"
+            ? await handlePin(catalogue, verified.value, message, correlation, pinnedPack)
             : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         // A refused or oversized body is not waited for; drained so the socket can be reused.
         message.resume();
@@ -977,6 +1238,44 @@ function serve(
         response.writeHead(result.status, {
           "content-type": "application/json",
           "cache-control": "no-store",
+          "x-correlation-id": result.correlation as string,
+        });
+        response.end(result.body);
+        return;
+      }
+
+      if (path === CATALOGUE_PACKS || path === CATALOGUE_CAMPAIGNS) {
+        const inbound = message.headers["traceparent"];
+        const inboundTraceParent = typeof inbound === "string" ? inbound : null;
+        const requestStartedAt = Date.now();
+        message.resume();
+        const correlation = correlationFrom(inboundTraceParent);
+        const result =
+          (message.method ?? "").toUpperCase() === "GET"
+            ? await handleListing(catalogue, verified.value, path, message.url ?? "", correlation)
+            : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
+        tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
+        response.writeHead(result.status, {
+          "content-type": "application/json",
+          "x-correlation-id": result.correlation as string,
+        });
+        response.end(result.body);
+        return;
+      }
+
+      if (path === ACCOUNT_USAGE) {
+        const inbound = message.headers["traceparent"];
+        const inboundTraceParent = typeof inbound === "string" ? inbound : null;
+        const requestStartedAt = Date.now();
+        message.resume();
+        const correlation = correlationFrom(inboundTraceParent);
+        const result =
+          (message.method ?? "").toUpperCase() === "GET"
+            ? await handleUsage(catalogue, verified.value, correlation)
+            : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
+        tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
+        response.writeHead(result.status, {
+          "content-type": "application/json",
           "x-correlation-id": result.correlation as string,
         });
         response.end(result.body);

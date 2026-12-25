@@ -303,7 +303,7 @@ Acceptance:
 Out of scope: a pause scoped to a class (rejected in the design), and the pin lane entries (S7).
 
 ## S7 — A member pins, rolls back and unpins a version
-**Status:** in progress
+**Status:** shipped
 
 Delivers: a publisher chooses which stored version of their pack is current, goes back to an earlier
 one, and returns to the latest. Pinning never changes which pack wins a campaign.
@@ -338,7 +338,7 @@ Acceptance:
 Out of scope: deprecation (S9), and counting a pin as a publish.
 
 ## S8 — A member sees their usage against their limits
-**Status:** queued
+**Status:** shipped
 
 Delivers: a member reads their live packs and this month's starts against their limits, and the same
 count the start gate enforces.
@@ -365,7 +365,7 @@ Acceptance:
 Out of scope: plans, tiers, billing and any past month's history.
 
 ## S9 — A member sees and labels their own versions
-**Status:** queued
+**Status:** shipped
 
 Delivers: a member lists their own packs and versions, and marks a version deprecated or not. A
 deprecated version stays fully playable.
@@ -401,7 +401,7 @@ Acceptance:
 Out of scope: deprecation that stops play (brief, *Non-goals*), and a version's removal.
 
 ## S10 — Members browse and search the packs listing
-**Status:** queued
+**Status:** shipped
 
 Delivers: a signed-in member browses and searches the packs visible to them, and sees nothing that is
 not.
@@ -433,7 +433,7 @@ Out of scope: an author, filters, any ordering beyond `packId`, and a listing fo
 signed in (brief, *Non-goals*).
 
 ## S11 — Members browse campaigns, and an unlisted-only campaign stays startable
-**Status:** queued
+**Status:** shipped
 
 Delivers: a member browses the campaigns they can play. A campaign provided only by an unlisted pack
 is hidden from every listing and is still startable by anyone who has its id.
@@ -462,7 +462,7 @@ Acceptance:
 Out of scope: an author, and the player-facing browse page.
 
 ## S12 — A member reports only a pack they can see
-**Status:** queued
+**Status:** shipped
 
 Delivers: a member reports a pack visible to them, and cannot learn that any other exists.
 
@@ -484,7 +484,7 @@ Acceptance:
 Out of scope: notifying the owner outside the route, and any change to the owner's report routes.
 
 ## S13 — G5 serves in production, and its documentation says so
-**Status:** queued
+**Status:** in progress
 
 Delivers: the live game-api serves G5, existing G4 packs and saves behave as they did, and the
 documents that listed G5 as planned say it shipped.

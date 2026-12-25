@@ -49,6 +49,7 @@ import type {
   CatalogueStore,
   CatalogueChange,
   VisibilityReceipt,
+  PinReceipt,
   StoredPublishReceipt,
   ClassPointer,
   ClassPointerChanges,
@@ -62,6 +63,7 @@ import type {
   Outcome,
   OwnerCampaignEntry,
   OwnerKey,
+  OwnPackRecord,
   OwnerListing,
   OwnerPackEntry,
   OwnerScopedStorage,
@@ -338,6 +340,23 @@ function eligibleLive(live: readonly LivePackVersion[], visible: (packId: string
   );
 }
 
+/** The live packs `viewer` is eligible for: in the pack's audience and in that of every pack in its
+ *  closure, each of them live (invariant 167). */
+function eligibleFor(state: LoadedState, viewer: OwnerKey): readonly LivePackVersion[] {
+  const lookup = lookupIn(state.packs, state.takenDown);
+  const seen = (packId: string): boolean => inAudience(state, packId, viewer);
+  return eligibleLive([...state.live.values()], seen, lookup).filter((entry) => dependencyClosure(entry.pack, lookup).missing.length === 0);
+}
+
+/** Whether the pack's audience holds the account (invariant 166). */
+function inAudience(state: LoadedState, packId: string, viewer: OwnerKey): boolean {
+  const visibility = state.visibility.get(packId);
+  const publisher = state.owners.get(packId);
+  if (visibility === undefined || publisher === undefined) return false;
+  if (visibility.kind === "public" || visibility.kind === "unlisted") return true;
+  return sameOwner(viewer, publisher) || (visibility.kind === "shared" && visibility.named.some((named) => sameOwner(viewer, named)));
+}
+
 // ------------------------------------------------------------------------------------ activation
 
 interface Pointer {
@@ -451,6 +470,8 @@ interface LoadedState {
    *  closure, so a pack depending on it is in no resolution (invariant 137). */
   readonly takenDown: Map<string, number>;
   readonly pointers: Map<string, Pointer>;
+  /** The version a pack is pinned to, where it is pinned (invariant 171). */
+  readonly pins: Map<string, string>;
   /** Every pack's visibility (invariant 165). */
   readonly visibility: Map<string, Visibility>;
   /** Keyed `[classId, campaignId]` (invariant 174). */
@@ -531,7 +552,7 @@ function listForOwner(rows: CatalogueRows, visibility: VisibilityRows, builtIn: 
     packs.push({
       packId: pack.packId,
       publisher: { issuer: pack.owner.issuer, subject: pack.owner.subject },
-      currentVersion: version.version,
+      currentVersion: pins.get(pack.packId) ?? version.version,
       publishSeq: version.changeSeq,
       source: version.source,
       takenDownAt: pack.takenDownAt === null ? null : pack.takenDownAt.toISOString(),
@@ -559,6 +580,33 @@ function listForOwner(rows: CatalogueRows, visibility: VisibilityRows, builtIn: 
     return { campaignId, status, resolutionId };
   });
   return { packs, campaigns };
+}
+
+function listOwn(rows: CatalogueRows, visibility: VisibilityRows, publisher: OwnerKey): readonly OwnPackRecord[] {
+  const audiences = new Map(visibility.audiences.map((audience) => [audience.packId, audience.visibility]));
+  const pins = new Map(visibility.pins.map((pin) => [pin.packId, pin.version]));
+  const labels = new Map(visibility.labels.map((label) => [`${label.packId}\u0000${label.version}`, label]));
+  const own: OwnPackRecord[] = [];
+  for (const pack of rows.packs) {
+    if (pack.owner.issuer !== publisher.issuer || pack.owner.subject !== publisher.subject) continue;
+    const held = audiences.get(pack.packId);
+    const versions = rows.versions.filter((row) => row.packId === pack.packId).sort((a, b) => a.changeSeq - b.changeSeq);
+    const latest = versions.at(-1);
+    // A pack and its visibility commit together; a read between the two queries skips the pack.
+    if (latest === undefined || held === undefined) continue;
+    own.push({
+      packId: pack.packId,
+      visibility: held,
+      currentVersion: pins.get(pack.packId) ?? latest.version,
+      pinnedVersion: pins.get(pack.packId) ?? null,
+      takenDownAt: pack.takenDownAt === null ? null : pack.takenDownAt.toISOString(),
+      versions: versions.map((row) => {
+        const label = labels.get(`${row.packId}\u0000${row.version}`);
+        return { version: row.version, publishSeq: row.changeSeq, deprecated: label?.deprecated ?? false, note: label?.note ?? null };
+      }),
+    });
+  }
+  return own.sort((a, b) => byString(a.packId, b.packId));
 }
 
 type IntegrityFailure = Extract<BootFailure, { readonly kind: "integrity_failure" }>;
@@ -600,15 +648,18 @@ function loadState(
     const current = latest.get(version.packId);
     if (current === undefined || version.changeSeq > current.changeSeq) latest.set(version.packId, version);
   }
+  const pins = new Map(shown.pins.map((pin) => [pin.packId, pin.version] as const));
   for (const [packId, version] of latest) {
     const owner = owners.get(packId);
     if (owner === undefined || owner.takenDownSeq !== null) continue;
-    const decoded = packs.get(epochKey(packId, version.version));
+    // The current version is the pinned one; the precedence is the latest publish's (invariant 170).
+    const current = pins.get(packId) ?? version.version;
+    const decoded = packs.get(epochKey(packId, current));
     if (decoded === undefined) {
-      console.error("[game-service] a stored pack version no longer decodes; it is not live", { packId, version: version.version });
+      console.error("[game-service] a stored pack version no longer decodes; it is not live", { packId, version: current });
       continue;
     }
-    live.set(packId, { packId, version: version.version, publishSeq: version.changeSeq, pack: decoded, owner: owner.owner });
+    live.set(packId, { packId, version: current, publishSeq: version.changeSeq, pack: decoded, owner: owner.owner });
   }
 
   const epochs = [...rows.epochs].sort((a, b) => a.changeSeq - b.changeSeq);
@@ -667,7 +718,7 @@ function loadState(
       paused.add(pointer.campaignId);
     }
   }
-  return ok({ live, versions, packs, owners: packOwners, takenDown, pointers, visibility, classPointers, paused, persisted, lists, held, generation });
+  return ok({ live, versions, packs, owners: packOwners, takenDown, pointers, visibility, classPointers, pins, paused, persisted, lists, held, generation });
 }
 
 /** Invariant 192: every pack has its visibility row, and no class pointer names a class the audience
@@ -765,8 +816,38 @@ function statusOf(pointer: Pointer): CampaignStatus {
     : { state: "withdrawn" };
 }
 
+/** For each class, the base under `undefined`: the campaigns whose provider for it is an unlisted
+ *  pack, which no listing names though each stays startable (invariant 182). */
+function unlistedProvided(
+  context: ActivationContext,
+  state: LoadedState,
+  classes: ViewerClasses,
+): ReadonlyMap<ClassId | undefined, ReadonlySet<string>> {
+  const unlisted = new Set([...state.visibility].filter(([, held]) => held.kind === "unlisted").map(([packId]) => packId));
+  const hidden = new Map<ClassId | undefined, ReadonlySet<string>>();
+  if (unlisted.size === 0) return hidden;
+  const live = [...state.live.values()];
+  const carried = new Set(live.filter((entry) => unlisted.has(entry.packId)).flatMap((entry) => campaignIds(entry.pack)));
+  const lookup = lookupIn(state.packs, state.takenDown);
+  const visible = visibilityTo(audiencesOf(state.visibility, state.owners, state.takenDown), classes);
+  for (const classId of [undefined, ...classes.classes]) {
+    const resolved = resolveCatalogue(eligibleLive(live, visible(classId), lookup), context.builtIn, carried, lookup);
+    const ids = new Set<string>();
+    for (const [campaignId, resolution] of resolved) {
+      if (resolution !== "withdrawn" && resolution.provider !== "built-in" && unlisted.has(resolution.provider.id)) ids.add(campaignId);
+    }
+    hidden.set(classId, ids);
+  }
+  return hidden;
+}
+
 /** A viewer reads their class's row first, then the base's; a pause covers every class (invariant 195). */
-function forViewers(base: BaseSnapshot, classes: ViewerClasses, views: ReadonlyMap<ClassId, ClassView>): Snapshot {
+function forViewers(
+  base: BaseSnapshot,
+  classes: ViewerClasses,
+  views: ReadonlyMap<ClassId, ClassView>,
+  hidden: ReadonlyMap<ClassId | undefined, ReadonlySet<string>>,
+): Snapshot {
   const viewOf = (viewer: OwnerKey): ClassView | undefined => {
     const id = classes.classOf(viewer);
     return id === undefined ? undefined : views.get(id);
@@ -780,7 +861,12 @@ function forViewers(base: BaseSnapshot, classes: ViewerClasses, views: ReadonlyM
       return row === undefined || paused(campaignId) ? base.status(campaignId) : statusOf(row);
     },
     startableRegistry: (viewer) => viewOf(viewer)?.registry ?? base.registry,
-    listedRegistry: (viewer) => viewOf(viewer)?.registry ?? base.registry,
+    listedRegistry(viewer) {
+      const registry = viewOf(viewer)?.registry ?? base.registry;
+      const unlisted = hidden.get(classes.classOf(viewer));
+      if (unlisted === undefined || unlisted.size === 0) return registry;
+      return { ...registry, campaigns: new Map([...registry.campaigns].filter(([id]) => !unlisted.has(id))) };
+    },
     pointedFor(viewer, campaignId) {
       const row = viewOf(viewer)?.pointers.get(campaignId);
       if (row === undefined || paused(campaignId)) return base.pointed(campaignId);
@@ -855,7 +941,7 @@ function buildSnapshot(context: ActivationContext, state: LoadedState): Snapshot
       return pointer?.state === "live" && pointer.campaignVersion !== null ? pointer.campaignVersion : undefined;
     },
   };
-  return forViewers(base, classes, views);
+  return forViewers(base, classes, views, unlistedProvided(context, state, classes));
 }
 
 /** `previous` with every campaign in `touched` paused. It reads nothing from the archive, so the
@@ -1251,13 +1337,19 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
         for (const campaignId of reachedBy(entry.pack)) touched.add(campaignId);
       }
     }
-    const candidate: LivePackVersion = {
+    // A publish while pinned adds the version and takes a new precedence; the pin stays current
+    // (invariant 171).
+    const pinned = state.pins.get(pack.id);
+    const kept = pinned === undefined ? undefined : state.packs.get(epochKey(pack.id, pinned));
+    const published: LivePackVersion = {
       packId: pack.id,
       version: pack.version,
       publishSeq: Number.MAX_SAFE_INTEGER,
       pack,
       owner: submission.publisher,
     };
+    const candidate: LivePackVersion =
+      pinned === undefined || kept === undefined ? published : { ...published, version: pinned, pack: kept };
     const liveAfter = [...[...state.live.values()].filter((entry) => entry.packId !== pack.id), candidate];
     const owners = new Map(state.owners).set(pack.id, owner ?? submission.publisher);
     const shown = new Map(state.visibility).set(pack.id, visibility);
@@ -1327,6 +1419,7 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
         packs: new Map(state.packs).set(epochKey(pack.id, pack.version), pack),
         owners,
         visibility: shown,
+        pins: state.pins,
         classPointers: classPointersAfter(state.classPointers, prepared.value, changeSeq),
         takenDown: state.takenDown,
         pointers: new Map(state.pointers),
@@ -1432,7 +1525,7 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     prepared: Prepared,
     changed: ReadonlySet<string>,
     detail: Record<string, unknown>,
-    overrides: (changeSeq: number) => Partial<Pick<LoadedState, "live" | "visibility" | "takenDown">>,
+    overrides: (changeSeq: number) => Partial<Pick<LoadedState, "live" | "visibility" | "takenDown" | "pins">>,
   ): Promise<Outcome<{ readonly changeSeq: number; readonly activated: boolean }, CatalogueRefusal>> {
     const { epochs, pointers } = prepared;
     let committed: Awaited<ReturnType<CatalogueStore["commit"]>>;
@@ -1555,6 +1648,62 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     };
   }
 
+  /** Control flow §3: `version` pins (or rolls back to) a held version; `null` returns to the latest
+   *  publish. Validated for every class as a publish is, and no precedence moves (invariant 172). */
+  async function pinNow(
+    packId: string,
+    publisher: OwnerKey,
+    version: string | null,
+  ): Promise<Outcome<PinReceipt, CatalogueRefusal>> {
+    if (suspended) return err({ code: "storage_failure" });
+    if (reloadOwed) {
+      const reloaded = await reloadNow();
+      if (!reloaded.ok) return err({ code: "storage_failure" });
+    }
+    const owner = state.owners.get(packId);
+    if (owner === undefined || !sameOwner(owner, publisher)) return err({ code: "unknown_pack" });
+    if (state.takenDown.has(packId)) return err({ code: "pack_taken_down" });
+    const current = state.live.get(packId);
+    if (current === undefined) return err({ code: "unknown_pack" });
+    const latest = [...state.versions]
+      .map(([key, stored]) => ({ key: JSON.parse(key) as [string, string], stored }))
+      .filter(({ key }) => key[0] === packId)
+      .sort((a, b) => b.stored.publishSeq - a.stored.publishSeq)[0];
+    const target = version ?? latest?.key[1];
+    const pack = target === undefined ? undefined : state.packs.get(epochKey(packId, target));
+    if (target === undefined || pack === undefined) return err({ code: "unknown_version" });
+
+    const lookup = lookupIn(state.packs, state.takenDown);
+    const closure = dependencyClosure(pack, lookup);
+    if (closure.missing.length > 0) return err({ code: "dependency_unavailable", missing: closure.missing });
+    const touched = new Set<string>([...reachedBy(current.pack), ...reachedBy(pack)]);
+    const candidate: LivePackVersion = { ...current, version: target, pack };
+    const liveAfter = [...[...state.live.values()].filter((entry) => entry.packId !== packId), candidate];
+    const audiences = audiencesOf(state.visibility, state.owners, state.takenDown);
+    const failures = new Map<ClassId | "base", ValidationError[]>();
+    const prepared = prepare(touched, liveAfter, audiences, lookup, "refuse", publisher, failures);
+    if (!prepared.ok) {
+      if (failures.size === 0) return prepared;
+      const own = classesOf(audiences).classOf(publisher) ?? "base";
+      return err({ code: "resolution_invalid", errors: failures.get(own) ?? [], hiddenCount: failures.size - (failures.has(own) ? 1 : 0) });
+    }
+    const pins = new Map(state.pins);
+    if (version === null) pins.delete(packId);
+    else pins.set(packId, version);
+
+    const { epochs, pointers, classPointers, classPointerDeletes } = prepared.value;
+    const kind = version === null ? "unpin" : "pin";
+    const outcome = await commitAndActivate(
+      { kind, actor: publisher, packId, version, epochs, pointers, classPointers, classPointerDeletes },
+      prepared.value,
+      changedBy(touched, prepared.value),
+      { packId, kind },
+      () => ({ pins, live: new Map(state.live).set(packId, candidate) }),
+    );
+    if (!outcome.ok) return outcome;
+    return ok({ packId, version, changeSeq: outcome.value.changeSeq, live: outcome.value.activated });
+  }
+
   /** Control flow §2: a widening is prepared like a publish, and a narrowing is refused when any
    *  excluded class's resolution would not validate (invariant 177). Precedence never moves. */
   async function setVisibilityNow(
@@ -1623,12 +1772,17 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
 
   return {
     snapshot: () => snapshot,
+    eligibleLive: (viewer) => eligibleFor(state, viewer),
+    eligibleToReport: (packId, viewer) =>
+      state.takenDown.has(packId) ? inAudience(state, packId, viewer) : eligibleFor(state, viewer).some((entry) => entry.packId === packId),
     channel,
     channelFor: (held, viewer) => ({ current: (scope) => held.pointedFor(viewer, scope.campaignId) }),
     archive: context.archive,
     publish: (submission) => inLane(() => publishNow(submission)),
     takeDown: (packId, actor) => inLane(() => takeDownNow(packId, actor)),
     setVisibility: (packId, publisher, visibility) => inLane(() => setVisibilityNow(packId, publisher, visibility)),
+    pin: (packId, publisher, version) => inLane(() => pinNow(packId, publisher, version)),
+    unpin: (packId, publisher) => inLane(() => pinNow(packId, publisher, null)),
     knows: (packId, version) =>
       state.owners.has(packId) && (version === null || state.versions.has(epochKey(packId, version))),
     reload: () => inLane(reloadNow),
@@ -1638,6 +1792,13 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
       const visibility = await context.store.loadVisibility();
       if (!visibility.ok) return visibility;
       return ok(listForOwner(rows.value, visibility.value, context.builtIn, snapshot));
+    },
+    async ownListing(publisher: OwnerKey): Promise<Outcome<readonly OwnPackRecord[], StoreError>> {
+      const rows = await context.store.loadAll();
+      if (!rows.ok) return rows;
+      const visibility = await context.store.loadVisibility();
+      if (!visibility.ok) return visibility;
+      return ok(listOwn(rows.value, visibility.value, publisher));
     },
     close(): void {
       closed = true;

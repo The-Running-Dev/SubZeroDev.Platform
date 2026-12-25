@@ -53,6 +53,7 @@ import type {
   Outcome,
   OwnedLifecycleProbe,
   OwnerKey,
+  VersionLabel,
   OwnerScopedStorage,
   ProfileAchievementRow,
   ReportEntry,
@@ -1260,6 +1261,24 @@ export function createDurableCatalogueStore(
               );
             }
           }
+        } else if (change.kind === "pin" || change.kind === "unpin") {
+          const owned = await tx.query(
+            "select 1 from pack where tenant_id = $1 and pack_id = $2 and owner_issuer = $3 and owner_subject = $4 and taken_down_seq is null",
+            [tenantId, change.packId, change.actor.issuer, change.actor.subject],
+          );
+          if (owned.rowCount === 0) {
+            await tx.query("rollback");
+            return err({ kind: "refused", error: { code: "IdCollision" } });
+          }
+          await tx.query("delete from pack_pin where tenant_id = $1 and pack_id = $2", [tenantId, change.packId]);
+          if (change.version !== null) {
+            await tx.query("insert into pack_pin (tenant_id, pack_id, version, change_seq) values ($1, $2, $3, $4)", [
+              tenantId,
+              change.packId,
+              change.version,
+              changeSeq,
+            ]);
+          }
         } else if (change.kind === "publish") {
           const added = await tx.query(
             "insert into pack (tenant_id, pack_id, owner_issuer, owner_subject, created_at) " +
@@ -1312,7 +1331,7 @@ export function createDurableCatalogueStore(
         await tx.query(
           "insert into catalogue_change (tenant_id, change_seq, kind, pack_id, version, actor_issuer, actor_subject, committed_at) " +
             "values ($1, $2, $3, $4, $5, $6, $7, now())",
-          [tenantId, changeSeq, change.kind, change.packId, change.kind === "publish" ? change.version : null, change.actor.issuer, change.actor.subject],
+          [tenantId, changeSeq, change.kind, change.packId, "version" in change ? change.version : null, change.actor.issuer, change.actor.subject],
         );
         for (const epoch of change.epochs) {
           await tx.query(
@@ -1389,6 +1408,49 @@ export function createDurableCatalogueStore(
         );
         const row = rows[0];
         return ok(row === undefined ? undefined : { sessionId: row.session_id, campaignId: row.campaign_id, month: row.month, startedAt: row.started_at });
+      } catch (error) {
+        return err(classifyStoreError(error, "other"));
+      }
+    },
+
+    async setLabel(label: VersionLabel, actor: OwnerKey): Promise<Outcome<number, StoreError>> {
+      let client: PoolClient | undefined;
+      try {
+        client = await pool.connect();
+        await client.query("begin");
+        const seq = await client.query<{ seq: bigint }>("select nextval('catalogue_change_seq') as seq");
+        const changeSeq = Number(seq.rows[0]?.seq);
+        await client.query(
+          "insert into catalogue_change (tenant_id, change_seq, kind, pack_id, version, actor_issuer, actor_subject, committed_at) " +
+            "values ($1, $2, 'deprecation', $3, $4, $5, $6, now())",
+          [tenantId, changeSeq, label.packId, label.version, actor.issuer, actor.subject],
+        );
+        await client.query(
+          "insert into version_label (tenant_id, pack_id, version, deprecated, note, change_seq) values ($1, $2, $3, $4, $5, $6) " +
+            "on conflict (tenant_id, pack_id, version) do update " +
+            "set deprecated = excluded.deprecated, note = excluded.note, change_seq = excluded.change_seq",
+          [tenantId, label.packId, label.version, label.deprecated, label.note, changeSeq],
+        );
+        await client.query("commit");
+        return ok(changeSeq);
+      } catch (error) {
+        if (client) await client.query("rollback").catch(() => {});
+        return err(classifyStoreError(error, "other"));
+      } finally {
+        client?.release();
+      }
+    },
+
+    // The month is the database clock's, by the expression the start gate writes (invariant 186).
+    async startsThisMonth(account: OwnerKey): Promise<Outcome<number, StoreError>> {
+      try {
+        const { rows } = await pool.query<{ n: number }>(
+          "select count(*)::int as n from session_start " +
+            "where tenant_id = $1 and owner_issuer = $2 and owner_subject = $3 " +
+            "and month = date_trunc('month', now() at time zone 'utc')::date",
+          [tenantId, account.issuer, account.subject],
+        );
+        return ok(Number(rows[0]?.n ?? 0));
       } catch (error) {
         return err(classifyStoreError(error, "other"));
       }

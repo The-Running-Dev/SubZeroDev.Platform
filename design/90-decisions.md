@@ -4,6 +4,39 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 Once the entries pass 64 KiB, `node tools/decisions.ts --rotate` moves the oldest word for word into `design/decisions/` and lists every entry in an `## Index` here; `--show "<words>"` prints an archived one.
 
+### 2026-12-25 — S12: a taken-down pack stays reportable by its audience
+Context: invariant 187 allows a report only of an eligible pack, eligibility (167) needs the pack
+live, and G4 S10.1 lets a taken-down pack be reported.
+Chosen: a taken-down pack is reportable by the accounts in its audience; any other pack needs the
+reporter to be eligible for it.
+Rejected: refusing every report of a taken-down pack, which drops G4 behaviour no G5 slice removes.
+Reversibility: cheap
+
+### 2026-12-25 — S9: a shared audience is listed with its codes sorted
+Context: the store keeps a pack's audience as accounts, not in the order the codes were supplied.
+Chosen: `GET /account/packs` answers the exact codes, in sorted order. A label body that is not
+`DeprecationBody`, or whose note holds a NUL, answers `request_malformed`, after the `unknown_pack`
+and `unknown_version` checks.
+Rejected: storing the supplied order.
+Reversibility: cheap
+
+### 2026-12-25 — S8: `resetsAt` on the usage read comes from the process clock
+Context: the contract's `startsThisMonth` answers a count only. The gate takes both the month and the
+reset instant from the database clock.
+Chosen: the count uses the database clock's month, as the gate does, and `resetsAt` is computed from
+the process clock. The two differ only while the clocks disagree across a month boundary.
+Rejected: widening `startsThisMonth` to answer the reset instant.
+Reversibility: cheap
+
+### 2026-12-25 — S7: a version published while pinned is validated when it becomes current
+Context: the contract validates a pin and an unpin as a publish, and does not say whether a version
+published under a pin, which resolves nothing yet, is validated too.
+Chosen: it is stored with the publish's structural and dependency checks only, and the engine sees it
+at the unpin or the pin that makes it current, which refuses it then. A `PinBody` that is not
+`{ version }` answers `pack_malformed`.
+Rejected: resolving the catalogue a second time, without the pin, on every publish.
+Reversibility: cheap
+
 ### 2026-12-25 — S5: a class is disclosable when the publisher sees every restricted pack in it
 Context: a `visibility_conflict` may name recipients and engine errors only for a class whose details
 the publisher may see, and the contract does not say which those are.

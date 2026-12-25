@@ -985,7 +985,25 @@ export interface NewPointer {
 
 /** One catalogue change: everything it writes commits in one transaction under one sequence
  *  number (invariants 136, 139). */
-export type CatalogueChange = PublishChange | TakeDownChange | VisibilityChange;
+export type CatalogueChange = PublishChange | TakeDownChange | VisibilityChange | PinChange;
+
+/** G5 S7: the pack's one pin row, or its removal (`version: null`), with what it does to pointers. */
+export interface PinChange extends ClassPointerChanges {
+  readonly kind: "pin" | "unpin";
+  readonly actor: OwnerKey;
+  readonly packId: string;
+  readonly version: string | null;
+  readonly epochs: readonly NewEpoch[];
+  readonly pointers: readonly NewPointer[];
+}
+
+export interface PinReceipt {
+  readonly packId: string;
+  /** `null` after an unpin. */
+  readonly version: string | null;
+  readonly changeSeq: number;
+  readonly live: boolean;
+}
 
 /** G5 S5: a pack's visibility and audience rows, with what the change does to the pointers. */
 export interface VisibilityChange extends ClassPointerChanges {
@@ -1051,6 +1069,11 @@ export interface CatalogueStore {
   liveCount(publisher: OwnerKey): Promise<Outcome<number, StoreError>>;
   /** The defaults with the account's override applied, member by member. */
   limits(account: OwnerKey): Promise<Outcome<Limits, StoreError>>;
+  /** The account's ledger rows in the current UTC month, by the start gate's rule (invariant 186). */
+  startsThisMonth(account: OwnerKey): Promise<Outcome<number, StoreError>>;
+  /** Writes a version's label under its own change sequence number, which it answers. It takes no
+   *  lane: a label changes no resolution (invariant 173). */
+  setLabel(label: VersionLabel, actor: OwnerKey): Promise<Outcome<number, StoreError>>;
   /** The owner's ledger entry under `idempotencyKey`, if a fresh start has taken it (invariant 152). */
   findStart(owner: OwnerKey, idempotencyKey: string): Promise<Outcome<LedgerEntry | undefined, StoreError>>;
   /** Writes the account's override; both members `null` deletes it, so the defaults apply (S9.3). */
@@ -1143,6 +1166,41 @@ export interface PackAudience {
 export interface PackPin {
   readonly packId: string;
   readonly version: string;
+}
+
+/** `OwnPackEntry` before the account surface renders its audience as sharing codes. */
+export interface OwnPackRecord {
+  readonly packId: string;
+  readonly visibility: Visibility;
+  readonly currentVersion: string;
+  readonly pinnedVersion: string | null;
+  readonly takenDownAt: string | null;
+  readonly versions: readonly {
+    readonly version: string;
+    readonly publishSeq: number;
+    readonly deprecated: boolean;
+    readonly note: string | null;
+  }[];
+}
+
+/** One row of the packs listing. It names no account (invariant 183). */
+export interface PackListing {
+  readonly packId: string;
+  readonly title: string;
+  readonly currentVersion: string;
+  readonly pinned: boolean;
+  readonly deprecated: boolean;
+  readonly visibility: "public" | "private" | "shared";
+}
+
+export interface CampaignListing {
+  readonly campaignId: string;
+  readonly title: string;
+}
+
+export interface Catalogue {
+  campaigns(viewer: OwnerKey, query?: string): readonly CampaignListing[];
+  packs(viewer: OwnerKey, query?: string): readonly PackListing[];
 }
 
 export interface VersionLabel {
@@ -1276,6 +1334,7 @@ export type CatalogueRefusal =
       readonly errors: readonly import("@the-running-dev/game-engine").ValidationError[];
       readonly hiddenCount: number;
     }
+  | { readonly code: "unknown_version" }
   /** A supplied visibility that differs from the stored pack's: changing it is its own route. */
   | { readonly code: "visibility_malformed" }
   | { readonly code: "pack_invalid"; readonly errors: readonly ValidationError[] }
@@ -1288,18 +1347,28 @@ export type CatalogueRefusal =
  *  leaves implicit (`design/g4/90-decisions.md`, "Activation exposes its live archive"). */
 export interface Activation {
   snapshot(): CatalogueSnapshot;
+  /** The current version of every live pack the viewer is eligible for, unlisted ones included
+   *  (invariant 167): what the packs listing reads. */
+  eligibleLive(viewer: OwnerKey): readonly LivePackVersion[];
+  /** Whether the viewer may report `packId` (invariant 187). A taken-down pack stays reportable by
+   *  its audience, as under G4. */
+  eligibleToReport(packId: string, viewer: OwnerKey): boolean;
   readonly channel: import("@the-running-dev/game-engine").ContentChannel;
   /** G5: the channel of one request, closed over its snapshot and viewer (invariant 179). */
   channelFor(snapshot: CatalogueSnapshot, viewer: OwnerKey): import("@the-running-dev/game-engine").ContentChannel;
   readonly archive: import("@the-running-dev/game-engine").ResolutionArchive;
   publish(submission: PackSubmission & { readonly visibility?: Visibility }): Promise<Outcome<PublishReceipt, CatalogueRefusal>>;
   setVisibility(packId: string, publisher: OwnerKey, visibility: Visibility): Promise<Outcome<VisibilityReceipt, CatalogueRefusal>>;
+  pin(packId: string, publisher: OwnerKey, version: string): Promise<Outcome<PinReceipt, CatalogueRefusal>>;
+  unpin(packId: string, publisher: OwnerKey): Promise<Outcome<PinReceipt, CatalogueRefusal>>;
   /** Restores every stored epoch the archive lacks and rebuilds from the pointer rows, in the lane.
    *  A success clears every pause (invariant 142). */
   reload(): Promise<Outcome<void, StoreError>>;
   /** G4 S7: every pack and every campaign, for `GET /account/owner/packs`. Packs are read from the
    *  store; each campaign's status is the snapshot's, so the listing shows what is served. */
   ownerListing(): Promise<Outcome<OwnerListing, StoreError>>;
+  /** G5 S9: the publisher's own packs, taken-down ones included, in pack id order. */
+  ownListing(publisher: OwnerKey): Promise<Outcome<readonly OwnPackRecord[], StoreError>>;
   /** G4 S8: takes `packId` down, in the lane. A repeat answers the first receipt; a pack id with no
    *  pack row — a built-in campaign's included — is `unknown_pack`. */
   takeDown(packId: string, actor: OwnerKey): Promise<Outcome<TakeDownReceipt, CatalogueRefusal>>;
