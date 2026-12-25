@@ -275,7 +275,7 @@ Acceptance:
 Out of scope: a failure after commit (S6), code rotation and a member directory.
 
 ## S6 — A failure after commit pauses the campaign for every class
-**Status:** in progress
+**Status:** shipped
 
 Delivers: if a change commits and its epochs cannot be made live, the campaigns it changed stop
 serving new starts for every player, and a reload brings them back.
@@ -303,7 +303,7 @@ Acceptance:
 Out of scope: a pause scoped to a class (rejected in the design), and the pin lane entries (S7).
 
 ## S7 — A member pins, rolls back and unpins a version
-**Status:** queued
+**Status:** in progress
 
 Delivers: a publisher chooses which stored version of their pack is current, goes back to an earlier
 one, and returns to the latest. Pinning never changes which pack wins a campaign.
