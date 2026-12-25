@@ -267,3 +267,13 @@ missing or wrong argument.
 Rejected: **the restore sending the links**, which the 2026-11-27 ruling leaves to the owner. **Reopening
 first and resetting member by member**, which leaves removed passkeys and codes usable until each reset.
 Reversibility: cheap to change; a run of it is not, short of restoring the dump again.
+
+### 2026-12-25 — The GitHub release is published only after its assets are verified
+
+Context: the release step created a published release in one call, so a bad or partial upload was
+public.
+Chosen: create a draft, upload, compare each asset's size and SHA-256 with the local file, then
+publish. A failure leaves the draft, and a tag that already has a release is refused.
+Rejected: **deleting the draft on failure**, which destroys what there is to inspect. **Reusing or
+overwriting an existing draft**, which publishes something this run did not create.
+Reversibility: cheap.
