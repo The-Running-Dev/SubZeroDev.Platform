@@ -436,8 +436,9 @@ versions of one pack answer to different viewers in one resolution.
 
 ## Open questions
 
-2. **Owner question: can a take-down be lifted?** Inherited from G4, still unbuilt. G5's visibility
-   gives the owner no new way to restore a pack, and a taken-down pack stays out of every audience.
+2. **Settled (Owner, 2026-12-25): a take-down can be lifted.** The owner restores the pack as it was:
+   same id, versions and visibility. S14 builds it. Until then a taken-down pack stays out of every
+   audience.
 3. **Implementation check, not an owner decision: where the request's operation is known.** The
    listed registry applies to `list-campaigns` only. **Fact: the session layer is built per request,
    and the operation name was not read for this design.** The slice that builds it must confirm the
