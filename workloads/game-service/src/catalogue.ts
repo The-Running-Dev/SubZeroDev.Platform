@@ -456,6 +456,9 @@ interface LoadedState {
   readonly paused: Set<string>;
   /** Epoch keys with a `content_epoch` row, so a pointer never names one without it. */
   readonly persisted: Set<string>;
+  /** The campaign version each held ordered list resolved to, keyed `[campaignId, resolutionId]`:
+   *  a held list is reused and never validated again (invariant 175). */
+  readonly lists: Map<string, string>;
   /** Every epoch restored beyond the built-in, in order: what a scratch archive starts from. */
   readonly held: StoredEpoch[];
   generation: number;
@@ -567,6 +570,7 @@ function loadState(
   const pointers = new Map<string, Pointer>();
   const paused = new Set<string>();
   const persisted = new Set<string>();
+  const lists = new Map<string, string>();
   const held: StoredEpoch[] = [];
   const unsupported = new Set<string>();
   let generation = 0;
@@ -606,6 +610,7 @@ function loadState(
         return err({ kind: "integrity_failure", campaignId: epoch.campaignId, campaignVersion: epoch.campaignVersion });
       }
       persisted.add(key);
+      lists.set(epochKey(epoch.campaignId, epoch.resolutionId), epoch.campaignVersion);
       if (!builtInHolds(builtIn, epoch.campaignId, epoch.campaignVersion)) held.push(holding);
       continue;
     }
@@ -620,6 +625,7 @@ function loadState(
       continue;
     }
     held.push(asStored(epoch.stored));
+    lists.set(epochKey(epoch.campaignId, epoch.resolutionId), epoch.campaignVersion);
   }
 
   for (const pointer of rows.pointers) {
@@ -650,7 +656,7 @@ function loadState(
       paused.add(pointer.campaignId);
     }
   }
-  return ok({ live, versions, packs, owners: packOwners, takenDown, pointers, visibility, classPointers, paused, persisted, held, generation });
+  return ok({ live, versions, packs, owners: packOwners, takenDown, pointers, visibility, classPointers, paused, persisted, lists, held, generation });
 }
 
 /** Invariant 192: every pack has its visibility row, and no class pointer names a class the audience
@@ -989,6 +995,9 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
       if (epochs.some((e) => e.campaignId === epoch.campaignId && e.campaignVersion === epoch.campaignVersion)) return;
       epochs.push(epoch);
     };
+    /** Each new ordered list this change has put to the engine, so that classes sharing one validate
+     *  it once. */
+    const validated = new Map<string, Outcome<string, readonly ValidationError[]>>();
     const withdrawnAt = (campaignId: string): NewPointer => ({ campaignId, state: "withdrawn", campaignVersion: null });
 
     /** Where one resolution points, with its epoch added, or the engine's errors for it. */
@@ -1014,6 +1023,26 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
       }
       const ordered = orderedPacks(resolution, live, lookup, context.builtIn);
       if (ordered === undefined) return ok(withdrawnAt(campaignId));
+      const resolutionId = computeResolutionId(ordered);
+      const list = epochKey(campaignId, resolutionId);
+      // A list naming a version not stored yet cannot be held, so the engine sees it (G4's S6.5).
+      const stored = resolution.packs.every((ref) => state.versions.has(epochKey(ref.id, ref.version)));
+      const reused = stored ? state.lists.get(list) : undefined;
+      if (reused !== undefined) return ok({ campaignId, state: "live", campaignVersion: reused });
+      let answer = validated.get(list);
+      if (answer === undefined) {
+        answer = validate(campaignId, ordered, resolution.packs);
+        validated.set(list, answer);
+      }
+      return answer.ok ? ok({ campaignId, state: "live", campaignVersion: answer.value }) : answer;
+    };
+
+    /** The engine's verdict on one new ordered list, with its epoch added when it is valid. */
+    function validate(
+      campaignId: string,
+      ordered: readonly ContentPack[],
+      packs: readonly PackRef[],
+    ): Outcome<string, readonly ValidationError[]> {
       const built = buildValidatedPackRegistry(ordered, context.kinds);
       if (!built.ok || built.value === undefined) return err(errorsOf(built.errors));
       const published = scratch.publish(built.value);
@@ -1037,10 +1066,10 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
         digest: epoch.digest,
         stored: toJson(epoch),
         resolutionId: built.value.resolution ?? computeResolutionId(ordered),
-        packs: resolution.packs,
+        packs,
       });
-      return ok({ campaignId, state: "live", campaignVersion: version });
-    };
+      return ok(version);
+    }
 
     const classes = classesOf(audiences);
     const visible = visibilityTo(audiences, classes);
@@ -1100,8 +1129,8 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
         rows.set(epochKey(classId, campaignId), { classId, ...pointer });
       }
     }
-    if (hidden.size > 0) return err({ code: "resolution_invalid", errors: invalidOwn, hiddenCount: hidden.size });
-    if (ownInvalid) return err({ code: "pack_invalid", errors: invalidOwn });
+    // A failure in the base alone answered above, as G4 did; one in a class is G5's (invariant 176).
+    if (ownInvalid || hidden.size > 0) return err({ code: "resolution_invalid", errors: invalidOwn, hiddenCount: hidden.size });
 
     const classPointers = [...rows].flatMap(([key, row]) => {
       const held = state.classPointers.get(key);
@@ -1179,7 +1208,16 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     const before = audiencesOf(state.visibility, state.owners, state.takenDown);
     const held = classesOf(before);
     const seen = visibilityTo(before, held)(held.classOf(submission.publisher));
-    const closure = dependencyClosure(pack, (ref) => (ref.id === pack.id || seen(ref.id) ? lookup(ref) : undefined));
+    // Seen means eligible: a ref whose own closure is hidden is reported as itself, so that the
+    // refusal never names a pack the publisher cannot see (invariant 176).
+    const closure = dependencyClosure(pack, (ref) => {
+      if (ref.id === pack.id) return lookup(ref);
+      const target = seen(ref.id) ? lookup(ref) : undefined;
+      if (target === undefined) return undefined;
+      return dependencyClosure(target, lookup).packs.every((deeper) => deeper.id === pack.id || seen(deeper.id))
+        ? target
+        : undefined;
+    });
     if (closure.missing.length > 0) return err({ code: "dependency_unavailable", missing: closure.missing });
 
     // The touched set (control flow §1, 4.4): the campaigns the pack carries and attaches to, those
@@ -1273,10 +1311,14 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
         pointers: new Map(state.pointers),
         paused: new Set(state.paused),
         persisted: new Set(state.persisted),
+        lists: new Map(state.lists),
         held: [...state.held, ...restoredEpochs],
         generation: changeSeq,
       };
-      for (const epoch of epochs) next.persisted.add(epochKey(epoch.campaignId, epoch.campaignVersion));
+      for (const epoch of epochs) {
+        next.persisted.add(epochKey(epoch.campaignId, epoch.campaignVersion));
+        next.lists.set(epochKey(epoch.campaignId, epoch.resolutionId), epoch.campaignVersion);
+      }
       for (const pointer of pointers) {
         next.pointers.set(pointer.campaignId, { state: pointer.state, campaignVersion: pointer.campaignVersion, changeSeq });
       }
@@ -1383,10 +1425,14 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
         pointers: new Map(state.pointers),
         paused: new Set(state.paused),
         persisted: new Set(state.persisted),
+        lists: new Map(state.lists),
         held: [...state.held, ...restoredEpochs],
         generation: changeSeq,
       };
-      for (const epoch of epochs) next.persisted.add(epochKey(epoch.campaignId, epoch.campaignVersion));
+      for (const epoch of epochs) {
+        next.persisted.add(epochKey(epoch.campaignId, epoch.campaignVersion));
+        next.lists.set(epochKey(epoch.campaignId, epoch.resolutionId), epoch.campaignVersion);
+      }
       for (const pointer of pointers) {
         next.pointers.set(pointer.campaignId, { state: pointer.state, campaignVersion: pointer.campaignVersion, changeSeq });
       }

@@ -4,6 +4,16 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 Once the entries pass 64 KiB, `node tools/decisions.ts --rotate` moves the oldest word for word into `design/decisions/` and lists every entry in an `## Index` here; `--show "<words>"` prints an archived one.
 
+### 2026-12-25 — S4: a failure in the base alone stays `pack_invalid`
+Context: the contract answers `resolution_invalid` for a resolution invalid for some class, and G4's
+publish answers `pack_invalid`.
+Chosen: invalid for the base answers `pack_invalid` as G4 did; invalid for any other class answers
+`resolution_invalid`. A dependency counts as visible only with its whole closure, so a refusal names
+the ref the publisher wrote and never one behind it. A list is held by campaign id and resolution id.
+Rejected: `resolution_invalid` for every invalid resolution — it changes `POST /account/packs`, whose
+reply G5 keeps.
+Reversibility: cheap
+
 ### 2026-12-24 — S3: the first publish receipt is a column on `pack_version`
 Context: invariant 197 has a replay answer the original safe receipt, and the contract's schema table
 names no place to keep it.
