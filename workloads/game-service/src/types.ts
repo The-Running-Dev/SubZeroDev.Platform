@@ -985,7 +985,25 @@ export interface NewPointer {
 
 /** One catalogue change: everything it writes commits in one transaction under one sequence
  *  number (invariants 136, 139). */
-export type CatalogueChange = PublishChange | TakeDownChange | VisibilityChange;
+export type CatalogueChange = PublishChange | TakeDownChange | VisibilityChange | PinChange;
+
+/** G5 S7: the pack's one pin row, or its removal (`version: null`), with what it does to pointers. */
+export interface PinChange extends ClassPointerChanges {
+  readonly kind: "pin" | "unpin";
+  readonly actor: OwnerKey;
+  readonly packId: string;
+  readonly version: string | null;
+  readonly epochs: readonly NewEpoch[];
+  readonly pointers: readonly NewPointer[];
+}
+
+export interface PinReceipt {
+  readonly packId: string;
+  /** `null` after an unpin. */
+  readonly version: string | null;
+  readonly changeSeq: number;
+  readonly live: boolean;
+}
 
 /** G5 S5: a pack's visibility and audience rows, with what the change does to the pointers. */
 export interface VisibilityChange extends ClassPointerChanges {
@@ -1276,6 +1294,7 @@ export type CatalogueRefusal =
       readonly errors: readonly import("@the-running-dev/game-engine").ValidationError[];
       readonly hiddenCount: number;
     }
+  | { readonly code: "unknown_version" }
   /** A supplied visibility that differs from the stored pack's: changing it is its own route. */
   | { readonly code: "visibility_malformed" }
   | { readonly code: "pack_invalid"; readonly errors: readonly ValidationError[] }
@@ -1294,6 +1313,8 @@ export interface Activation {
   readonly archive: import("@the-running-dev/game-engine").ResolutionArchive;
   publish(submission: PackSubmission & { readonly visibility?: Visibility }): Promise<Outcome<PublishReceipt, CatalogueRefusal>>;
   setVisibility(packId: string, publisher: OwnerKey, visibility: Visibility): Promise<Outcome<VisibilityReceipt, CatalogueRefusal>>;
+  pin(packId: string, publisher: OwnerKey, version: string): Promise<Outcome<PinReceipt, CatalogueRefusal>>;
+  unpin(packId: string, publisher: OwnerKey): Promise<Outcome<PinReceipt, CatalogueRefusal>>;
   /** Restores every stored epoch the archive lacks and rebuilds from the pointer rows, in the lane.
    *  A success clears every pause (invariant 142). */
   reload(): Promise<Outcome<void, StoreError>>;

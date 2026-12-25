@@ -1260,6 +1260,24 @@ export function createDurableCatalogueStore(
               );
             }
           }
+        } else if (change.kind === "pin" || change.kind === "unpin") {
+          const owned = await tx.query(
+            "select 1 from pack where tenant_id = $1 and pack_id = $2 and owner_issuer = $3 and owner_subject = $4 and taken_down_seq is null",
+            [tenantId, change.packId, change.actor.issuer, change.actor.subject],
+          );
+          if (owned.rowCount === 0) {
+            await tx.query("rollback");
+            return err({ kind: "refused", error: { code: "IdCollision" } });
+          }
+          await tx.query("delete from pack_pin where tenant_id = $1 and pack_id = $2", [tenantId, change.packId]);
+          if (change.version !== null) {
+            await tx.query("insert into pack_pin (tenant_id, pack_id, version, change_seq) values ($1, $2, $3, $4)", [
+              tenantId,
+              change.packId,
+              change.version,
+              changeSeq,
+            ]);
+          }
         } else if (change.kind === "publish") {
           const added = await tx.query(
             "insert into pack (tenant_id, pack_id, owner_issuer, owner_subject, created_at) " +
@@ -1312,7 +1330,7 @@ export function createDurableCatalogueStore(
         await tx.query(
           "insert into catalogue_change (tenant_id, change_seq, kind, pack_id, version, actor_issuer, actor_subject, committed_at) " +
             "values ($1, $2, $3, $4, $5, $6, $7, now())",
-          [tenantId, changeSeq, change.kind, change.packId, change.kind === "publish" ? change.version : null, change.actor.issuer, change.actor.subject],
+          [tenantId, changeSeq, change.kind, change.packId, "version" in change ? change.version : null, change.actor.issuer, change.actor.subject],
         );
         for (const epoch of change.epochs) {
           await tx.query(

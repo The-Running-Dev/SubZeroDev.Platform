@@ -303,7 +303,7 @@ Acceptance:
 Out of scope: a pause scoped to a class (rejected in the design), and the pin lane entries (S7).
 
 ## S7 — A member pins, rolls back and unpins a version
-**Status:** in progress
+**Status:** shipped
 
 Delivers: a publisher chooses which stored version of their pack is current, goes back to an earlier
 one, and returns to the latest. Pinning never changes which pack wins a campaign.
@@ -338,7 +338,7 @@ Acceptance:
 Out of scope: deprecation (S9), and counting a pin as a publish.
 
 ## S8 — A member sees their usage against their limits
-**Status:** queued
+**Status:** in progress
 
 Delivers: a member reads their live packs and this month's starts against their limits, and the same
 count the start gate enforces.

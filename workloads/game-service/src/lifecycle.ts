@@ -470,6 +470,9 @@ async function handlePackUpload(
       // Only a change of visibility answers this; a publish never does.
       case "visibility_conflict":
         return accountRefusal(409, refusal.code, correlation);
+      // Only a pin names a version; a publish never does.
+      case "unknown_version":
+        return accountRefusal(404, refusal.code, correlation);
       case "storage_failure":
       case "outcome_unknown":
         return accountRefusal(503, refusal.code, correlation);
@@ -571,6 +574,80 @@ async function handleVisibility(
     }
   }
   const encoded = canonicalEncode(changed.value as unknown as JsonValue);
+  if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
+  return { status: 200, body: encoded.value as string, correlation };
+}
+
+/** `PUT` and `DELETE /account/packs/{packId}/pin`'s path. */
+const PACK_PIN = /^\/account\/packs\/([^/]+)\/pin$/;
+const PIN_BODY_MAX = 4 * 1024;
+
+function pinTarget(path: string): string | undefined {
+  const matched = PACK_PIN.exec(path);
+  if (matched === null) return undefined;
+  try {
+    return decodeURIComponent(matched[1]!);
+  } catch {
+    return undefined;
+  }
+}
+
+/** `PinBody`'s version, or `undefined` for any other body. */
+async function pinBody(message: IncomingMessage): Promise<string | undefined> {
+  const raw = await readCappedBody(message, PIN_BODY_MAX);
+  if (raw === PACK_TOO_LARGE) return undefined;
+  try {
+    const body: unknown = JSON.parse(Buffer.from(raw).toString("utf8"));
+    if (typeof body !== "object" || body === null || Array.isArray(body) || Object.keys(body).length !== 1) return undefined;
+    const version = (body as Record<string, unknown>)["version"];
+    return typeof version === "string" && version !== "" ? version : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `PUT` pins a held version and `DELETE` returns to the latest (G5 S7, invariant 172). */
+async function handlePin(
+  catalogue: ComposedCatalogue,
+  owner: OwnerKey,
+  message: IncomingMessage,
+  correlation: CorrelationId,
+  packId: string,
+): Promise<AccountResponse> {
+  const store = catalogue.store();
+  if (store === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const suspended = await store.suspended(owner);
+  if (!suspended.ok) return accountRefusal(503, "storage_failure", correlation);
+  if (suspended.value) return accountRefusal(403, "publishing_suspended", correlation);
+  let version: string | undefined;
+  const unpinning = (message.method ?? "").toUpperCase() === "DELETE";
+  if (!unpinning) {
+    version = await pinBody(message);
+    if (version === undefined) return accountRefusal(400, "pack_malformed", correlation);
+  }
+  const activation = catalogue.activation();
+  if (activation === undefined) return accountRefusal(503, "storage_failure", correlation);
+  const pinned = version === undefined ? await activation.unpin(packId, owner) : await activation.pin(packId, owner, version);
+  if (!pinned.ok) {
+    const refusal = pinned.error;
+    switch (refusal.code) {
+      case "unknown_pack":
+      case "unknown_version":
+        return accountRefusal(404, refusal.code, correlation);
+      case "pack_taken_down":
+        return accountRefusal(409, refusal.code, correlation);
+      case "dependency_unavailable":
+        return accountRefusal(422, refusal.code, correlation, { missing: refusal.missing as unknown as JsonValue });
+      case "resolution_invalid":
+        return accountRefusal(422, refusal.code, correlation, {
+          errors: refusal.errors as unknown as JsonValue,
+          hiddenCount: refusal.hiddenCount,
+        });
+      default:
+        return accountRefusal(503, refusal.code === "outcome_unknown" ? refusal.code : "storage_failure", correlation);
+    }
+  }
+  const encoded = canonicalEncode(pinned.value as unknown as JsonValue);
   if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
   return { status: 200, body: encoded.value as string, correlation };
 }
@@ -911,6 +988,28 @@ function serve(
         const result =
           (message.method ?? "").toUpperCase() === "PUT"
             ? await handleVisibility(catalogue, verified.value, message, correlation, restricted)
+            : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
+        // A refused or oversized body is not waited for; drained so the socket can be reused.
+        message.resume();
+        tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
+        response.writeHead(result.status, {
+          "content-type": "application/json",
+          "x-correlation-id": result.correlation as string,
+        });
+        response.end(result.body);
+        return;
+      }
+
+      const pinnedPack = pinTarget(path);
+      if (pinnedPack !== undefined) {
+        const inbound = message.headers["traceparent"];
+        const inboundTraceParent = typeof inbound === "string" ? inbound : null;
+        const requestStartedAt = Date.now();
+        const correlation = correlationFrom(inboundTraceParent);
+        const verb = (message.method ?? "").toUpperCase();
+        const result =
+          verb === "PUT" || verb === "DELETE"
+            ? await handlePin(catalogue, verified.value, message, correlation, pinnedPack)
             : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         // A refused or oversized body is not waited for; drained so the socket can be reused.
         message.resume();
