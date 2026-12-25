@@ -265,13 +265,14 @@ members realm's own email theme, [`themes/subzerodev`](themes/subzerodev/email) 
 `design/90-decisions.md`). Keycloak's stock email spoke to an administrator and printed
 `requiredAction.webauthn-register-passwordless`, a key its base theme never names. This one welcomes
 the member, gives their username (they type it at every sign-in), explains each step the link asks
-for, says when the link runs out, and tells someone who did not expect it to ignore it. A plain-text
+for, says when the link runs out, links back to the site the account is for, and tells someone who did not expect it to ignore it. A plain-text
 part carries the same words and the link on a line of its own.
 
 Keycloak cannot tell an invitation from a reset when it renders the email, so one template serves
 both, and the reset gets one line of its own. The brand it welcomes the member to is not in the theme
-(Platform names no product): the realm overrides `brandName` and the subject from `IDP_EMAIL_BRAND`
-(`localization` in `realm/members.json`), which `configure` writes and `check` compares. Every other word is in
+(Platform names no product): the realm overrides `brandName` and the subject from `IDP_EMAIL_BRAND`,
+and the home link from `IDP_EMAIL_HOME_URL` (`localization` in `realm/members.json`), which
+`configure` writes and `check` compares. A realm with no home link shows none. Every other word is in
 [`messages_en.properties`](themes/subzerodev/email/messages/messages_en.properties); the layout and
 its colours are in `html/template.ftl`, which wraps every HTML email the realm sends. The realm is not
 internationalised, so the email is in English only.
@@ -520,6 +521,8 @@ both. Every default in `values` is test-only, including these:
   `IDP_SMTP_AUTH`, `IDP_SMTP_USER` and `IDP_SMTP_PASSWORD` point at the compose mail catcher, with no
   authentication. In production they point at Resend.
 - `IDP_EMAIL_BRAND` is `SubZeroDev Test`. In production it is `SubZeroDev Adventures`.
+- `IDP_EMAIL_HOME_URL` is `https://site.identity-provider.test/`. In production it is
+  `https://adventures.subzerodev.com/`.
 - `IDP_DASHBOARD_REDIRECT` is `http://localhost:4400/auth/callback`. In production it is
   `https://dashboard.subzerodev.com/auth/callback`.
 
@@ -671,7 +674,7 @@ issued lasts at most 5 minutes.
 - `check` names a drifted SSO lifetime and a drifted mail host, and `configure` puts both back.
 
 `tests/email.test.ts` proves the enrolment email reads as intended: the subject, a welcome, the
-member's username, both steps in plain words and the expiry, in both parts; no required-action key;
+member's username, both steps in plain words, the expiry and the home link, in both parts; no required-action key;
 and the button's link is the plain-text part's link.
 
 `tests/invite-outcomes.test.ts` runs without Keycloak, against a local stand-in for the admin API that

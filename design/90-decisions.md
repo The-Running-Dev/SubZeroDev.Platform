@@ -287,3 +287,16 @@ publish. A failure leaves the draft, and a tag that already has a release is ref
 Rejected: **deleting the draft on failure**, which destroys what there is to inspect. **Reusing or
 overwriting an existing draft**, which publishes something this run did not create.
 Reversibility: cheap.
+
+### 2026-12-25 — The enrolment email links back to the site the account is for
+
+Context: the invite-to-play pilot in the Adventures project found that the enrolment email sets up a
+passkey and then leaves the member with no way back to the site that invited them.
+Chosen: a realm message override, `homeUrl`, beside `brandName`, from `IDP_EMAIL_HOME_URL`, shown in
+both parts with one line asking the member to choose Sign In in the browser they used before. The
+theme's own value is empty, so a realm with no override shows no link.
+Rejected: **the address in the theme**, which makes a Platform artefact name a product. **The client's
+base URL**, which the execute-actions email is not given unless the link names a client. **A redirect
+after enrolment**, which changes the action link's contract and still leaves the email without the
+address for later.
+Reversibility: cheap. Remove the override and run `configure`.

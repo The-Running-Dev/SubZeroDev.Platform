@@ -1,7 +1,7 @@
 /**
  * The enrolment email speaks to a person (themes/subzerodev, selected by `emailTheme`): a welcome in
  * the deployment's own brand (`localization` in the realm, IDP_EMAIL_BRAND), the member's username,
- * each step the link asks for in plain words, a button, and the same link in the plain-text part. No
+ * each step the link asks for in plain words, the way back to the site, a button, and the same link in the plain-text part. No
  * required-action key reaches the reader, which the stock email let through
  * ("requiredAction.webauthn-register-passwordless"). Synthetic members only; test secrets only.
  */
@@ -58,6 +58,8 @@ describe.skipIf(!e)("the enrolment email", () => {
       expect(part).toContain("Save Your Recovery Codes");
       expect(part).toContain("Set Up My Sign-In");
       expect(part).toContain("expires in 1 day");
+      expect(part).toContain("go back to SubZeroDev Test and choose Sign In");
+      expect(part).toContain("https://site.identity-provider.test/");
       expect(part).not.toMatch(/requiredAction|webauthn-register|CONFIGURE_RECOVERY/);
     }
 
