@@ -1193,7 +1193,13 @@ export interface PackListing {
   readonly visibility: "public" | "private" | "shared";
 }
 
+export interface CampaignListing {
+  readonly campaignId: string;
+  readonly title: string;
+}
+
 export interface Catalogue {
+  campaigns(viewer: OwnerKey, query?: string): readonly CampaignListing[];
   packs(viewer: OwnerKey, query?: string): readonly PackListing[];
 }
 
