@@ -153,6 +153,7 @@ described → money held → generating → checking → published
   restart), the whole hold counts as spent.
 - **No automatic model fallback on the owner's account**, so a call cannot be billed at a price the
   hold did not assume. A refusal by the model ends the run.
+- **Caps** *(owner ruling, 2026-12-26)*: $10 a month per member and $50 a month in total.
 - The month is the UTC month the hold was made in. Prices are settings, and a model with no price
   cannot be called.
 
@@ -193,8 +194,8 @@ Exact schemas and routes (the contract), slicing, the page's look, and the deplo
 
 ## Owner questions
 
-1. **What are the monthly amounts, per member and in total, and is your own use capped?**
-   Recommendation: $10 a member, $50 in total, and yours counts toward the total only.
+1. **Is your own use capped at the per-member amount?** Recommendation: no, it counts toward the
+   total only.
 2. **May the AI write a new version of a pack that is shared or public?** Recommendation: no. The
    member makes it private first. A new version of a visible pack would reach other players as soon
    as it published.

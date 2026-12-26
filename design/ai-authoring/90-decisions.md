@@ -60,3 +60,10 @@ Context: a campaign authored on the web page had no web player to be played in.
 Chosen: a plain play view on the authoring page.
 Rejected: authoring only, which leaves page users needing an AI client or other tools to play.
 Reversibility: cheap
+
+### 2026-12-26 — Owner ruling: monthly spending caps
+Context: generation on the owner's model account needs a per-member cap and a total ceiling (RT-04).
+Chosen: $10 a member and $50 in total, each month.
+Rejected: $5 and $20, which may allow a member only one full three-try run a month. $25 and $150,
+for the higher possible bill.
+Reversibility: cheap
