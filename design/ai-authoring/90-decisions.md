@@ -206,3 +206,18 @@ Chosen: the caller sends the pack and game-service digests it.
 Rejected: the caller computing the digest, a second implementation in .NET that must agree byte for
 byte.
 Reversibility: cheap
+
+### 2026-12-26 — A revision states what its author was shown
+Context: candidates arrive with S5, so game-service is given the expectation by its caller.
+Chosen: `expect` on publish: revision, an audience token and the pin. A new campaign in a visible
+pack answers `campaign_added`, a code the design did not name.
+Rejected: sending the recipients, which authoring has no use for.
+Reversibility: cheap
+
+### 2026-12-26 — Owner ruling: the AI may add a campaign to a visible pack
+Context: supersedes "A visible pack gains no new campaign through the AI".
+Chosen: a revision may add a campaign to the member's own shared, unlisted or public pack. It takes
+the pack's visibility, so the pack's players see it once it is current.
+Rejected: refusing it (`campaign_added`), which kept every new campaign private until the member
+chose otherwise.
+Reversibility: cheap

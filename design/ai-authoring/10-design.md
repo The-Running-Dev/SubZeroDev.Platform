@@ -187,7 +187,7 @@ The order is fixed: authorize, replay, checks, then the activation lane.
 | Visibility or pin differs from what the author was shown | `state_changed` |
 | The latest or current version has anything outside the supported fields (RT-D08) | `unsupported_pack` |
 | A campaign the latest version has is missing | `campaign_removed` (owner ruling, 2026-12-26) |
-| A campaign the pack did not have, in a pack that is not private | Refused, so a new campaign never starts visible to others |
+| A campaign the pack did not have | Published under the pack's visibility (owner ruling, 2026-12-26) |
 | Otherwise | G5 publishes it, keeping the pack's visibility (owner ruling) |
 
 ### The revision is the publish sequence, not the playable version (RT-D03)
