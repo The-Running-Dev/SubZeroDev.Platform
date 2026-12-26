@@ -57,6 +57,7 @@
         <button type="submit">Answer</button>
       </form>
       <pre id="findings" hidden></pre>
+      <button type="button" id="cancel" hidden>Cancel this request</button>
     </section>
 
     <section>
@@ -88,6 +89,14 @@
       </label>
       <div id="actions"></div>
       <details><summary>State</summary><pre id="view"></pre></details>
+    </section>
+
+    <section>
+      <h2>Your data</h2>
+      <p>This deletes your requests, descriptions, drafts and stored keys here, and cancels anything
+        running. Published campaigns stay. A record of what was spent this month stays until the
+        month ends.</p>
+      <button type="button" id="delete-data">Delete my authoring data</button>
     </section>
 
     <form id="signout" method="post" action="/signin/Web/signout"><button type="submit">Sign out</button></form>

@@ -21,6 +21,8 @@ const reasons = {
   run_expired: "It did not finish within a day.",
   generation_unavailable: "Generation is switched off.",
   hourly_limit: "You have reached the hourly limit. Try again later.",
+  too_late: "Publishing has started, so it can no longer be cancelled.",
+  unknown_run: "That request no longer exists.",
   run_in_progress: "A request of yours is still being worked on.",
   no_key: "That key is not stored.",
   keys_unavailable: "Own keys are switched off.",
@@ -151,6 +153,7 @@ function showRun(run) {
   byId("run-state").textContent = [states[run.state] || run.state, run.reason ? explain(run.reason) : ""].join(" ");
   byId("clarify").hidden = run.state !== "needs_clarification";
   byId("question").textContent = run.question || "";
+  byId("cancel").hidden = run.state !== "generating" && run.state !== "needs_clarification";
   const findings = run.result && run.result.findings;
   byId("findings").hidden = !findings;
   byId("findings").textContent = findings ? JSON.stringify(findings, null, 2) : "";
@@ -219,6 +222,25 @@ byId("describe").addEventListener("submit", attempt(async () => {
   sessionStorage.removeItem("description");
   byId("description").value = "";
   showRun(await api(`/api/runs/${encodeURIComponent(runId)}`));
+}));
+
+byId("cancel").addEventListener("click", attempt(async () => {
+  const id = encodeURIComponent(byId("run").dataset.id);
+  try {
+    await api(`/api/runs/${id}/cancel`, {});
+  } finally {
+    showRun(await api(`/api/runs/${id}`));
+  }
+}));
+
+byId("delete-data").addEventListener("click", attempt(async () => {
+  if (!window.confirm("Delete your authoring data? This cannot be undone.")) return;
+  await api("/api/data", undefined, "DELETE");
+  byId("description").value = "";
+  sessionStorage.removeItem("description");
+  showRun({});
+  await loadKeys();
+  say("Deleted.");
 }));
 
 byId("own-key").addEventListener("change", showNotice);

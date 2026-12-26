@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using SubZeroDev.Platform.Abstractions;
@@ -41,6 +42,10 @@ internal sealed class CandidateSweep(AuthoringStore store, IClock clock) : IBack
 
     public bool RequiresLease => false;
 
-    public Task TickAsync(CancellationToken cancellationToken) =>
-        store.SweepAsync(clock.UtcNow.ToUnixTimeSeconds(), cancellationToken);
+    public async Task TickAsync(CancellationToken cancellationToken)
+    {
+        await store.SweepAsync(clock.UtcNow.ToUnixTimeSeconds(), cancellationToken).ConfigureAwait(false);
+        await store.ForgetSpendersAsync(
+            clock.UtcNow.UtcDateTime.ToString("yyyy-MM", CultureInfo.InvariantCulture), cancellationToken).ConfigureAwait(false);
+    }
 }

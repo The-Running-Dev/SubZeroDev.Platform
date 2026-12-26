@@ -32,6 +32,18 @@ internal sealed partial class AuthoringStore(IUnitOfWork unitOfWork, IAmbientTra
 {
     private const string Mine = "tenant = @tenant AND issuer = @issuer AND subject = @subject";
 
+    private readonly AsyncLocal<(string Run, long Token)?> fence = new();
+
+    /// <summary>Until disposed, every write in this flow is a worker's for this run: it happens only
+    /// while the run still stands under this lease. Cancelling the run, deleting it or its key, and
+    /// another worker taking it over all refuse what this one would write next (design, "Cancelling,
+    /// deleting and revoking").</summary>
+    public IDisposable Fenced(string runId, long token)
+    {
+        fence.Value = (runId, token);
+        return new Unfence(fence);
+    }
+
     public Task SaveMintedAsync(Member member, IReadOnlyList<string> ids, long now, CancellationToken cancellationToken) =>
         WriteAsync(
             async token =>
@@ -237,6 +249,29 @@ internal sealed partial class AuthoringStore(IUnitOfWork unitOfWork, IAmbientTra
     }
 
     private Task<T> WriteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>
+        fence.Value is { } held ? FencedAsync(held, work, cancellationToken) : UnfencedAsync(work, cancellationToken);
+
+    private async Task<T> FencedAsync<T>(
+        (string Run, long Token) held, Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken)
+    {
+        // Answered as a value and thrown outside: the unit of work reports an exception as a fault.
+        var (standing, done) = await RunAsync<(bool, T)>(
+            TransactionIntent.Write,
+            async token =>
+            {
+                // Locked until this write commits, so ending the run waits for it.
+                var row = capability.Provider == PersistenceProvider.PostgreSql ? " FOR UPDATE" : "";
+                var rows = await QueryAsync(
+                    $"SELECT id FROM authoring_run WHERE id = @id AND lease = @lease AND state IN {RunStates.Active}{row}",
+                    reader => reader.GetString(0), null, token, ("id", held.Run), ("lease", held.Token)).ConfigureAwait(false);
+                return rows.Count == 1 ? (true, await work(token).ConfigureAwait(false)) : (false, default!);
+            },
+            cancellationToken).ConfigureAwait(false);
+        return standing ? done : throw new RunEndedException();
+    }
+
+    /// <summary>A write that holds for an ended run too: money, and the lease itself.</summary>
+    private Task<T> UnfencedAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>
         RunAsync(TransactionIntent.Write, work, cancellationToken);
 
     private Task<T> ReadAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>
@@ -288,4 +323,12 @@ internal sealed partial class AuthoringStore(IUnitOfWork unitOfWork, IAmbientTra
 
         return rows;
     }
+
+    private sealed class Unfence(AsyncLocal<(string Run, long Token)?> fence) : IDisposable
+    {
+        public void Dispose() => fence.Value = null;
+    }
 }
+
+/// <summary>A worker's write was refused: its run is cancelled, deleted or another's now.</summary>
+internal sealed class RunEndedException : Exception;
