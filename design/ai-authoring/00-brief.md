@@ -87,6 +87,7 @@ Both routes and all three game kinds, as above.
 
 - Assumed: lifespan is maintained for years, as for the G stages.
 - Assumed: authored packs follow the existing publishing limits and owner controls.
+
 Ruled 2026-12-26, while the design was written:
 
 - Caps: $10 a month per member and $50 in total. My own use has no per-member cap and counts toward
