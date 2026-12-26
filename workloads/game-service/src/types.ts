@@ -94,6 +94,8 @@ export interface WorkloadConfiguration {
   /** The authoring service's trust set (`design/ai-authoring/20-contract.md`). Absent, no assertion
    *  can carry the `authoring` authority. It shares no key, key id or issuer with `handoff`. */
   readonly authoringHandoff?: HandoffSettings;
+  /** The check workload's address. Absent, every authoring check and publish answers `check_busy`. */
+  readonly checkUrl?: string;
   /** G4 (`design/g4/20-contract.md`, "Start gate, owner authorization and import"). Invariant 164: the
    *  process does not start without the default limits and the owner principal. */
   readonly catalogue: CatalogueSettings;
@@ -1317,6 +1319,16 @@ export interface PackSubmission {
   readonly source: "upload" | "import";
 }
 
+/** `design/ai-authoring/10-design.md`, "Committed is not the same as live". */
+export type PublicationState =
+  | "not_committed"
+  | "live"
+  | "held"
+  | "activation_pending"
+  | "superseded"
+  | "taken_down"
+  | "unknown";
+
 export interface PublishReceipt {
   readonly packId: string;
   readonly version: string;
@@ -1347,6 +1359,9 @@ export type CatalogueRefusal =
       readonly hiddenCount: number;
     }
   | { readonly code: "unknown_version" }
+  /** Authoring publishes only: the account may not publish, the pack already has a version, or a
+   *  campaign id is one the publisher already sees. */
+  | { readonly code: "publishing_suspended" | "version_conflict" | "campaign_id_taken" }
   /** A supplied visibility that differs from the stored pack's: changing it is its own route. */
   | { readonly code: "visibility_malformed" }
   | { readonly code: "pack_invalid"; readonly errors: readonly ValidationError[] }
@@ -1370,6 +1385,13 @@ export interface Activation {
   channelFor(snapshot: CatalogueSnapshot, viewer: OwnerKey): import("@the-running-dev/game-engine").ContentChannel;
   readonly archive: import("@the-running-dev/game-engine").ResolutionArchive;
   publish(submission: PackSubmission & { readonly visibility?: Visibility }): Promise<Outcome<PublishReceipt, CatalogueRefusal>>;
+  /** AI authoring: publishes a new private pack, refusing a suspended account, an existing pack and
+   *  a campaign id the publisher sees, all in the lane. A replay answers the first receipt. */
+  publishAuthored(submission: PackSubmission): Promise<Outcome<PublishReceipt, CatalogueRefusal>>;
+  /** The first receipt of this exact content, if the publisher already committed it. */
+  replayOf(publisher: OwnerKey, packId: string, version: string, digest: string): PublishReceipt | undefined;
+  /** What became of one publication, from what is stored and what the snapshot serves. */
+  publicationState(publisher: OwnerKey, packId: string, version: string, digest: string): Promise<PublicationState>;
   setVisibility(packId: string, publisher: OwnerKey, visibility: Visibility): Promise<Outcome<VisibilityReceipt, CatalogueRefusal>>;
   pin(packId: string, publisher: OwnerKey, version: string): Promise<Outcome<PinReceipt, CatalogueRefusal>>;
   unpin(packId: string, publisher: OwnerKey): Promise<Outcome<PinReceipt, CatalogueRefusal>>;

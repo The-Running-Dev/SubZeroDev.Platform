@@ -140,7 +140,7 @@ const ROUTES: ReadonlyArray<readonly [method: string, path: string, body?: unkno
   ["GET", "/account/owner/reports"],
 ];
 
-describe("an authoring assertion reaches nothing", () => {
+describe("an authoring assertion reaches no route that does not name it", () => {
   it.each([
     ["a member", TEST_OWNER],
     ["the platform owner", TEST_CATALOGUE_OWNER],

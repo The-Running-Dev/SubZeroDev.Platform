@@ -34,6 +34,9 @@ function configuration(): Outcome<WorkloadConfiguration, StartupError> {
   const catalogue = catalogueSettingsFromEnv(process.env);
   if (!catalogue.ok) return err({ code: "ConfigurationInvalid", setting: catalogue.error.setting });
 
+  const checkUrl = (process.env["GAME_SERVICE_CHECK_URL"] ?? "").trim();
+  if (checkUrl !== "" && !URL.canParse(checkUrl)) return err({ code: "ConfigurationInvalid", setting: "GAME_SERVICE_CHECK_URL" });
+
   const port = Number.parseInt(process.env["GAME_SERVICE_PORT"] ?? "8080", 10);
   const otlpEndpoint = process.env["GAME_SERVICE_OTLP_ENDPOINT"] ?? null;
   return ok({
@@ -44,6 +47,7 @@ function configuration(): Outcome<WorkloadConfiguration, StartupError> {
     otlpEndpoint,
     storage: storage.value,
     handoff: handoff.value,
+    ...(checkUrl === "" ? {} : { checkUrl }),
     ...(authoring.value === undefined ? {} : { authoringHandoff: authoring.value }),
     catalogue: catalogue.value,
   });

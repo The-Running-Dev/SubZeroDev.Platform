@@ -66,8 +66,10 @@ own test-key assertions.
 A second trust set, the authoring service's, is optional: `GAME_SERVICE_AUTHORING_KEYS_DIR`,
 `GAME_SERVICE_AUTHORING_ISSUER` and `GAME_SERVICE_AUTHORING_AUDIENCE`, all three or none. It may
 share no key, key id or issuer with the edge's set, or the workload exits before listening. An
-assertion it verifies must name the served tenant, and every route currently answers it as unrouted
-([the design](../../design/ai-authoring/10-design.md)).
+assertion it verifies must name the served tenant, and every route but `POST /authoring/check`,
+`/authoring/publish` and `/authoring/publication` answers it as unrouted
+([the design](../../design/ai-authoring/10-design.md)). `GAME_SERVICE_CHECK_URL` points those at the
+check workload.
 
 The edge has two credential modes, and `GameEdge:CredentialMode` must name one. In `PassThrough` it
 signs nothing, so an operation request sent through it is refused the same way and only its health
