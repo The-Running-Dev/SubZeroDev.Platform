@@ -35,6 +35,9 @@ internal sealed class RunService(
 
     private static readonly TimeSpan RunLifetime = TimeSpan.FromHours(24);
 
+    /// <summary>How long a run stays taken after its worker stops renewing.</summary>
+    private const long LeaseSeconds = 60;
+
     private readonly IModelProvider? provider = providers.SingleOrDefault();
 
     public async Task<Reply> StartAsync(Member member, RunRequest request, CancellationToken cancellationToken)
@@ -185,6 +188,82 @@ internal sealed class RunService(
     /// <summary>Takes a run as far as it goes now: until it ends, needs the member, or has to
     /// wait.</summary>
     public async Task AdvanceAsync(Run run, CancellationToken cancellationToken)
+    {
+        if (await store.ClaimAsync(run.Id, Now, Now + LeaseSeconds, cancellationToken).ConfigureAwait(false) is not { } claimed)
+        {
+            return;
+        }
+
+        var (current, token) = claimed;
+        using var done = new CancellationTokenSource();
+        var held = HoldAsync(current.Id, token, done.Token);
+        try
+        {
+            using (store.Fenced(current.Id, token))
+            {
+                await StepsAsync(current, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (RunEndedException)
+        {
+            // Cancelled or deleted while it was being worked on: nothing more is written for it.
+        }
+        finally
+        {
+            await done.CancelAsync().ConfigureAwait(false);
+            await held.ConfigureAwait(false);
+            await store.LeaseAsync(current.Id, token, 0, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Renews the lease for as long as the run is being worked on, a model call
+    /// included.</summary>
+    private async Task HoldAsync(string runId, long token, CancellationToken done)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(LeaseSeconds / 3), done).ConfigureAwait(false);
+                await store.LeaseAsync(runId, token, Now + LeaseSeconds, done).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+            // A lease that lapses costs this worker the run, which the fence then enforces.
+        }
+    }
+
+    /// <summary>Stops a run the member no longer wants. A run already publishing is too late to
+    /// stop, and the answer says where it got to.</summary>
+    public async Task<Reply> CancelAsync(Member member, string runId, CancellationToken cancellationToken)
+    {
+        while (await store.FindRunAsync(member, runId, cancellationToken).ConfigureAwait(false) is { } run)
+        {
+            if (run.State is RunStates.Generating or RunStates.NeedsClarification)
+            {
+                var cancelled = run with { State = RunStates.Cancelled, Detail = run.Detail with { Question = null } };
+                // A worker may move it between the read and the write; then it is read again.
+                if (await store.SaveRunAsync(cancelled, run.State, cancellationToken).ConfigureAwait(false))
+                {
+                    return new Reply(200, new JsonObject { ["runId"] = run.Id, ["state"] = cancelled.State });
+                }
+
+                continue;
+            }
+
+            var view = await ViewAsync(member, runId, cancellationToken).ConfigureAwait(false);
+            view.Body["code"] = "too_late";
+            return new Reply(409, view.Body);
+        }
+
+        return Reply.Refusal(404, "unknown_run");
+    }
+
+    private async Task StepsAsync(Run run, CancellationToken cancellationToken)
     {
         while (run.State is RunStates.Generating or RunStates.Publishing && run.NotBefore <= Now)
         {

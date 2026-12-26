@@ -9,7 +9,7 @@ internal sealed class AuthoringMigrations : IModuleMigrationSource
 {
     public ModuleName Module { get; } = new("Authoring");
 
-    public IReadOnlyList<IModuleMigration> Migrations { get; } = [new CreateCandidates(), new CreateUsage(), new CreateRuns(), new CreateKeys()];
+    public IReadOnlyList<IModuleMigration> Migrations { get; } = [new CreateCandidates(), new CreateUsage(), new CreateRuns(), new CreateKeys(), new AddRunLeases()];
 
     private sealed class CreateCandidates : IModuleMigration
     {
@@ -146,6 +146,22 @@ internal sealed class AuthoringMigrations : IModuleMigrationSource
                     created_at BIGINT NOT NULL,
                     PRIMARY KEY (tenant, issuer, subject, provider)
                 );
+                """;
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private sealed class AddRunLeases : IModuleMigration
+    {
+        public string Name => "0005_AddRunLeases";
+
+        public async Task ApplyAsync(DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken)
+        {
+            var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                ALTER TABLE authoring_run ADD COLUMN lease BIGINT NOT NULL DEFAULT 0;
+                ALTER TABLE authoring_run ADD COLUMN lease_until BIGINT NOT NULL DEFAULT 0;
                 """;
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }

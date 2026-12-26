@@ -3,8 +3,8 @@ using SubZeroDev.Platform.Abstractions;
 
 namespace SubZeroDev.Platform.Authoring;
 
-/// <summary>Moves runs on in this process. It assumes one instance of the service: two would each
-/// take the other's requests for lost.</summary>
+/// <summary>Moves runs on. Each is taken under a lease, so a second instance leaves it
+/// alone.</summary>
 internal sealed class RunWorker(AuthoringStore store, RunService runs, IClock clock, ILogger<RunWorker> logger)
     : BackgroundService
 {
@@ -16,17 +16,12 @@ internal sealed class RunWorker(AuthoringStore store, RunService runs, IClock cl
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var recovered = false;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                if (!recovered)
-                {
-                    // Before any run moves: whatever is open now was left by the process before.
-                    await store.RecoverAttemptsAsync(stoppingToken).ConfigureAwait(false);
-                    recovered = true;
-                }
+                // Requests left open by a run that ended or a worker that stopped.
+                await store.RecoverAttemptsAsync(clock.UtcNow.ToUnixTimeSeconds(), stoppingToken).ConfigureAwait(false);
 
                 var free = Concurrent - working.Count;
                 if (free > 0)

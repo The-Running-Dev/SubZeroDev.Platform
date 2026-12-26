@@ -94,7 +94,7 @@ internal sealed partial class AuthoringStore
         ReadAsync(
             token => QueryAsync(
                 $"SELECT {RunColumns} FROM authoring_run WHERE state IN ('{RunStates.Generating}', '{RunStates.Publishing}') "
-                + "AND not_before <= @now ORDER BY not_before, created_at LIMIT @limit",
+                + "AND not_before <= @now AND lease_until <= @now ORDER BY not_before, created_at LIMIT @limit",
                 ReadRun, null, token, ("now", now), ("limit", limit)),
             cancellationToken);
 
@@ -171,22 +171,113 @@ internal sealed partial class AuthoringStore
             cancellationToken, ("run", runId), ("number", number));
 
     /// <summary>Settles a sent request once; repeating it changes nothing. A null cost counts the
-    /// whole hold.</summary>
+    /// whole hold. Money is settled whatever became of the run.</summary>
     public Task SettleAsync(string runId, long number, long? cost, CancellationToken cancellationToken) =>
-        AttemptAsync(
-            "UPDATE authoring_attempt SET state = 'settled', cost = COALESCE(CAST(@cost AS BIGINT), hold) "
-            + "WHERE run_id = @run AND number = @number AND state = 'sent'",
-            cancellationToken, ("run", runId), ("number", number), ("cost", cost));
+        UnfencedAsync(
+            async token =>
+            {
+                await ExecuteAsync(
+                    "UPDATE authoring_attempt SET state = 'settled', cost = COALESCE(CAST(@cost AS BIGINT), hold) "
+                    + "WHERE run_id = @run AND number = @number AND state = 'sent'",
+                    null, token, ("run", runId), ("number", number), ("cost", cost)).ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken);
 
-    /// <summary>After a restart: a request never sent is released, and one sent with no answer read
-    /// counts its whole hold.</summary>
-    public async Task RecoverAttemptsAsync(CancellationToken cancellationToken)
-    {
-        await AttemptAsync("UPDATE authoring_attempt SET state = 'released' WHERE state = 'reserved'", cancellationToken)
-            .ConfigureAwait(false);
-        await AttemptAsync("UPDATE authoring_attempt SET state = 'settled', cost = hold WHERE state = 'sent'", cancellationToken)
-            .ConfigureAwait(false);
-    }
+    /// <summary>What no worker holds any more was left by one that stopped: a request never sent is
+    /// released, and one sent with no answer read counts its whole hold.</summary>
+    public Task RecoverAttemptsAsync(long now, CancellationToken cancellationToken) =>
+        UnfencedAsync(
+            async token =>
+            {
+                const string Left =
+                    "run_id IN (SELECT id FROM authoring_run WHERE lease_until <= @now)";
+                await ExecuteAsync(
+                    $"UPDATE authoring_attempt SET state = 'released' WHERE state = 'reserved' AND {Left}",
+                    null, token, ("now", now)).ConfigureAwait(false);
+                await ExecuteAsync(
+                    $"UPDATE authoring_attempt SET state = 'settled', cost = hold WHERE state = 'sent' AND {Left}",
+                    null, token, ("now", now)).ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken);
+
+    /// <summary>Takes a run no one else holds, with a new fencing token, and answers it as it stands
+    /// now. Whatever its last holder left open is closed first.</summary>
+    public Task<(Run Run, long Token)?> ClaimAsync(string runId, long now, long until, CancellationToken cancellationToken) =>
+        UnfencedAsync<(Run, long)?>(
+            async token =>
+            {
+                var taken = await QueryAsync(
+                    "UPDATE authoring_run SET lease = lease + 1, lease_until = @until WHERE id = @id AND lease_until <= @now "
+                    + $"AND state IN ('{RunStates.Generating}', '{RunStates.Publishing}') RETURNING {RunColumns}, lease",
+                    reader => (ReadRun(reader), reader.GetInt64(9)), null, token,
+                    ("id", runId), ("now", now), ("until", until)).ConfigureAwait(false);
+                if (taken.Count == 0)
+                {
+                    return null;
+                }
+
+                await ExecuteAsync(
+                    "UPDATE authoring_attempt SET state = 'released' WHERE run_id = @id AND state = 'reserved'",
+                    null, token, ("id", runId)).ConfigureAwait(false);
+                await ExecuteAsync(
+                    "UPDATE authoring_attempt SET state = 'settled', cost = hold WHERE run_id = @id AND state = 'sent'",
+                    null, token, ("id", runId)).ConfigureAwait(false);
+                return taken[0];
+            },
+            cancellationToken);
+
+    /// <summary>Holds on to a claimed run, or lets it go.</summary>
+    public Task LeaseAsync(string runId, long lease, long until, CancellationToken cancellationToken) =>
+        UnfencedAsync(
+            async token =>
+            {
+                await ExecuteAsync(
+                    "UPDATE authoring_run SET lease_until = @until WHERE id = @id AND lease = @lease",
+                    null, token, ("id", runId), ("lease", lease), ("until", until)).ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken);
+
+    /// <summary>Removes everything of the member's authoring: runs and their descriptions,
+    /// candidates, publication records, minted ids and keys. Money records stay, and so does the
+    /// count against the hourly limits. Published packs are game-service's.</summary>
+    public Task DeleteDataAsync(Member member, CancellationToken cancellationToken) =>
+        UnfencedAsync(
+            async token =>
+            {
+                await LockAsync("authoring_run", token).ConfigureAwait(false);
+                // First, so it waits for a write already under way and refuses the ones after.
+                await ExecuteAsync($"UPDATE authoring_run SET lease = lease + 1 WHERE {Mine}", member, token).ConfigureAwait(false);
+                await ExecuteAsync(
+                    $"UPDATE authoring_attempt SET state = 'released' WHERE state = 'reserved' AND {Mine}", member, token)
+                    .ConfigureAwait(false);
+                foreach (var table in new[]
+                {
+                    "authoring_run", "authoring_candidate", "authoring_publication", "authoring_minted_id", "authoring_key",
+                })
+                {
+                    await ExecuteAsync($"DELETE FROM {table} WHERE {Mine}", member, token).ConfigureAwait(false);
+                }
+
+                return true;
+            },
+            cancellationToken);
+
+    /// <summary>Takes the member's identity off money records whose run is gone, once their month is
+    /// over.</summary>
+    public Task ForgetSpendersAsync(string month, CancellationToken cancellationToken) =>
+        WriteAsync(
+            async token =>
+            {
+                await ExecuteAsync(
+                    "UPDATE authoring_attempt SET tenant = '', issuer = '', subject = '' WHERE month < @month "
+                    + "AND run_id NOT IN (SELECT id FROM authoring_run)",
+                    null, token, ("month", month)).ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken);
 
     /// <summary>A run's requests, in order.</summary>
     public Task<List<(long Number, string State, long Hold, long? Cost)>> AttemptsAsync(string runId, CancellationToken cancellationToken) =>

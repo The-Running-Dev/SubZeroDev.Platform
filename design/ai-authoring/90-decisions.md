@@ -315,3 +315,27 @@ Chosen: deleting or replacing ends the run in the same transaction; a worker's n
 refused.
 Rejected: waiting for S10's fencing.
 Reversibility: cheap
+
+### 2026-12-26 — The run is the fence, with no separate data generation
+Context: the design makes a worker's writes conditional on the lease token, the run not being
+cancelled and the member's data generation.
+Chosen: one condition, that the run exists, has not ended and carries the worker's token. Deleting
+data removes the run, and deleting or replacing a key ends it.
+Rejected: a per-member generation counter, which adds an identity row that outlives deletion and
+refuses nothing the run condition does not.
+Reversibility: cheap
+
+### 2026-12-26 — The tunnel reaches authoring directly, with no edge
+Context: the design puts authoring behind Platform's edge in `PassThrough`. The edge forwards no
+`Authorization` header in either mode, so every page route and every MCP call would be refused; it
+also drops `Accept` and the `WWW-Authenticate` challenge an AI client signs in from.
+Chosen: Cloudflare's tunnel to the service, forwarded headers trusted from it. Sign-in and the
+per-member hourly limits are the service's own. Anonymous requests have no limit of ours.
+Rejected: teaching the edge to pass these headers, a change to a contract game-api also runs.
+Reversibility: cheap
+
+### 2026-12-26 — New networks on the host name their own subnets
+Context: game-api's deploy failed because the host's default Docker address pools are full.
+Chosen: every new network in these stacks names a /28 from 10.213.83 to 10.213.87.
+Rejected: taking the check workload back out; widening the host's pools, a change to every stack on it.
+Reversibility: cheap

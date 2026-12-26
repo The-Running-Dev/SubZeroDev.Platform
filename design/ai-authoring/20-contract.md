@@ -184,3 +184,24 @@ Served by the authoring service when `SubZeroDev:SignIn:Web` is configured, else
 - **Deleting a key** cancels the runs on it (`cancelled`, `key_deleted`); **replacing** it fails them
   (`key_replaced`). A provider's 401 or 403 fails the run with `key_rejected`.
 - A run on a member's key keeps its three tries, holds no money and counts toward no cap.
+
+## S10 — cancel and delete
+
+- `POST /api/runs/{id}/cancel`: a run generating or waiting on the member becomes `cancelled`. Once
+  publishing has begun it answers `409` `too_late` with the run as it stands.
+- `DELETE /api/data`: cancels and removes the member's runs, descriptions, candidates, publication
+  records, minted ids and keys. Money records and hourly counts stay. Published packs stay. A money
+  record whose run was deleted loses its identity once its month has ended.
+- **Leases:** a worker takes a run for 60 seconds with a new fencing token and renews it while it
+  works. Every write it makes, and marking a request sent, happens only while the run exists, has
+  not ended and carries that token. Settling money is the exception.
+- A request left open by an ended run or a lapsed lease is released if never sent, else counts its
+  whole hold.
+
+## S11 — deployment
+
+- `GET /health/deployed`, anonymous: `200` `{"revision","status":"Healthy"}`, or `503` with a null
+  revision for a build that was given none.
+- The stacks: `deploy/authoring`. game-api's stack gains `game-check` and the `game-api-authoring`
+  network, and game-service takes the authoring public key as
+  `GAME_SERVICE_AUTHORING_VERIFICATION_KEY_PEM_B64` with `GAME_SERVICE_AUTHORING_KEY_ID`.

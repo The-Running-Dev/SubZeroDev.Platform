@@ -22,10 +22,18 @@ internal sealed class FakeGame : IGameService
     /// <summary>Answers for check, in order; a passing one once the queue is empty.</summary>
     public Queue<GameAnswer> Checks { get; } = new();
 
-    public Task<GameAnswer?> PostAsync(Member member, string path, string body, CancellationToken cancellationToken)
+    /// <summary>What happens while a call to a path is out.</summary>
+    public Dictionary<string, Func<Task>> During { get; } = [];
+
+    public async Task<GameAnswer?> PostAsync(Member member, string path, string body, CancellationToken cancellationToken)
     {
         Calls.Add((member, path, body));
-        return Task.FromResult(path switch
+        if (During.Remove(path, out var during))
+        {
+            await during();
+        }
+
+        return (path switch
         {
             "/authoring/check" => Checks.Count > 0 ? Checks.Dequeue() : Answer(200, """{"passed":true,"findings":[]}"""),
             "/authoring/format" => Answer(200, """{"kindId":"story-graph","notes":[]}"""),

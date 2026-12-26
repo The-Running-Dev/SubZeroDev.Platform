@@ -88,6 +88,13 @@ internal static class WebApi
             var request = new RunRequest(description, kind, revises, ownKey);
             return Answer(await runs.StartAsync(Members.From(principal.Current), request, token).ConfigureAwait(false));
         });
+        api.MapPost("/runs/{id}/cancel", async (string id, ICurrentPrincipal principal, RunService runs, CancellationToken token) =>
+            Answer(await runs.CancelAsync(Members.From(principal.Current), id, token).ConfigureAwait(false)));
+        api.MapDelete("/data", async (ICurrentPrincipal principal, AuthoringStore store, CancellationToken token) =>
+        {
+            await store.DeleteDataAsync(Members.From(principal.Current), token).ConfigureAwait(false);
+            return Answer(new Reply(200, []));
+        });
         api.MapPost("/runs/{id}/answer", async (string id, JsonElement body, ICurrentPrincipal principal, RunService runs, CancellationToken token) =>
             Text(body, "answer") is { } answer
                 ? Answer(await runs.AnswerAsync(Members.From(principal.Current), id, answer, token).ConfigureAwait(false))
