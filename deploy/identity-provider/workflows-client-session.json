@@ -27,7 +27,6 @@
       "Prompt": "Resend API key for no-reply@id-mail.subzerodev.com"
     },
     "secretFile": {
-      "Env": "WORKFLOWS_SIGN_IN_FILE",
       "Value": "~/.subzerodev/workflows.json"
     }
   },

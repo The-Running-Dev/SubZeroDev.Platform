@@ -326,7 +326,7 @@ if (-not (Test-Path ~/.subzerodev/workflows.json)) { Set-Content ~/.subzerodev/w
 
 [`workflows-client-session.json`](workflows-client-session.json) opens the session, runs
 `npm run cli -- configure --realm operators` with the production values, and saves the secret as
-`sign_in_client_secret` in `~/.subzerodev/workflows.json` (or the file `WORKFLOWS_SIGN_IN_FILE` names), where
+`sign_in_client_secret` in `~/.subzerodev/workflows.json`, where
 SubZeroDev.Workflows' `deploy/tofu.ps1` reads it. It then closes the session and checks that the hostname no
 longer answers. `configure` makes the whole operators realm match the definition, not this client alone. It
 reads the Resend key from `IDP_SMTP_PASSWORD`, else from `~/.subzerodev/resend-id-mail-smtp.key`. Both applies
