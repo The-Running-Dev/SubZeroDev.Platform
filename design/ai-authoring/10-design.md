@@ -140,10 +140,15 @@ described → money held → generating → checking → published
   question 2*). After the last, it says why and publishes nothing.
 - **The model's output is not schema-constrained.** Structured outputs do not take recursive
   schemas, and campaign conditions are recursive. The checks are the gate.
-- **Model (recommendation):** `claude-opus-5-6`, through Anthropic's C# SDK.
-  `claude-sonnet-5-6` costs half as much per token (*owner question 1*).
+- **Providers** *(owner ruling, 2026-12-26)*: Anthropic and OpenAI. The owner's account is
+  Anthropic's. A member's own key may be for either. One narrow interface sits over the two
+  official C# SDKs, and the checks are the same for both.
+- **Model (recommendation):** `claude-opus-5-6` on Anthropic. `claude-sonnet-5-6` costs half as much
+  per token (*owner question 1*). The OpenAI model is a setting, chosen when it is built.
 - **Privacy (RT-08).** The page says, before the first run, that the description and any campaign
-  being revised are sent to Anthropic, which keeps them for up to 30 days for this model.
+  being revised are sent to the provider in use, Anthropic or OpenAI. It states that provider's
+  retention terms, which for Anthropic's model above is up to 30 days. OpenAI's are to be checked
+  when it is built.
 - **Playing** *(owner ruling, 2026-12-26)*. The page has a plain play view that starts and plays
   the member's campaign through the same play operations. This repository has no other web player
   for game-api packs.
@@ -200,6 +205,5 @@ Exact schemas and routes (the contract), slicing, the page's look, and the deplo
 
 ## Owner questions
 
-1. **Which providers, and which model?** Recommendation: Anthropic only for the first release, on
-   the owner's account and with members' keys, on `claude-opus-5-6`.
+1. **Which Claude model?** Recommendation: `claude-opus-5-6`.
 2. **How many tries?** Recommendation: three.

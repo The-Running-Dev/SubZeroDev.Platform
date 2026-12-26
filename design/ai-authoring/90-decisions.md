@@ -92,3 +92,16 @@ Context: the reachability search stops at a limit and can leave an ending unprov
 Chosen: fail, and the story is made simpler.
 Rejected: passing when nothing is proven unreachable, which can publish an ending no player reaches.
 Reversibility: cheap
+
+### 2026-12-26 — Owner ruling: two providers, Anthropic and OpenAI
+Context: which providers the first release supports, on the owner's account and with members' keys.
+Chosen: OpenAI as the second provider. Read as: for members' own keys, with the owner's account
+staying on Anthropic.
+Rejected: Anthropic only. Google Gemini. Any OpenAI-style endpoint, which has more to secure.
+Reversibility: cheap
+
+### 2026-12-26 — OpenAI's C# SDK for members' OpenAI keys
+Context: a new dependency needs its alternatives recorded.
+Chosen: the official `OpenAI` package, when building is approved.
+Rejected: hand-written HTTP calls. A multi-provider abstraction library, more than two calls need.
+Reversibility: cheap
