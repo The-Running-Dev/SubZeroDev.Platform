@@ -46,6 +46,12 @@ volumes:
 networks:
   authoring-ingress:
     name: authoring-ingress
+    ipam:
+      config:
+        - subnet: 10.213.85.0/28
   authoring-data:
     name: authoring-data
     internal: true
+    ipam:
+      config:
+        - subnet: 10.213.86.0/28

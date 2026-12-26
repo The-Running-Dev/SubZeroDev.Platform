@@ -140,11 +140,18 @@ networks:
     external: true
   game-api-data:
     external: true
-  # game-service and the check workload alone.
+  # game-service and the check workload alone. These two name their subnet: the host's default
+  # address pools are full, so a network that asks Docker for one is refused and the deploy fails.
   game-api-check:
     internal: true
+    ipam:
+      config:
+        - subnet: 10.213.83.0/28
   # Where the authoring stack (deploy/authoring) reaches game-service. Made here, so that this stack
   # deploys whether or not that one exists.
   game-api-authoring:
     name: game-api-authoring
     internal: true
+    ipam:
+      config:
+        - subnet: 10.213.84.0/28
