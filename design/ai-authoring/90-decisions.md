@@ -235,3 +235,22 @@ the pack's visibility, so the pack's players see it once it is current.
 Rejected: refusing it (`campaign_added`), which kept every new campaign private until the member
 chose otherwise.
 Reversibility: cheap
+
+### 2026-12-26 — The format for a kind is served by game-service
+Context: the MCP server offers a schema, an example and notes, and the engine is in game-service.
+Chosen: `/authoring/format`, its examples tested against the same check that refuses packs.
+Rejected: files in the authoring service, a second copy of the engine's schema that could drift.
+Reversibility: cheap
+
+### 2026-12-26 — Asking for ids has an hourly limit too
+Context: the design limits runs, checks and publishes; each id request also stores rows.
+Chosen: 60 id requests a member an hour.
+Rejected: no limit, which lets one signed-in member grow the database without end.
+Reversibility: cheap
+
+### 2026-12-26 — The authoring service composes as Operated
+Context: a tool call needs a permission and a required audit, which the other profiles do not allow
+beside persistence.
+Chosen: `Operated`, with Platform's Audit module and one permission every signed-in member holds.
+Rejected: a hand-built MCP endpoint without Platform's gate.
+Reversibility: cheap

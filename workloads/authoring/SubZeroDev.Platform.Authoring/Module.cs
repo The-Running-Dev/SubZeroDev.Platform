@@ -17,6 +17,7 @@ internal sealed class AuthoringModule : IPlatformModule
     {
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IModuleMigrationSource, AuthoringMigrations>());
         services.TryAddSingleton<AuthoringStore>();
+        services.TryAddSingleton<HourlyLimits>();
         services.TryAddSingleton<CandidateService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBackgroundWork, CandidateSweep>());
     }

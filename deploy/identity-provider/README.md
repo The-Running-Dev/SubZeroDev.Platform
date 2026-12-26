@@ -87,6 +87,7 @@ The production values, which differ from the test defaults in `workloads/identit
 | `IDP_GAME_AUDIENCE` | `https://game-api.subzerodev.com/`, which `GAME_API_TOKEN_AUDIENCE` in `deploy/game-api`'s var-file must equal; both realms use it (members' `game-cli`, operators' `game-owner`) |
 | `IDP_ADVENTURES_REDIRECT` | `https://adventures-api.subzerodev.com/api/auth/members/callback` |
 | `IDP_ADVENTURES_AUDIENCE` | `https://adventures-api.subzerodev.com/` |
+| `IDP_AUTHORING_AUDIENCE` | `https://authoring.subzerodev.com/`, which the authoring service requires in an AI client's token; members' `authoring-assistant` only |
 
 `IDP_GAME_CLI_REDIRECT` keeps its loopback default in both realms. The event expiries keep their test values while
 event retention is undecided.

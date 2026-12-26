@@ -21,7 +21,7 @@ internal sealed record Reply(int Status, JsonObject Body)
 
 /// <summary>Mints ids, holds candidates and publishes them (design, "Checks and publishing").</summary>
 internal sealed class CandidateService(
-    AuthoringStore store, IGameService game, CandidateOptions limits, IClock clock)
+    AuthoringStore store, IGameService game, CandidateOptions limits, HourlyLimits hourly, IClock clock)
 {
     public const int MaxMint = 20;
 
@@ -34,10 +34,33 @@ internal sealed class CandidateService(
         return ids;
     }
 
+    /// <summary>Mints ids an author asked for, within the hourly limit. A check mints its own pack id
+    /// outside it, having a limit of its own.</summary>
+    public async Task<Reply> NewIdsAsync(Member member, int count, CancellationToken cancellationToken)
+    {
+        if (count is < 1 or > MaxMint)
+        {
+            return Reply.Refusal(400, "request_malformed");
+        }
+
+        if (!await store.TryUseAsync(member, "ids", hourly.IdRequests, Now, cancellationToken).ConfigureAwait(false))
+        {
+            return HourlyLimit();
+        }
+
+        var ids = await MintAsync(member, count, cancellationToken).ConfigureAwait(false);
+        return new Reply(200, new JsonObject { ["ids"] = new JsonArray([.. ids.Select(id => (JsonNode)id)]) });
+    }
+
     /// <summary>Sets the pack's id and next version, has game-service check it, and stores those
     /// bytes. The author supplies neither.</summary>
     public async Task<Reply> CheckAsync(Member member, JsonObject authored, Revises? revises, CancellationToken cancellationToken)
     {
+        if (!await store.TryUseAsync(member, "check", hourly.Checks, Now, cancellationToken).ConfigureAwait(false))
+        {
+            return HourlyLimit();
+        }
+
         var pack = (JsonObject)authored.DeepClone();
         var held = new HashSet<string>(StringComparer.Ordinal);
         string packId;
@@ -127,6 +150,12 @@ internal sealed class CandidateService(
                 : Reply.Refusal(410, "candidate_expired");
         }
 
+        // Sending again to resolve a lost answer is not a new publish.
+        if (!unresolved && !await store.TryUseAsync(member, "publish", hourly.Publishes, Now, cancellationToken).ConfigureAwait(false))
+        {
+            return HourlyLimit();
+        }
+
         await store.RecordAsync(member, candidate, Outcomes.Unknown, null, Now, cancellationToken).ConfigureAwait(false);
         var answer = await game.PostAsync(member, "/authoring/publish", Wrap(candidate.Pack, candidate.Expect), cancellationToken)
             .ConfigureAwait(false);
@@ -180,6 +209,8 @@ internal sealed class CandidateService(
     }
 
     private long Now => clock.UtcNow.ToUnixTimeSeconds();
+
+    private static Reply HourlyLimit() => Reply.Refusal(429, "hourly_limit");
 
     private static Reply Unknown() => Reply.Refusal(404, "unknown_candidate");
 

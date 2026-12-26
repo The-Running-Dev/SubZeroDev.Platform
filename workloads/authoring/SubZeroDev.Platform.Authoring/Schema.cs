@@ -9,7 +9,7 @@ internal sealed class AuthoringMigrations : IModuleMigrationSource
 {
     public ModuleName Module { get; } = new("Authoring");
 
-    public IReadOnlyList<IModuleMigration> Migrations { get; } = [new CreateCandidates()];
+    public IReadOnlyList<IModuleMigration> Migrations { get; } = [new CreateCandidates(), new CreateUsage()];
 
     private sealed class CreateCandidates : IModuleMigration
     {
@@ -59,6 +59,28 @@ internal sealed class AuthoringMigrations : IModuleMigrationSource
                     answer TEXT NULL,
                     created_at BIGINT NOT NULL
                 );
+                """;
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private sealed class CreateUsage : IModuleMigration
+    {
+        public string Name => "0002_CreateUsage";
+
+        public async Task ApplyAsync(DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken)
+        {
+            var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                CREATE TABLE authoring_usage (
+                    tenant TEXT NOT NULL,
+                    issuer TEXT NOT NULL,
+                    subject TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    used_at BIGINT NOT NULL
+                );
+                CREATE INDEX authoring_usage_member ON authoring_usage (tenant, issuer, subject, kind, used_at);
                 """;
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
