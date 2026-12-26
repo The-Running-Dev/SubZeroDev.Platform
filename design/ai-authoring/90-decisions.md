@@ -192,3 +192,10 @@ Context: the design requires a tenant on an authoring assertion and names no cla
 Chosen: `tid`, compared with the one tenant game-service serves.
 Rejected: a setting for the expected tenant, which could disagree with the store's.
 Reversibility: cheap
+
+### 2026-12-26 — The check workload is game-service's image with another entry point
+Context: the design builds it from game-service's engine and check code.
+Chosen: one codebase and image; each candidate is a forked process.
+Rejected: a separate package, which would pin a second copy of the engine that could differ from the
+one that publishes. Worker threads, which do not contain a memory overrun.
+Reversibility: cheap

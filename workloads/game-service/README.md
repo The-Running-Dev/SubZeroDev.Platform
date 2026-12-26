@@ -74,6 +74,14 @@ signs nothing, so an operation request sent through it is refused the same way a
 probes work end to end. In `Terminate` it authenticates the caller's bearer token against an
 issuer's pinned keys and signs the assertion for the workload (below).
 
+## The check workload
+
+`npm run start:check` runs the playability check for AI authoring
+([the design](../../design/ai-authoring/10-design.md)) as its own process, from the same image. It
+takes `POST /check` and `GET /livez` on `127.0.0.1:8081`, holds no database or key, and verifies no
+caller, so its deployment must let only game-service reach it. Its settings and their defaults are
+in `src/check-main.ts`.
+
 ## Member routes (G5)
 
 Every one takes a verified principal assertion, as above, and acts on the caller alone. None is a
