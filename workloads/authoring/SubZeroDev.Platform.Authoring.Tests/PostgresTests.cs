@@ -39,4 +39,28 @@ public sealed class PostgresTests
         Assert.Equal(404, gone.Status);
         Assert.Equal(first.Body.ToJsonString(), again.Body.ToJsonString());
     }
+
+    /// <summary>Scenario A7: the database the deployment uses serializes reservations.</summary>
+    [Fact]
+    public async Task Concurrent_reservations_never_pass_a_cap()
+    {
+        var connection = Environment.GetEnvironmentVariable("AUTHORING_TEST_POSTGRES");
+        await using var container = connection is null ? new PostgreSqlBuilder("postgres:16-alpine").Build() : null;
+        if (container is not null)
+        {
+            await container.StartAsync();
+            connection = container.GetConnectionString();
+        }
+
+        await using var harness = await Harness.StartAsync(postgres: connection);
+        // New each run: a named server keeps its rows. The total cap is out of reach for that reason.
+        var member = Author with { Subject = Guid.NewGuid().ToString("N") };
+
+        await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => harness.Store.AttemptsAsync("warm", CancellationToken.None)));
+        var reservations = await Task.WhenAll(Enumerable.Range(0, 40).Select(_ => harness.Store.ReserveAsync(
+            member, Guid.NewGuid().ToString("N"), 100, 3, 500, long.MaxValue, CancellationToken.None)));
+
+        Assert.Equal(5, reservations.Count(reservation => reservation.Number is not null));
+        Assert.All(reservations.Where(r => r.Number is null), r => Assert.Equal("member_cap", r.Refusal));
+    }
 }

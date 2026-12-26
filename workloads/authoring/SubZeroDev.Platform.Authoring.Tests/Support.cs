@@ -19,12 +19,16 @@ internal sealed class FakeGame : IGameService
 
     public GameAnswer? Read { get; set; }
 
+    /// <summary>Answers for check, in order; a passing one once the queue is empty.</summary>
+    public Queue<GameAnswer> Checks { get; } = new();
+
     public Task<GameAnswer?> PostAsync(Member member, string path, string body, CancellationToken cancellationToken)
     {
         Calls.Add((member, path, body));
         return Task.FromResult(path switch
         {
-            "/authoring/check" => Answer(200, """{"passed":true,"findings":[]}"""),
+            "/authoring/check" => Checks.Count > 0 ? Checks.Dequeue() : Answer(200, """{"passed":true,"findings":[]}"""),
+            "/authoring/format" => Answer(200, """{"kindId":"story-graph","notes":[]}"""),
             "/authoring/publish" => Publishes.Count > 0 ? Publishes.Dequeue() : Receipt,
             "/authoring/publication" => Answer(200, """{"state":"live"}"""),
             _ => Read,
@@ -62,8 +66,11 @@ internal sealed class Harness : IAsyncDisposable
 
     public FakeClock Clock => host.Clock;
 
+    public RunService Runs => host.Services.GetRequiredService<RunService>();
+
     /// <param name="postgres">A PostgreSQL connection string; SQLite when null.</param>
-    public static async Task<Harness> StartAsync(CandidateOptions? limits = null, string? postgres = null)
+    public static async Task<Harness> StartAsync(
+        CandidateOptions? limits = null, string? postgres = null, IModelProvider? model = null, GenerationOptions? generation = null)
     {
         var game = new FakeGame();
         var chosen = limits ?? new CandidateOptions();
@@ -75,6 +82,12 @@ internal sealed class Harness : IAsyncDisposable
             {
                 services.AddSingleton<IGameService>(game);
                 services.AddSingleton(chosen);
+                services.AddSingleton(generation ?? new GenerationOptions());
+                if (model is not null)
+                {
+                    services.AddSingleton(model);
+                }
+
                 new AuthoringModule().Register(services);
             })
             .StartAsync(CancellationToken.None);

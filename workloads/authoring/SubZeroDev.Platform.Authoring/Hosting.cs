@@ -60,6 +60,16 @@ internal static class AuthoringHosting
             provider.GetRequiredService<GameServiceOptions>(),
             provider.GetRequiredService<TimeProvider>()));
 
+        var generation = configuration.GetSection("Authoring:Generation").Get<GenerationOptions>() ?? new GenerationOptions();
+        services.AddSingleton(generation);
+        if (!string.IsNullOrWhiteSpace(generation.AnthropicApiKeyPath))
+        {
+            var apiKey = File.ReadAllText(generation.AnthropicApiKeyPath).Trim();
+            services.AddSingleton<IModelProvider>(AnthropicModelProvider.Create(apiKey, generation.RequestTimeout));
+        }
+
+        services.AddHostedService<RunWorker>();
+
         services.AddSingleton<IPlatformModule, IdentityModule>();
         services.AddSingleton<IPlatformModule, McpModule>();
         services.AddSingleton(new McpOptions { ExposedTools = AuthoringTools.Names });

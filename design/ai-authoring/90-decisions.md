@@ -254,3 +254,28 @@ beside persistence.
 Chosen: `Operated`, with Platform's Audit module and one permission every signed-in member holds.
 Rejected: a hand-built MCP endpoint without Platform's gate.
 Reversibility: cheap
+
+### 2026-12-26 — Anthropic's official C# SDK
+Context: the owner ruled that the official SDKs are used.
+Chosen: the `Anthropic` package, streamed, with its retries off.
+Rejected: raw HTTP.
+Reversibility: cheap
+
+### 2026-12-26 — A run is given its campaign kind
+Context: the format sent to the model is one kind's; all three together are several times larger and
+are paid for on every try.
+Chosen: the caller names the kind. The page decides how the member picks it.
+Rejected: sending every kind and letting the model choose.
+Reversibility: cheap
+
+### 2026-12-26 — One worker process runs generations
+Context: recovery settles every open request as lost, which is only true if no other process sent it.
+Chosen: one instance of the authoring service until the leases of S10.
+Rejected: leases now, which S10 builds with cancellation.
+Reversibility: cheap
+
+### 2026-12-26 — A rejected request ends the run
+Context: a request the provider rejects is not billed, and sending it again is unlikely to differ.
+Chosen: end the run with `provider_rejected`, or `provider_busy` for a rate limit.
+Rejected: spending the run's other tries on it.
+Reversibility: cheap
