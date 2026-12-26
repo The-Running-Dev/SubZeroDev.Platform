@@ -86,8 +86,9 @@ services:
       GAME_SERVICE_IMPORT_SOURCE: ${GAME_API_IMPORT_SOURCE:-}
       GAME_SERVICE_IMPORT_MANIFEST_URL: ${GAME_API_IMPORT_MANIFEST_URL:-}
       GAME_SERVICE_IMPORT_INTERVAL_SECONDS: ${GAME_API_IMPORT_INTERVAL_SECONDS:-}
-      # AI authoring (design/ai-authoring): the authoring service's trust set. All optional: with
-      # none, no authoring request verifies.
+      # AI authoring (design/ai-authoring): the check workload, and the authoring service's trust
+      # set. All optional: with none, no authoring request verifies.
+      GAME_SERVICE_CHECK_URL: http://game-check:8081
       GAME_SERVICE_AUTHORING_ISSUER: ${GAME_API_AUTHORING_ISSUER:-}
       GAME_SERVICE_AUTHORING_AUDIENCE: ${GAME_API_AUTHORING_AUDIENCE:-}
       GAME_SERVICE_AUTHORING_KEY_ID: ${GAME_API_AUTHORING_KEY_ID:-}
@@ -104,6 +105,30 @@ services:
     networks:
       - default
       - game-api-data
+      - game-api-check
+      - game-api-authoring
+
+  # The playability check: game-service's image run as another program, with no database, no key and
+  # no route off the host. Its limits keep a search from taking what play needs.
+  game-check:
+    image: ${GAME_SERVICE_IMAGE:?Set GAME_SERVICE_IMAGE}
+    restart: unless-stopped
+    entrypoint: [node_modules/.bin/tsx, src/check-main.ts]
+    environment:
+      GAME_CHECK_HOST: 0.0.0.0
+      GAME_CHECK_MEMORY_LIMIT_MB: ${GAME_API_CHECK_WORKER_MEMORY_MB:-2048}
+    mem_limit: ${GAME_API_CHECK_MEMORY_LIMIT:-2560m}
+    cpus: ${GAME_API_CHECK_CPUS:-1}
+    read_only: true
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=0700
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+    networks:
+      - game-api-check
 
 volumes:
   game-edge-logs:
@@ -115,3 +140,18 @@ networks:
     external: true
   game-api-data:
     external: true
+  # game-service and the check workload alone. These two name their subnet: the host's default
+  # address pools are full, so a network that asks Docker for one is refused and the deploy fails.
+  game-api-check:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.213.83.0/28
+  # Where the authoring stack (deploy/authoring) reaches game-service. Made here, so that this stack
+  # deploys whether or not that one exists.
+  game-api-authoring:
+    name: game-api-authoring
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.213.84.0/28

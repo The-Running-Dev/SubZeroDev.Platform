@@ -333,3 +333,9 @@ Chosen: Cloudflare's tunnel to the service, forwarded headers trusted from it. S
 per-member hourly limits are the service's own. Anonymous requests have no limit of ours.
 Rejected: teaching the edge to pass these headers, a change to a contract game-api also runs.
 Reversibility: cheap
+
+### 2026-12-26 — New networks on the host name their own subnets
+Context: game-api's deploy failed because the host's default Docker address pools are full.
+Chosen: every new network in these stacks names a /28 from 10.213.83 to 10.213.87.
+Rejected: taking the check workload back out; widening the host's pools, a change to every stack on it.
+Reversibility: cheap

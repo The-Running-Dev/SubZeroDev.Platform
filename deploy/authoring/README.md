@@ -4,8 +4,7 @@ The authoring service at `authoring.subzerodev.com`
 ([`workloads/authoring`](../../workloads/authoring/README.md)), with its own Postgres and tunnel
 connector. Run everything through `./deploy/tofu.ps1 authoring <command>`.
 
-**Not ready to apply.** game-api's deploy failed on 2026-12-26 with the check workload and the
-`game-api-authoring` network in its stack, so both were taken out. They go back first. The tunnel reaches the service directly, with no Platform edge
+**Not applied yet.** The tunnel reaches the service directly, with no Platform edge
 ([`design/ai-authoring/90-decisions.md`](../../design/ai-authoring/90-decisions.md)).
 
 ## Before the first apply

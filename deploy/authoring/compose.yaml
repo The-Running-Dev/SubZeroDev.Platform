@@ -69,3 +69,9 @@ networks:
   # Created by deploy/game-api's deployed stack, where game-service is.
   game-api-authoring:
     external: true
+  # Outbound only. It names its subnet, as every new network on this host must: the default
+  # address pools are full.
+  default:
+    ipam:
+      config:
+        - subnet: 10.213.87.0/28
