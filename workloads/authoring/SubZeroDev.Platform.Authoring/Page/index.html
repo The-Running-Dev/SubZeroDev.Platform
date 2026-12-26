@@ -19,10 +19,18 @@
   <div id="signed-in" hidden>
     <form id="describe">
       <h2>Describe it</h2>
-      <p class="notice">Your description, and any campaign you are revising, are sent to Anthropic,
-        which writes the campaign. Anthropic deletes what is sent within 30 days. Anything its safety
-        systems flag it may keep for up to 2 years. A private campaign is hidden from other members,
-        not from the provider.</p>
+      <label>Who writes it
+        <select id="own-key"><option value="">The platform, with Anthropic</option></select>
+      </label>
+      <p class="notice" data-provider="anthropic">Your description, and any campaign you are revising,
+        are sent to Anthropic, which writes the campaign. Anthropic deletes what is sent within 30
+        days. Anything its safety systems flag it may keep for up to 2 years. A private campaign is
+        hidden from other members, not from the provider.</p>
+      <p class="notice" data-provider="openai" hidden>Your description, and any campaign you are
+        revising, are sent to OpenAI, which writes the campaign. OpenAI keeps abuse monitoring logs of
+        what is sent for up to 30 days, longer where law or safety requires it, and does not train on
+        it unless your account opts in. A private campaign is hidden from other members, not from the
+        provider.</p>
       <label>Start from
         <select id="revises"><option value="">A new campaign</option></select>
       </label>
@@ -54,6 +62,22 @@
     <section>
       <h2>Your campaigns</h2>
       <ul id="campaigns"></ul>
+    </section>
+
+    <section id="keys" hidden>
+      <h2>Your own API key</h2>
+      <p>With your own key you pay your provider, and the platform's monthly budget does not apply.
+        The key is stored encrypted and is never shown again.</p>
+      <ul id="key-list"></ul>
+      <form id="add-key">
+        <label>Provider
+          <select id="key-provider"><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option></select>
+        </label>
+        <label>Key
+          <input id="key-value" type="password" autocomplete="off" required minlength="10" maxlength="500">
+        </label>
+        <button type="submit">Save key</button>
+      </form>
     </section>
 
     <section id="play" hidden>

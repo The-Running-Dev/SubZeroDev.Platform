@@ -7,7 +7,7 @@ using SubZeroDev.Platform.Abstractions;
 namespace SubZeroDev.Platform.Authoring;
 
 /// <summary>What a member asks the platform to write.</summary>
-internal sealed record RunRequest(string Description, string Kind, Revises? Revises);
+internal sealed record RunRequest(string Description, string Kind, Revises? Revises, string? OwnKey = null);
 
 /// <summary>Generation the platform pays for: a stored run that asks the model, checks what it wrote,
 /// repairs it within three tries, and publishes (design, "The web page's generation").</summary>
@@ -17,6 +17,9 @@ internal sealed class RunService(
     IGameService game,
     IEnumerable<IModelProvider> providers,
     GenerationOptions options,
+    KeyService keys,
+    IMemberModelProviders memberProviders,
+    MemberKeyOptions memberKeys,
     HourlyLimits hourly,
     IClock clock)
 {
@@ -41,7 +44,20 @@ internal sealed class RunService(
             return Reply.Refusal(400, "request_malformed");
         }
 
-        if (provider is null || !options.Prices.ContainsKey(options.Model))
+        // Who pays is fixed here, with the key's version. Nothing later falls back to another.
+        KeyUse? key = null;
+        if (request.OwnKey is { } own)
+        {
+            var stored = (await keys.ListAsync(member, cancellationToken).ConfigureAwait(false))
+                .SingleOrDefault(entry => entry.Provider == own);
+            if (stored is null || !keys.Available)
+            {
+                return Reply.Refusal(409, "no_key");
+            }
+
+            key = new KeyUse(own, stored.Version);
+        }
+        else if (provider is null || !options.Prices.ContainsKey(options.Model))
         {
             return Reply.Refusal(503, "generation_unavailable");
         }
@@ -94,6 +110,7 @@ internal sealed class RunService(
                 System = Prompt(format.Body),
                 Turns = [ModelTurn.User(ask.ToString())],
                 Revises = request.Revises,
+                Key = key,
             },
             Now,
             Now);
@@ -189,23 +206,45 @@ internal sealed class RunService(
 
     private async Task<Run> GenerateAsync(Run run, CancellationToken cancellationToken)
     {
-        if (provider is null || !options.Prices.TryGetValue(options.Model, out var price))
+        IModelProvider sender;
+        var model = options.Model;
+        ModelPrice price;
+        if (run.Detail.Key is { } use)
+        {
+            var (apiKey, refusal) = await keys.OpenAsync(run.Member, use, cancellationToken).ConfigureAwait(false);
+            if (apiKey is null)
+            {
+                return Fail(run, refusal!);
+            }
+
+            sender = memberProviders.For(use.Provider, apiKey);
+            model = use.Provider == Providers.OpenAi ? memberKeys.OpenAiModel : options.Model;
+            // The member pays their provider: nothing is held and no cap applies.
+            price = new ModelPrice();
+        }
+        else if (provider is not null && options.Prices.TryGetValue(model, out var listed))
+        {
+            sender = provider;
+            price = listed;
+        }
+        else
         {
             return Fail(run, "generation_unavailable");
         }
 
-        var request = new ModelRequest(options.Model, run.Detail.System, run.Detail.Turns, options.MaxTokens);
+        var request = new ModelRequest(model, run.Detail.System, run.Detail.Turns, options.MaxTokens);
         var inputBound = Encoding.UTF8.GetByteCount(request.System)
             + request.Turns.Sum(turn => (long)Encoding.UTF8.GetByteCount(turn.Text)) + InputAllowance;
         // Millionths of a dollar: a price per million tokens is that many per token.
         var hold = Cost(price, inputBound, request.MaxTokens);
+        var platform = run.Detail.Key is null;
         var reserved = await store.ReserveAsync(
             run.Member,
             run.Id,
             hold,
             Tries,
-            options.IsOwner(run.Member) ? null : (long)(options.MemberMonthlyDollars * 1_000_000),
-            (long)(options.TotalMonthlyDollars * 1_000_000),
+            platform && !options.IsOwner(run.Member) ? (long)(options.MemberMonthlyDollars * 1_000_000) : null,
+            platform ? (long)(options.TotalMonthlyDollars * 1_000_000) : long.MaxValue,
             cancellationToken).ConfigureAwait(false);
         if (reserved.Number is not { } number)
         {
@@ -213,7 +252,7 @@ internal sealed class RunService(
         }
 
         await store.MarkSentAsync(run.Id, number, cancellationToken).ConfigureAwait(false);
-        var outcome = await provider.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        var outcome = await sender.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
         // The money is spent whether or not anyone is still waiting.
         long? cost = outcome switch
@@ -230,6 +269,7 @@ internal sealed class RunService(
             ModelOutcome.Answered answered => Read(run, answered),
             ModelOutcome.Refused => Fail(run, "model_refused"),
             ModelOutcome.Rejected { Status: 429 } => Fail(run, "provider_busy"),
+            ModelOutcome.Rejected { Status: 401 or 403 } when !platform => Fail(run, "key_rejected"),
             ModelOutcome.Rejected => Fail(run, "provider_rejected"),
             // Another try, with its own reservation.
             _ => Wait(run, TimeSpan.FromSeconds(30)),

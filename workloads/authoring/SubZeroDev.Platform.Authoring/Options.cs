@@ -100,6 +100,17 @@ internal sealed class GenerationOptions
     public bool IsOwner(Member member) => member.Issuer == OwnerIssuer && member.Subject == OwnerSubject;
 }
 
+/// <summary>Members' own keys (design, "Members' own keys").</summary>
+internal sealed class MemberKeyOptions
+{
+    /// <summary>A file holding the secret keys are encrypted under, at least 32 bytes. Without one no
+    /// member key is taken.</summary>
+    public string SecretPath { get; set; } = "";
+
+    /// <summary>The model a member's OpenAI key is used with.</summary>
+    public string OpenAiModel { get; set; } = "gpt-6.1-terra";
+}
+
 /// <summary>Where the MCP server is reached from outside, as an AI client is told it.</summary>
 internal sealed class McpServerSettings
 {

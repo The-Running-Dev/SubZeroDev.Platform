@@ -81,6 +81,13 @@ internal static class AuthoringHosting
             services.AddSingleton<IModelProvider>(AnthropicModelProvider.Create(apiKey, generation.RequestTimeout));
         }
 
+        var memberKeys = configuration.GetSection("Authoring:MemberKeys").Get<MemberKeyOptions>() ?? new MemberKeyOptions();
+        services.AddSingleton(memberKeys);
+        if (!string.IsNullOrWhiteSpace(memberKeys.SecretPath))
+        {
+            services.AddSingleton(KeyVault.Open(memberKeys.SecretPath));
+        }
+
         services.AddHostedService<RunWorker>();
 
         services.AddSingleton<IPlatformModule, IdentityModule>();

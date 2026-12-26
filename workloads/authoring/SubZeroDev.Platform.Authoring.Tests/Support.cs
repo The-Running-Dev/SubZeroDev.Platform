@@ -68,9 +68,12 @@ internal sealed class Harness : IAsyncDisposable
 
     public RunService Runs => host.Services.GetRequiredService<RunService>();
 
+    public KeyService Keys => host.Services.GetRequiredService<KeyService>();
+
     /// <param name="postgres">A PostgreSQL connection string; SQLite when null.</param>
     public static async Task<Harness> StartAsync(
-        CandidateOptions? limits = null, string? postgres = null, IModelProvider? model = null, GenerationOptions? generation = null)
+        CandidateOptions? limits = null, string? postgres = null, IModelProvider? model = null, GenerationOptions? generation = null,
+        IMemberModelProviders? memberModels = null)
     {
         var game = new FakeGame();
         var chosen = limits ?? new CandidateOptions();
@@ -83,6 +86,12 @@ internal sealed class Harness : IAsyncDisposable
                 services.AddSingleton<IGameService>(game);
                 services.AddSingleton(chosen);
                 services.AddSingleton(generation ?? new GenerationOptions());
+                services.AddSingleton(new KeyVault(new byte[32]));
+                if (memberModels is not null)
+                {
+                    services.AddSingleton(memberModels);
+                }
+
                 if (model is not null)
                 {
                     services.AddSingleton(model);

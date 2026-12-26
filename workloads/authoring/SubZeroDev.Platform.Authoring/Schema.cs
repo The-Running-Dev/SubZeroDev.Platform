@@ -9,7 +9,7 @@ internal sealed class AuthoringMigrations : IModuleMigrationSource
 {
     public ModuleName Module { get; } = new("Authoring");
 
-    public IReadOnlyList<IModuleMigration> Migrations { get; } = [new CreateCandidates(), new CreateUsage(), new CreateRuns()];
+    public IReadOnlyList<IModuleMigration> Migrations { get; } = [new CreateCandidates(), new CreateUsage(), new CreateRuns(), new CreateKeys()];
 
     private sealed class CreateCandidates : IModuleMigration
     {
@@ -122,6 +122,30 @@ internal sealed class AuthoringMigrations : IModuleMigrationSource
                     PRIMARY KEY (run_id, number)
                 );
                 CREATE INDEX authoring_attempt_month ON authoring_attempt (month, tenant, issuer, subject);
+                """;
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private sealed class CreateKeys : IModuleMigration
+    {
+        public string Name => "0004_CreateKeys";
+
+        public async Task ApplyAsync(DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken)
+        {
+            var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                CREATE TABLE authoring_key (
+                    tenant TEXT NOT NULL,
+                    issuer TEXT NOT NULL,
+                    subject TEXT NOT NULL,
+                    provider TEXT NOT NULL,
+                    version TEXT NOT NULL,
+                    sealed_key TEXT NOT NULL,
+                    created_at BIGINT NOT NULL,
+                    PRIMARY KEY (tenant, issuer, subject, provider)
+                );
                 """;
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
