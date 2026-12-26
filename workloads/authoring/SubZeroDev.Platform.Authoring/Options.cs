@@ -56,6 +56,48 @@ internal sealed class HourlyLimits
 
     /// <summary>Calls that mint ids, each for up to <see cref="CandidateService.MaxMint"/>.</summary>
     public int IdRequests { get; set; } = 60;
+
+    /// <summary>Generation runs started.</summary>
+    public int Runs { get; set; } = 5;
+}
+
+/// <summary>A model's list price, in dollars per million tokens. A model with none cannot be
+/// called.</summary>
+internal sealed class ModelPrice
+{
+    public decimal Input { get; set; }
+
+    public decimal Output { get; set; }
+}
+
+/// <summary>Generation the platform pays for (design, "Money").</summary>
+internal sealed class GenerationOptions
+{
+    /// <summary>A file holding the owner's API key. Without one there is no generation.</summary>
+    public string AnthropicApiKeyPath { get; set; } = "";
+
+    public string Model { get; set; } = "claude-sonnet-5-6";
+
+    /// <summary>The output limit, which includes thinking.</summary>
+    public int MaxTokens { get; set; } = 64_000;
+
+    public TimeSpan RequestTimeout { get; set; } = TimeSpan.FromMinutes(20);
+
+    public Dictionary<string, ModelPrice> Prices { get; set; } = new(StringComparer.Ordinal)
+    {
+        ["claude-sonnet-5-6"] = new ModelPrice { Input = 2, Output = 10 },
+    };
+
+    public decimal MemberMonthlyDollars { get; set; } = 10;
+
+    public decimal TotalMonthlyDollars { get; set; } = 50;
+
+    /// <summary>The platform owner, who has no per-member cap and counts toward the total.</summary>
+    public string OwnerIssuer { get; set; } = "";
+
+    public string OwnerSubject { get; set; } = "";
+
+    public bool IsOwner(Member member) => member.Issuer == OwnerIssuer && member.Subject == OwnerSubject;
 }
 
 /// <summary>Where the MCP server is reached from outside, as an AI client is told it.</summary>
