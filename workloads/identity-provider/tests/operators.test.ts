@@ -73,35 +73,35 @@ describe.skipIf(!ops || !members)("the operators realm", () => {
     expect(again.tokens, describeWalk(again)).toBeUndefined();
   });
 
-  it("an invited operator signs in to the licensing server with a passkey: the operators issuer, the operator's subject, openid only and no address", async () => {
-    const licensingRedirect = (env.def.clients.find((c) => c.clientId === "licensing")!["redirectUris"] as string[])[0]!;
-    expect(licensingRedirect).toBe("https://licensing.subzerodev.com/sign-in/callback");
-    const secret = await clientSecret(env, "licensing");
-    const w = await walk(env, "licensing", operator.username, { passkey: operator.passkey, client: { secret, redirect: licensingRedirect } });
+  it.each(["licensing", "workflows"])("an invited operator signs in to the %s server with a passkey: the operators issuer, the operator's subject, openid only and no address", async (client) => {
+    const serverRedirect = (env.def.clients.find((c) => c.clientId === client)!["redirectUris"] as string[])[0]!;
+    expect(serverRedirect).toBe(`https://${client}.subzerodev.com/sign-in/callback`);
+    const secret = await clientSecret(env, client);
+    const w = await walk(env, client, operator.username, { passkey: operator.passkey, client: { secret, redirect: serverRedirect } });
     expect(w.tokens, describeWalk(w)).toBeDefined();
     const id = decode(w.tokens!.id_token!).payload;
     expect(id["iss"]).toBe(env.issuer);
     expect(id["sub"]).toBe(operator.id);
     expect(id["email"]).toBeUndefined();
     const access = decode(w.tokens!.access_token).payload;
-    expect(access["azp"]).toBe("licensing");
+    expect(access["azp"]).toBe(client);
     expect(([] as unknown[]).concat(access["aud"] ?? [])).not.toContain(membersEnv.def.gameAudience);
     expect(String(access["scope"] ?? "").split(" ")).not.toContain("dashboard:read");
   });
 
-  it("the licensing client is refused without its secret, an offline session, a foreign redirect and the Dashboard's scope", async () => {
-    const licensingRedirect = (env.def.clients.find((c) => c.clientId === "licensing")!["redirectUris"] as string[])[0]!;
-    const secret = await clientSecret(env, "licensing");
-    const wrong = await walk(env, "licensing", operator.username, { passkey: operator.passkey, client: { secret: "not-the-secret", redirect: licensingRedirect } });
+  it.each(["licensing", "workflows"])("the %s client is refused without its secret, an offline session, a foreign redirect and the Dashboard's scope", async (client) => {
+    const serverRedirect = (env.def.clients.find((c) => c.clientId === client)!["redirectUris"] as string[])[0]!;
+    const secret = await clientSecret(env, client);
+    const wrong = await walk(env, client, operator.username, { passkey: operator.passkey, client: { secret: "not-the-secret", redirect: serverRedirect } });
     expect(wrong.tokens, describeWalk(wrong)).toBeUndefined();
     expect(wrong.status).toMatch(/exchange 401/);
-    const offline = await walk(env, "licensing", operator.username, { passkey: operator.passkey, client: { secret, redirect: licensingRedirect }, extra: { scope: "openid offline_access" } });
+    const offline = await walk(env, client, operator.username, { passkey: operator.passkey, client: { secret, redirect: serverRedirect }, extra: { scope: "openid offline_access" } });
     expect(offline.tokens, describeWalk(offline)).toBeUndefined();
     expect(offline.status).toMatch(/error=invalid_scope/);
-    const mcp = await walk(env, "licensing", operator.username, { passkey: operator.passkey, client: { secret, redirect: licensingRedirect }, extra: { scope: "openid dashboard:read" } });
+    const mcp = await walk(env, client, operator.username, { passkey: operator.passkey, client: { secret, redirect: serverRedirect }, extra: { scope: "openid dashboard:read" } });
     expect(mcp.tokens, describeWalk(mcp)).toBeUndefined();
     expect(mcp.status).toMatch(/error=invalid_scope/);
-    const elsewhere = await walk(env, "licensing", operator.username, { passkey: operator.passkey, client: { secret, redirect: "https://licensing.example.test/sign-in/callback" } });
+    const elsewhere = await walk(env, client, operator.username, { passkey: operator.passkey, client: { secret, redirect: `https://${client}.example.test/sign-in/callback` } });
     expect(elsewhere.tokens, describeWalk(elsewhere)).toBeUndefined();
   });
 
