@@ -5,8 +5,8 @@ Two packed npm tarballs, declared as `file:` dependencies in
 
 | Tarball | Built from |
 |---|---|
-| `subzerodev-service-contract-0.22.0.tgz` | `SubZeroDev.ServiceContract`, `npm pack` of `main` at [`7e4ac82`](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/commit/7e4ac821bad178f2110a9c576116b4031adb042e) ([ServiceContract #35](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/pull/35)); sha256 `ab9809b2e607c49b503e91af28d14bbf00c75edea02eea1a37ace37431770b74` |
-| `the-running-dev-game-engine-0.20.0.tgz` | `SubZeroDev.GameEngine` `0.20.0` release candidate, commit [`734f023`](https://github.com/The-Running-Dev/SubZeroDev.GameEngine/commit/734f02357274c7ffdb5e948cfbec4a415b0ad505), not yet published; publishing re-packs the tagged commit and re-verifies the digest (byte-identical to the copy vendored in `SubZeroDev.ServiceContract`); sha256 `1fae280269557efa913bf262be8531f60d90f0d001ecb7bf78c7c3f36ea4fbdb` |
+| `subzerodev-service-contract-0.23.0.tgz` | `SubZeroDev.ServiceContract`, `npm pack` of `main` at [`9274740`](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/commit/92747408ba3eb0cd906b07613a3ca9de2f65ada5) ([ServiceContract #36](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/pull/36)); sha256 `d8ffdd747bbd9bd5a033418c0cf93cd7db550d3aa05bba8d4ef169785535d39d` |
+| `the-running-dev-game-engine-0.21.0.tgz` | `SubZeroDev.GameEngine` `0.21.0` release candidate, commit [`bdb47ae`](https://github.com/The-Running-Dev/SubZeroDev.GameEngine/commit/bdb47aeef01e576d601f906a39ebfd1062a8a1c5), not yet published; publishing re-packs the tagged commit and re-verifies the digest (byte-identical to the copy vendored in `SubZeroDev.ServiceContract`); sha256 `ebbfacd40eac19de4d71e048eb3404dce8963f31abe8e8471d0c0867190af327` |
 
 **Neither package is published to a public registry yet**, so there is no registry to resolve either
 name from. The public npm scope is `@subzerodevelopment`
@@ -31,8 +31,12 @@ Both tarballs are replaced wholesale on a version bump — never edited in place
 schedule.** `compose()` asserts the loaded contract's recorded `engineVersion` against
 `ENGINE_VERSION`, resolved from whichever engine package is actually installed
 (`20-contract.md`, "the artifact cannot claim a version the resolved engine does not have").
-`SubZeroDev.ServiceContract` generates its `0.22.0` contract against the engine's `0.20.0`, so both
+`SubZeroDev.ServiceContract` generates its `0.23.0` contract against the engine's `0.21.0`, so both
 pins move together in this bump.
+
+**At `0.21.0` nothing this workload implements changes.** The release adds the engine's `check` and
+`check-mcp` commands, which this workload does not run. Contract `0.23.0` differs from `0.22.0` only
+in `engineVersion`.
 
 **At `0.20.0` sessions can be deleted.** `SessionRecordStore.delete` is a required port member, so
 both adapters implement it, conditional on `revision`, and the conformance checks cover it. Contract
@@ -100,7 +104,7 @@ changes (`revision`, `initialization`, profile `kindData`) landed in #353 and ar
 **The engine tarball is vendored before it is published.** The engine's release workflow runs
 this workload against the exact archive it is about to publish, so each version's archive is
 vendored as a release candidate first. Publishing re-packs the tagged commit and refuses unless the
-digest matches, so once published the vendored file is the published archive byte for byte. `0.20.0`
+digest matches, so once published the vendored file is the published archive byte for byte. `0.21.0`
 is vendored as a candidate and is not published yet. The contract tarball is still unpublished (above). Its digest is not reproducible across checkouts: the content contract's
 generated definition names carry a structure hash that differs between builds of the same commit,
 with identical bodies. The digest above is the pack of the merged commit, and is the identity.
