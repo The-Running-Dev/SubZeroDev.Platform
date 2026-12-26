@@ -96,3 +96,20 @@ S3's refusals and, in the activation lane:
 `preview-action`, `submit-action` and `resume-session`, with the member's own quota. The campaign,
 named or the session's, must be provided to the member by one of their own packs; otherwise the
 answer is the unrouted one. A session the member does not hold answers `unknown_session`.
+
+## S5 — the authoring service's candidates
+
+`workloads/authoring`. No HTTP route yet; the operations the MCP server and the page will call:
+
+| Operation | Answer |
+|---|---|
+| Mint | Up to 20 ids in the reserved format, recorded for the member |
+| Check (`pack`, or `pack` and the pack it revises with what the author was shown) | The check report, with `candidateId`, `packId`, `version`; or `id_not_minted` findings and no candidate |
+| Publish (`candidateId`) | game-service's receipt or refusal; `outcome_unknown`; `candidate_expired` |
+| State (`candidateId`) | game-service's publication state |
+
+- The service sets the pack id and version. A new pack is `1.0.0`; a revision raises the latest
+  version's last number past every version held.
+- A candidate id another member or tenant holds answers `unknown_candidate`, as one never issued.
+- `candidate_limit` and `candidate_store_full` refuse a check the quotas cannot take.
+- A publish with no readable answer is sent again, same bytes, on the next call, even past expiry.

@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.1" />
+    <PackageReference Include="Testcontainers.PostgreSql" Version="4.13.0" />
+    <PackageReference Include="SSH.NET" Version="2026.0.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SubZeroDev.Platform.Authoring\SubZeroDev.Platform.Authoring.csproj" />
+    <ProjectReference Include="..\..\..\src\SubZeroDev.Platform.Testing\SubZeroDev.Platform.Testing.csproj" />
+  </ItemGroup>
+
+  <!-- The workload is a web project, so referencing it copies its settings here, where every host a
+       test builds would pick them up. -->
+  <Target Name="RemoveWorkloadSettings" AfterTargets="Build;Publish">
+    <Delete Files="$(OutDir)appsettings.json" Condition="Exists('$(OutDir)appsettings.json')" />
+  </Target>
+
+</Project>
