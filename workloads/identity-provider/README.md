@@ -17,7 +17,7 @@ What this workload owns:
   (ES256 only), a username-only user profile, the passkey and recovery-code required actions, the
   browser flow, the stored-event settings, the session lifetimes, the mail server, and the clients.
 - `realm/operators.json`: the operators realm as code (see *The operators realm*). It follows
-  `members.json` in everything but its clients (`dashboard`, the licensing server's `licensing`, the assistants' `claude`,
+  `members.json` in everything but its clients (`dashboard`, the licensing server's `licensing`, the workflows server's `workflows`, the assistants' `claude`,
   `chatgpt` and `codex`, the unattended `n8n`, and the owner's `game-owner`), its one client
   scope, `dashboard:read`, and its email, which stays Keycloak's stock one.
 - `themes/subzerodev` and `keycloak.Dockerfile`: the email theme and the Keycloak image that carries
@@ -561,6 +561,11 @@ definition. After `npm run cli -- configure`, the owner reads the secret through
 enters it, with the issuer `https://id.subzerodev.com/realms/operators` and the client id `licensing`, on
 the licensing server's `/settings` page. The server matches the operator by the token's `sub`.
 
+`workflows` is how the owner signs in at `https://workflows.subzerodev.com` before its server lets them
+reach n8n (decided 2026-12-26). It is `licensing` with another fixed redirect,
+`https://workflows.subzerodev.com/sign-in/callback`. `deploy/identity-provider/workflows-client-session.json`
+creates it and saves its secret. It is not `n8n` below, which is a service account and signs nobody in.
+
 `game-owner` is how the owner reaches game-service (decided 2026-12-04, G4 S12). It is public,
 standard flow only, PKCE S256, asks no consent and holds no offline session, and its redirect is the
 loopback `IDP_GAME_CLI_REDIRECT`, as for members' `game-cli`. It is the only operators client whose
@@ -912,8 +917,8 @@ link asking for that one action.
 - an invited operator signs in to `dashboard` with a passkey. The ES256 token's `kid` is in the
   operators key set and not the members one, its `iss` is the operators issuer, its `sub` is the
   account's id, and it carries no game audience. The ID token carries no address;
-- an invited operator signs in to `licensing` with a passkey: the token's `iss` is the operators issuer,
-  its `sub` is the account's id, its `azp` is `licensing`, there is no address and no `dashboard:read`;
+- an invited operator signs in to `licensing`, and to `workflows`, with a passkey: the token's `iss` is the operators issuer,
+  its `sub` is the account's id, its `azp` is that client, there is no address and no `dashboard:read`;
   the client is refused without its secret, with `offline_access` or `dashboard:read` (`invalid_scope`)
   and from another redirect address;
 - a recovery code signs the operator in once; a foreign passkey and a wrong client secret are refused;

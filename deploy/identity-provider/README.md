@@ -319,6 +319,23 @@ Then `./deploy/tofu.ps1 identity-provider output -raw invite_api_secret` is the 
 `PLATFORM_INVITES_SECRET`. Its `PLATFORM_INVITES_URL` is `http://identity-invites:8080`, once its API has
 joined `identity-invites`.
 
+### The workflows client
+
+The operators client `workflows` (decided 2026-12-26) is created, and its secret read, by one more admin session:
+
+```powershell
+if (-not (Test-Path ~/.subzerodev/workflows.json)) { Set-Content ~/.subzerodev/workflows.json '{}' }
+& ../SubZeroDev.Automation/Invoke-AdminSession.ps1 -ConfigPath deploy/identity-provider/workflows-client-session.json
+```
+
+[`workflows-client-session.json`](workflows-client-session.json) opens the session, runs
+`npm run cli -- configure --realm operators` with the production values, and saves the secret as
+`sign_in_client_secret` in `~/.subzerodev/workflows.json`, where
+SubZeroDev.Workflows' `deploy/tofu.ps1` reads it. It then closes the session and checks that the hostname no
+longer answers. `configure` makes the whole operators realm match the definition, not this client alone. It
+reads the Resend key from `IDP_SMTP_PASSWORD`, else from `~/.subzerodev/resend-id-mail-smtp.key`. Both applies
+run with `-auto-approve`, so first read `./deploy/tofu.ps1 identity-provider plan`: it must show no change.
+
 ## Open, and not settled here
 
 - **Backups and R1.** An operator pulls a backup of this stack to their own machine (2026-11-30):
