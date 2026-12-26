@@ -1,7 +1,7 @@
 # Decisions — AI-assisted authoring
 
-Recommendations made in [`10-design.md`](10-design.md). None is an owner ruling, and nothing here
-approves building.
+Recommendations made in [`10-design.md`](10-design.md). Entries marked as owner rulings are the
+owner's; the rest are not. Nothing here approves building.
 
 ### 2026-12-26 — Authoring is its own workload
 Context: the web page, the MCP server, model calls, money and member keys need a home.
@@ -53,4 +53,10 @@ Reversibility: cheap
 Context: a new dependency needs its alternatives recorded.
 Chosen: the official `Anthropic` package, when building is approved.
 Rejected: hand-written HTTP calls, which re-implement streaming and retries.
+Reversibility: cheap
+
+### 2026-12-26 — Owner ruling: the page has a play view
+Context: a campaign authored on the web page had no web player to be played in.
+Chosen: a plain play view on the authoring page.
+Rejected: authoring only, which leaves page users needing an AI client or other tools to play.
 Reversibility: cheap
