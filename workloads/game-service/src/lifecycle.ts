@@ -36,6 +36,7 @@ import type { Tracing } from "./telemetry.js";
 import { hostRefusal, INTERNAL_FAILURE, wireError } from "./wire-error.js";
 import { err, ok } from "./types.js";
 import type {
+  Activation,
   MemberVisibility,
   Visibility,
   AccountStore,
@@ -489,6 +490,10 @@ function publishRefusal(refusal: CatalogueRefusal, correlation: CorrelationId): 
       return accountRefusal(403, refusal.code, correlation);
     case "version_conflict":
     case "campaign_id_taken":
+    case "state_changed":
+    case "unsupported_pack":
+    case "campaign_removed":
+    case "campaign_added":
     case "version_exists":
     case "pack_id_taken":
     case "pack_taken_down":
@@ -1050,6 +1055,83 @@ async function handleAuthoringRoute(
   return { status: result.status, body: encoded.value as string, correlation };
 }
 
+/** The game operations `authoring` reaches, each only on a campaign one of the member's own packs
+ *  provides to them (`design/ai-authoring/10-design.md`). */
+const PLAY_ROUTES = new Set(
+  ["create-session", "get-scene", "get-view", "get-strings", "preview-action", "submit-action", "resume-session"].map(
+    (operation) => `/v1/${operation}`,
+  ),
+);
+
+const isPlayRoute = (path: string): boolean => PLAY_ROUTES.has(path);
+
+/** Whether the pack version that provides `campaignId` to the member is theirs: of the live packs
+ *  they are eligible for, the latest published one that carries it. */
+function providedByOwnPack(activation: Activation, owner: OwnerKey, campaignId: string): boolean {
+  const provider = activation
+    .eligibleLive(owner)
+    .filter((entry) => entry.pack.campaigns.some((built) => built.campaign.id === campaignId))
+    .sort((a, b) => a.publishSeq - b.publishSeq)
+    .at(-1);
+  return provider !== undefined && provider.owner.issuer === owner.issuer && provider.owner.subject === owner.subject;
+}
+
+/** The campaign one play request is about: the one it starts, or its session's. `undefined` where it
+ *  names no campaign or session the member holds, which the surface answers as it does for them. */
+async function playedCampaign(stores: StoreProvider, owner: OwnerKey, path: string, body: Uint8Array): Promise<string | undefined> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(body).toString("utf8"));
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null) return undefined;
+  const { campaignId, sessionId } = parsed as { campaignId?: unknown; sessionId?: unknown };
+  if (path === "/v1/create-session") return typeof campaignId === "string" ? campaignId : undefined;
+  if (typeof sessionId !== "string") return undefined;
+  const record = await stores.forRequest(owner).persistence.sessions.get(sessionId);
+  return record === undefined ? undefined : (JSON.parse(record.blob) as { campaignId: string }).campaignId;
+}
+
+/** One game operation by `authoring`: the member's request, behind the own-campaign limit. */
+async function handleAuthoringPlay(
+  contract: ContractPackage,
+  stores: StoreProvider,
+  catalogue: ComposedCatalogue,
+  owner: OwnerKey,
+  path: string,
+  message: IncomingMessage,
+  response: ServerResponse,
+  tracing: Tracing | null,
+): Promise<void> {
+  const headers = new Map<string, string>();
+  for (const [name, value] of Object.entries(message.headers)) {
+    if (typeof value === "string") headers.set(name.toLowerCase(), value);
+  }
+  const requestStartedAt = Date.now();
+  const body = await readRequestBody(message);
+  const inboundTraceParent = headers.get("traceparent") ?? null;
+  const campaignId = await playedCampaign(stores, owner, path, body);
+  const activation = catalogue.activation();
+  if (campaignId !== undefined && (activation === undefined || !providedByOwnPack(activation, owner, campaignId))) {
+    const refused = errorResponse(contract, "unknown_operation" as WireErrorCode, correlationFrom(inboundTraceParent));
+    tracing?.startRequestSpan("game-service.request", inboundTraceParent, refused.correlation, requestStartedAt).end();
+    response.writeHead(refused.status, {
+      "content-type": "application/json",
+      "x-correlation-id": refused.correlation as string,
+    });
+    response.end(refused.body);
+    return;
+  }
+  const surfaces = surfacesFor(contract, stores, owner);
+  if (!surfaces.ok) throw new Error("per-request surface build failed", { cause: surfaces.error });
+  const wire = await surfaces.value.http.handle({ method: "POST", path, headers, body });
+  const correlation = (wire.headers.get("x-correlation-id") ?? correlationFrom(inboundTraceParent)) as CorrelationId;
+  tracing?.startRequestSpan("game-service.request", inboundTraceParent, correlation, requestStartedAt).end();
+  response.writeHead(wire.status, Object.fromEntries(wire.headers));
+  response.end(Buffer.from(wire.body));
+}
+
 interface RequestSurfaces {
   readonly http: HttpSurface;
   readonly mcp: McpSurface;
@@ -1139,6 +1221,10 @@ function serve(
       // ahead of every route below and reaches only the routes named here. Anything else answers as
       // an unrouted path does, so a route added later is refused to it until it is listed.
       if (verified.value.authority === "authoring") {
+        if (isPlayRoute(path) && message.method === "POST") {
+          await handleAuthoringPlay(contract, stores, catalogue, verified.value.owner, path, message, response, tracing);
+          return;
+        }
         const inbound = message.headers["traceparent"];
         const inboundTraceParent = typeof inbound === "string" ? inbound : null;
         const requestStartedAt = Date.now();

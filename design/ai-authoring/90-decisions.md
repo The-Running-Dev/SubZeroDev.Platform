@@ -206,3 +206,10 @@ Chosen: the caller sends the pack and game-service digests it.
 Rejected: the caller computing the digest, a second implementation in .NET that must agree byte for
 byte.
 Reversibility: cheap
+
+### 2026-12-26 — A revision states what its author was shown
+Context: candidates arrive with S5, so game-service is given the expectation by its caller.
+Chosen: `expect` on publish: revision, an audience token and the pin. A new campaign in a visible
+pack answers `campaign_added`, a code the design did not name.
+Rejected: sending the recipients, which authoring has no use for.
+Reversibility: cheap

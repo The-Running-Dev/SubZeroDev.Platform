@@ -1362,6 +1362,9 @@ export type CatalogueRefusal =
   /** Authoring publishes only: the account may not publish, the pack already has a version, or a
    *  campaign id is one the publisher already sees. */
   | { readonly code: "publishing_suspended" | "version_conflict" | "campaign_id_taken" }
+  /** An authored revision only: the pack is no longer as its author was shown it, holds content
+   *  authoring cannot write, or the revision removes a campaign or adds one others would see. */
+  | { readonly code: "state_changed" | "unsupported_pack" | "campaign_removed" | "campaign_added" }
   /** A supplied visibility that differs from the stored pack's: changing it is its own route. */
   | { readonly code: "visibility_malformed" }
   | { readonly code: "pack_invalid"; readonly errors: readonly ValidationError[] }
@@ -1372,6 +1375,23 @@ export type CatalogueRefusal =
 
 /** S1's members, S7's `ownerListing` and S8's `takeDown`, plus `archive` — the live archive the engine is composed over, which the contract
  *  leaves implicit (`design/g4/90-decisions.md`, "Activation exposes its live archive"). */
+/** What a revision's author was shown: the latest publish sequence, a token of the visibility and
+ *  the pin. */
+export interface RevisionExpectation {
+  readonly revision: number;
+  readonly audience: string;
+  readonly pinnedVersion: string | null;
+}
+
+/** One of the publisher's own packs as authoring reads it, its versions in publish order. */
+export interface AuthoredPack {
+  readonly packId: string;
+  readonly visibility: Visibility;
+  readonly pinnedVersion: string | null;
+  readonly takenDown: boolean;
+  readonly versions: readonly { readonly version: string; readonly publishSeq: number; readonly body: JsonValue }[];
+}
+
 export interface Activation {
   snapshot(): CatalogueSnapshot;
   /** The current version of every live pack the viewer is eligible for, unlisted ones included
@@ -1386,8 +1406,11 @@ export interface Activation {
   readonly archive: import("@the-running-dev/game-engine").ResolutionArchive;
   publish(submission: PackSubmission & { readonly visibility?: Visibility }): Promise<Outcome<PublishReceipt, CatalogueRefusal>>;
   /** AI authoring: publishes a new private pack, refusing a suspended account, an existing pack and
-   *  a campaign id the publisher sees, all in the lane. A replay answers the first receipt. */
-  publishAuthored(submission: PackSubmission): Promise<Outcome<PublishReceipt, CatalogueRefusal>>;
+   *  a campaign id the publisher sees, all in the lane. A replay answers the first receipt.
+   *  With `expected` it revises the publisher's own pack instead, keeping its visibility and pin. */
+  publishAuthored(submission: PackSubmission, expected?: RevisionExpectation): Promise<Outcome<PublishReceipt, CatalogueRefusal>>;
+  /** The publisher's own packs with their stored bodies, read in the lane. */
+  authoredPacks(publisher: OwnerKey): Promise<Outcome<readonly AuthoredPack[], StoreError>>;
   /** The first receipt of this exact content, if the publisher already committed it. */
   replayOf(publisher: OwnerKey, packId: string, version: string, digest: string): PublishReceipt | undefined;
   /** What became of one publication, from what is stored and what the snapshot serves. */

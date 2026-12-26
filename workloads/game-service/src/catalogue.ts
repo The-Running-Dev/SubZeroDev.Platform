@@ -39,6 +39,8 @@ import type {
 import { err, ok } from "./types.js";
 import type {
   Activation,
+  AuthoredPack,
+  RevisionExpectation,
   BootFailure,
   CampaignResolution,
   CampaignStatus,
@@ -157,6 +159,58 @@ function decodeAttachment(value: unknown): CampaignAttachment | undefined {
     return undefined;
   }
   return value as unknown as CampaignAttachment;
+}
+
+// ------------------------------------------------------------------------------------ authored content
+
+const AUTHORED_MEMBERS = new Set(["id", "version", "kindId", "campaigns", "strings"]);
+
+/** Whether authoring can rewrite a stored body without losing anything: it holds only the members
+ *  authoring writes, and `dependsOn` or `attachments` only if empty. */
+export function isAuthorable(body: JsonValue): boolean {
+  if (!isRecord(body)) return false;
+  return Object.entries(body).every(
+    ([member, value]) =>
+      AUTHORED_MEMBERS.has(member) ||
+      ((member === "dependsOn" || member === "attachments") && Array.isArray(value) && value.length === 0),
+  );
+}
+
+export function bodyCampaignIds(body: unknown): readonly string[] {
+  const campaigns = isRecord(body) && Array.isArray(body["campaigns"]) ? body["campaigns"] : [];
+  return campaigns.map((campaign) => (isRecord(campaign) ? String(campaign["id"]) : ""));
+}
+
+/** Stands for a pack's visibility, recipients included, without naming them. */
+export function audienceToken(visibility: Visibility): string {
+  const named =
+    visibility.kind === "shared"
+      ? [...new Set(visibility.named.map((owner) => JSON.stringify([owner.issuer, owner.subject])))].sort()
+      : [];
+  return canonicalDigest({ kind: visibility.kind, named });
+}
+
+function listAuthored(rows: CatalogueRows, visibility: VisibilityRows, publisher: OwnerKey): readonly AuthoredPack[] {
+  const audiences = new Map(visibility.audiences.map((audience) => [audience.packId, audience.visibility]));
+  const pins = new Map(visibility.pins.map((pin) => [pin.packId, pin.version]));
+  const own: AuthoredPack[] = [];
+  for (const pack of rows.packs) {
+    if (!sameOwner(pack.owner, publisher)) continue;
+    const held = audiences.get(pack.packId);
+    const versions = rows.versions
+      .filter((row) => row.packId === pack.packId)
+      .sort((a, b) => a.changeSeq - b.changeSeq)
+      .map((row) => ({ version: row.version, publishSeq: row.changeSeq, body: row.body }));
+    if (held === undefined || versions.length === 0) continue;
+    own.push({
+      packId: pack.packId,
+      visibility: held,
+      pinnedVersion: pins.get(pack.packId) ?? null,
+      takenDown: pack.takenDownAt !== null,
+      versions,
+    });
+  }
+  return own.sort((a, b) => byString(a.packId, b.packId));
 }
 
 // ------------------------------------------------------------------------------------ the resolver
@@ -1269,21 +1323,46 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
   }
 
   /** The refusals only an authored publish meets, after the replay and the take-down answer. */
-  async function authoredRefusal(submission: PackSubmission): Promise<CatalogueRefusal | undefined> {
+  async function authoredRefusal(
+    submission: PackSubmission,
+    expected: RevisionExpectation | undefined,
+  ): Promise<CatalogueRefusal | undefined> {
     const barred = await context.store.suspended(submission.publisher);
     if (!barred.ok) return { code: "storage_failure" };
     if (barred.value) return { code: "publishing_suspended" };
-    if (state.owners.has(submission.pack.id)) return { code: "version_conflict" };
+    const { pack } = submission;
     // Only what the publisher already sees is consulted, so the answer says nothing new.
-    const taken = campaignIds(submission.pack).some(
-      (campaignId) => snapshot.statusFor(submission.publisher, campaignId) !== undefined,
-    );
-    return taken ? { code: "campaign_id_taken" } : undefined;
+    const taken = (ids: readonly string[]): boolean =>
+      ids.some((campaignId) => snapshot.statusFor(submission.publisher, campaignId) !== undefined);
+    if (!state.owners.has(pack.id)) {
+      if (expected !== undefined) return { code: "version_conflict" };
+      return taken(campaignIds(pack)) ? { code: "campaign_id_taken" } : undefined;
+    }
+    if (expected === undefined) return { code: "version_conflict" };
+
+    const rows = await context.store.loadAll();
+    if (!rows.ok) return { code: "storage_failure" };
+    const versions = rows.value.versions.filter((row) => row.packId === pack.id).sort((a, b) => a.changeSeq - b.changeSeq);
+    const latest = versions.at(-1);
+    const visibility = state.visibility.get(pack.id);
+    if (latest === undefined || visibility === undefined) return { code: "storage_failure" };
+    const pinned = state.pins.get(pack.id) ?? null;
+    if (latest.changeSeq !== expected.revision) return { code: "version_conflict" };
+    if (audienceToken(visibility) !== expected.audience || pinned !== expected.pinnedVersion) return { code: "state_changed" };
+    const current = versions.find((row) => row.version === (pinned ?? latest.version));
+    if (current === undefined || !isAuthorable(latest.body) || !isAuthorable(current.body)) return { code: "unsupported_pack" };
+    const before = bodyCampaignIds(latest.body);
+    const after = new Set(campaignIds(pack));
+    if (before.some((campaignId) => !after.has(campaignId))) return { code: "campaign_removed" };
+    const added = [...after].filter((campaignId) => !before.includes(campaignId));
+    if (added.length === 0) return undefined;
+    if (visibility.kind !== "private") return { code: "campaign_added" };
+    return taken(added) ? { code: "campaign_id_taken" } : undefined;
   }
 
   async function publishNow(
     submission: PackSubmission & { readonly visibility?: Visibility },
-    authored = false,
+    authored?: { readonly expected: RevisionExpectation | undefined },
   ): Promise<Outcome<PublishReceipt, CatalogueRefusal>> {
     // A change committed without the lock could race another process's lane.
     if (suspended) return err({ code: "storage_failure" });
@@ -1304,13 +1383,20 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     const stored = state.versions.get(epochKey(pack.id, pack.version));
     if (stored !== undefined) {
       const replayed = storedReceipt(pack, digest);
-      return replayed === undefined ? err({ code: "version_exists" }) : ok(replayed);
+      if (replayed !== undefined) return ok(replayed);
+      // Two revisions of one base usually name the same next version: the second is told the pack
+      // moved, not that its version is taken.
+      if (authored !== undefined && !state.takenDown.has(pack.id)) {
+        const refusal = await authoredRefusal(submission, authored.expected);
+        if (refusal !== undefined) return err(refusal);
+      }
+      return err({ code: "version_exists" });
     }
 
     // A taken-down pack id accepts no version (invariant 147).
     if (state.takenDown.has(pack.id)) return err({ code: "pack_taken_down" });
-    if (authored) {
-      const refusal = await authoredRefusal(submission);
+    if (authored !== undefined) {
+      const refusal = await authoredRefusal(submission, authored.expected);
       if (refusal !== undefined) return err(refusal);
     }
 
@@ -1828,7 +1914,19 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     channelFor: (held, viewer) => ({ current: (scope) => held.pointedFor(viewer, scope.campaignId) }),
     archive: context.archive,
     publish: (submission) => inLane(() => publishNow(submission)),
-    publishAuthored: (submission) => inLane(() => publishNow({ ...submission, visibility: { kind: "private" } }, true)),
+    // A new pack is private. A revision supplies no visibility: the stored one stands.
+    publishAuthored: (submission, expected) =>
+      inLane(() =>
+        publishNow(expected === undefined ? { ...submission, visibility: { kind: "private" } } : submission, { expected }),
+      ),
+    authoredPacks: (publisher) =>
+      inLane(async (): Promise<Outcome<readonly AuthoredPack[], StoreError>> => {
+        const rows = await context.store.loadAll();
+        if (!rows.ok) return rows;
+        const visibility = await context.store.loadVisibility();
+        if (!visibility.ok) return visibility;
+        return ok(listAuthored(rows.value, visibility.value, publisher));
+      }),
     replayOf(publisher, packId, version, digest) {
       const owner = state.owners.get(packId);
       const pack = state.packs.get(epochKey(packId, version));

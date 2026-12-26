@@ -63,3 +63,36 @@ and nothing else. The pack is what authoring writes: `id`, `version`, `kindId`, 
 - Another member's publication answers `not_committed`.
 - `GAME_SERVICE_CHECK_URL` is the check workload's address. Without it, or when it cannot be
   reached, check and publish answer `check_busy`.
+
+## S4 — revising and playing
+
+`POST /authoring/packs` with `{}` lists the member's own packs: `packId`, `kindId`, `revision`,
+`currentVersion`, `pinnedVersion`, `visibility`, `takenDown`, `supported`, `versions`, `campaigns`.
+
+`POST /authoring/pack` with `{ packId, version? }` answers one version in the form authoring writes
+(`pack`), with `version`, `latestVersion`, `versions`, `revision`, `visibility`, `audience` and
+`pinnedVersion`. `revision` is the latest publish sequence whichever version is read. `audience` is a
+token of the visibility and its recipients, which are not sent. Another member's pack answers
+`unknown_pack`; also `unknown_version`, `pack_taken_down` and `unsupported_pack`.
+
+A revision is `/authoring/publish` with `{ pack, expect: { revision, audience, pinnedVersion } }`,
+the three as the read answered them. Without `expect`, publish creates a pack, as in S3. It answers
+S3's refusals and, in the activation lane:
+
+| Code | Meaning |
+|---|---|
+| `version_conflict` | Something published since; also `expect` for a pack that does not exist |
+| `state_changed` | The visibility or pin differs |
+| `unsupported_pack` | The latest or current version holds `dependsOn`, `attachments`, `experimentGate` or another member authoring does not write (an empty `dependsOn` or `attachments` is not held) |
+| `campaign_removed` | A campaign of the latest version is missing |
+| `campaign_added` | A new campaign in a pack that is not private |
+
+- The visibility and pin stand. The receipt of a publish to a pinned pack also carries
+  `pinnedVersion`.
+- The reserved format applies to ids the pack does not already hold, so a pack made by upload keeps
+  its own.
+
+`authoring` also reaches `/v1/create-session`, `get-scene`, `get-view`, `get-strings`,
+`preview-action`, `submit-action` and `resume-session`, with the member's own quota. The campaign,
+named or the session's, must be provided to the member by one of their own packs; otherwise the
+answer is the unrouted one. A session the member does not hold answers `unknown_session`.

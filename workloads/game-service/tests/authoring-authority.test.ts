@@ -140,6 +140,10 @@ const ROUTES: ReadonlyArray<readonly [method: string, path: string, body?: unkno
   ["GET", "/account/owner/reports"],
 ];
 
+/** The game operations `authoring` is listed for, each only on a campaign of the member's own
+ *  (`authoring-revise.test.ts`); with an empty body they are refused by shape, not by the gate. */
+const PLAY = ["create-session", "get-scene", "get-view", "get-strings", "preview-action", "submit-action", "resume-session"];
+
 describe("an authoring assertion reaches no route that does not name it", () => {
   it.each([
     ["a member", TEST_OWNER],
@@ -149,7 +153,7 @@ describe("an authoring assertion reaches no route that does not name it", () => 
     const unrouted = await asMember(base, "POST", "/v1/no-such-operation", {});
     expect(unrouted.text).toContain("unknown_operation");
 
-    for (const [method, path, body] of ROUTES) {
+    for (const [method, path, body] of ROUTES.filter((route) => !PLAY.some((operation) => route[1] === `/v1/${operation}`))) {
       expect(await asAuthoring(base, method, path, body, owner), `${method} ${path}`).toStrictEqual(unrouted);
     }
   });
