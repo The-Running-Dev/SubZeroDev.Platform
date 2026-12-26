@@ -4,6 +4,19 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 Once the entries pass 64 KiB, `node tools/decisions.ts --rotate` moves the oldest word for word into `design/decisions/` and lists every entry in an `## Index` here; `--show "<words>"` prints an archived one.
 
+### 2026-12-26 — The workflows server signs its owner in through an operators client of its own, `workflows`
+Context: SubZeroDev.Workflows moves to the VPS as `https://workflows.subzerodev.com`. Its site is public;
+everything under `/console`, which is n8n, asks for a sign-in on the operators realm first. The server is a
+confidential web client and needs only the owner's subject and issuer.
+Chosen: `workflows`, the same as `licensing` (2026-12-18) in every setting, with the fixed redirect
+`https://workflows.subzerodev.com/sign-in/callback`. An admin session file,
+`deploy/identity-provider/workflows-client-session.json`, configures the operators realm and saves the
+secret Keycloak generates outside every repository.
+Rejected: **reusing `n8n`** (2026-12-23), a service account with no redirect that reads the Dashboard;
+signing people in with it would join two unrelated rights in one secret. **Reusing `licensing` or
+`dashboard`**, for the reason `licensing` gave.
+Reversibility: cheap. The client is one definition entry.
+
 ### 2026-12-25 — The public npm scope is `@subzerodevelopment`
 Context: [ADR-003](../docs/docs/adr/ADR-003-package-scopes-and-registries.md), amended. The name
 `subzerodev` is another account's on npm.
