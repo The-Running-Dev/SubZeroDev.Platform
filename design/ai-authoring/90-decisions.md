@@ -1,7 +1,7 @@
 # Decisions — AI-assisted authoring
 
 Recommendations made in [`10-design.md`](10-design.md). Entries marked as owner rulings are the
-owner's; the rest are not. Nothing here approves building.
+owner's; the rest are not. The owner approved building on 2026-12-26.
 
 ### 2026-12-26 — Authoring is its own workload
 Context: the web page, the MCP server, model calls, money and member keys need a home.
@@ -178,4 +178,17 @@ Reversibility: cheap
 Context: removing a campaign from a visible pack withdraws it from its players.
 Chosen: refused. The member can still remove one by uploading the pack.
 Rejected: allowing it through authoring.
+Reversibility: cheap
+
+### 2026-12-26 — Slices are ordered by risk, and nothing is exposed before the deploy slice
+Context: the owner approved building, and every merge to `main` redeploys game-api.
+Chosen: eleven slices, the authority boundary first. No authoring key or new workload reaches
+production until S11.
+Rejected: building one route end to end first, which exposes it before the other, against RT-12.
+Reversibility: cheap
+
+### 2026-12-26 — The authoring assertion names its tenant in `tid`
+Context: the design requires a tenant on an authoring assertion and names no claim.
+Chosen: `tid`, compared with the one tenant game-service serves.
+Rejected: a setting for the expected tenant, which could disagree with the store's.
 Reversibility: cheap

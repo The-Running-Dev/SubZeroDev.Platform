@@ -3,7 +3,7 @@
  * that starts against a contract describing a different engine serves a wire its own schemas do
  * not describe, and every downstream assertion becomes conditional.
  */
-import { handoffSettingsFromEnv } from "./handoff.js";
+import { authoringSettingsFromEnv, handoffSettingsFromEnv } from "./handoff.js";
 import { startWorkload } from "./lifecycle.js";
 import { catalogueSettingsFromEnv, determinismProfileFromEnv, durableStorageProfileFromEnv, err, ok } from "./types.js";
 import type { Outcome, StartupError, StorageProfile, WorkloadConfiguration } from "./types.js";
@@ -27,6 +27,8 @@ function configuration(): Outcome<WorkloadConfiguration, StartupError> {
   // never a service that answers without the verifier (invariant 110).
   const handoff = handoffSettingsFromEnv(process.env);
   if (!handoff.ok) return err({ code: "ConfigurationInvalid", setting: handoff.error.setting });
+  const authoring = authoringSettingsFromEnv(process.env, handoff.value);
+  if (!authoring.ok) return err({ code: "ConfigurationInvalid", setting: authoring.error.setting });
   // The default limits and the catalogue owner have no safe default: a missing one is a refusal
   // naming it, before anything listens (G4 invariant 164).
   const catalogue = catalogueSettingsFromEnv(process.env);
@@ -42,6 +44,7 @@ function configuration(): Outcome<WorkloadConfiguration, StartupError> {
     otlpEndpoint,
     storage: storage.value,
     handoff: handoff.value,
+    ...(authoring.value === undefined ? {} : { authoringHandoff: authoring.value }),
     catalogue: catalogue.value,
   });
 }

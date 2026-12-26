@@ -26,7 +26,7 @@ import { createDispatcher } from "./dispatch.js";
 import { compose, writeDeterminismDump } from "./compose.js";
 import { decodePack, isOwner } from "./catalogue.js";
 import { loadContract, validateContract } from "./contract.js";
-import { ASSERTION_HEADER, verifyHandoff } from "./handoff.js";
+import { ASSERTION_HEADER, sharedTrust, verifyHandoff } from "./handoff.js";
 import { createTracing } from "./telemetry.js";
 import type { Tracing } from "./telemetry.js";
 import { hostRefusal, INTERNAL_FAILURE, wireError } from "./wire-error.js";
@@ -1048,6 +1048,7 @@ function serve(
   tracing: Tracing | null,
   handoff: HandoffSettings,
   catalogue: ComposedCatalogue,
+  authoring: HandoffSettings | undefined,
 ): Server {
   return createServer((message: IncomingMessage, response: ServerResponse) => {
     void (async () => {
@@ -1083,6 +1084,7 @@ function serve(
           assertion: typeof presented === "string" ? presented : undefined,
         },
         new Date(),
+        authoring,
       );
       if (!verified.ok) {
         const inbound = message.headers["traceparent"];
@@ -1096,6 +1098,26 @@ function serve(
         return;
       }
 
+      // Default deny (`design/ai-authoring/10-design.md`): the `authoring` authority is refused
+      // ahead of every route, answering as an unrouted path does, so a route added below is
+      // refused to it until this gate names it. It names none yet.
+      if (verified.value.authority === "authoring") {
+        const inbound = message.headers["traceparent"];
+        const inboundTraceParent = typeof inbound === "string" ? inbound : null;
+        const requestStartedAt = Date.now();
+        const correlation = correlationFrom(inboundTraceParent);
+        const result = errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
+        message.resume();
+        tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
+        response.writeHead(result.status, {
+          "content-type": "application/json",
+          "x-correlation-id": result.correlation as string,
+        });
+        response.end(result.body);
+        return;
+      }
+      const owner = verified.value.owner;
+
       const version = versionTarget(path);
       if (path === ACCOUNT_PACKS || version !== undefined) {
         const inbound = message.headers["traceparent"];
@@ -1105,9 +1127,9 @@ function serve(
         const verb = (message.method ?? "").toUpperCase();
         const result =
           version === undefined && verb === "GET"
-            ? await handleOwnPacks(catalogue, verified.value, correlation)
+            ? await handleOwnPacks(catalogue, owner, correlation)
             : verb === (version === undefined ? "POST" : "PUT")
-              ? await handlePackUpload(catalogue, verified.value, message, correlation, version)
+              ? await handlePackUpload(catalogue, owner, message, correlation, version)
               : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         // A refused or oversized body is not waited for; drained so the socket can be reused.
         message.resume();
@@ -1128,7 +1150,7 @@ function serve(
         const correlation = correlationFrom(inboundTraceParent);
         const result =
           (message.method ?? "").toUpperCase() === "PUT"
-            ? await handleDeprecation(catalogue, verified.value, message, correlation, labelled)
+            ? await handleDeprecation(catalogue, owner, message, correlation, labelled)
             : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         // A refused or oversized body is not waited for; drained so the socket can be reused.
         message.resume();
@@ -1149,7 +1171,7 @@ function serve(
         const correlation = correlationFrom(inboundTraceParent);
         const result =
           (message.method ?? "").toUpperCase() === "PUT"
-            ? await handleVisibility(catalogue, verified.value, message, correlation, restricted)
+            ? await handleVisibility(catalogue, owner, message, correlation, restricted)
             : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         // A refused or oversized body is not waited for; drained so the socket can be reused.
         message.resume();
@@ -1171,7 +1193,7 @@ function serve(
         const verb = (message.method ?? "").toUpperCase();
         const result =
           verb === "PUT" || verb === "DELETE"
-            ? await handlePin(catalogue, verified.value, message, correlation, pinnedPack)
+            ? await handlePin(catalogue, owner, message, correlation, pinnedPack)
             : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         // A refused or oversized body is not waited for; drained so the socket can be reused.
         message.resume();
@@ -1192,7 +1214,7 @@ function serve(
         const correlation = correlationFrom(inboundTraceParent);
         const result =
           (message.method ?? "").toUpperCase() === "POST"
-            ? await handleReport(catalogue, verified.value, reportedPack, message, correlation)
+            ? await handleReport(catalogue, owner, reportedPack, message, correlation)
             : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         // A refused or oversized body is not waited for; drained so the socket can be reused.
         message.resume();
@@ -1207,12 +1229,12 @@ function serve(
 
       // Owner routes answer the configured owner alone. For anyone else this is skipped and the
       // request falls through to the unrouted answer below, byte for byte (invariant 157, S7.3).
-      if (isOwnerRoute(path) && isOwner(verified.value, catalogue.settings.owner)) {
+      if (isOwnerRoute(path) && isOwner(owner, catalogue.settings.owner)) {
         const inbound = message.headers["traceparent"];
         const inboundTraceParent = typeof inbound === "string" ? inbound : null;
         const requestStartedAt = Date.now();
         const correlation = correlationFrom(inboundTraceParent);
-        const result = await handleOwnerRoute(contract, catalogue, verified.value, message.method ?? "", path, message, correlation);
+        const result = await handleOwnerRoute(contract, catalogue, owner, message.method ?? "", path, message, correlation);
         // A body no handler read, or one refused part-way, is drained so the socket can be reused.
         message.resume();
         tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
@@ -1232,7 +1254,7 @@ function serve(
         const correlation = correlationFrom(inboundTraceParent);
         const result =
           (message.method ?? "").toUpperCase() === "PUT"
-            ? await handleSharingCode(catalogue, verified.value, correlation)
+            ? await handleSharingCode(catalogue, owner, correlation)
             : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
         response.writeHead(result.status, {
@@ -1252,7 +1274,7 @@ function serve(
         const correlation = correlationFrom(inboundTraceParent);
         const result =
           (message.method ?? "").toUpperCase() === "GET"
-            ? await handleListing(catalogue, verified.value, path, message.url ?? "", correlation)
+            ? await handleListing(catalogue, owner, path, message.url ?? "", correlation)
             : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
         response.writeHead(result.status, {
@@ -1271,7 +1293,7 @@ function serve(
         const correlation = correlationFrom(inboundTraceParent);
         const result =
           (message.method ?? "").toUpperCase() === "GET"
-            ? await handleUsage(catalogue, verified.value, correlation)
+            ? await handleUsage(catalogue, owner, correlation)
             : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
         response.writeHead(result.status, {
@@ -1290,7 +1312,7 @@ function serve(
         message.resume();
         const result = await handleAccount(
           contract,
-          stores.forAccount(verified.value),
+          stores.forAccount(owner),
           message.method ?? "",
           path,
           correlationFrom(inboundTraceParent),
@@ -1311,7 +1333,7 @@ function serve(
 
       // The startup build over the same contract succeeded, so this cannot refuse; if it ever did,
       // the request is dropped rather than answered by a surface bound to no owner.
-      const surfaces = surfacesFor(contract, stores, verified.value);
+      const surfaces = surfacesFor(contract, stores, owner);
       if (!surfaces.ok) throw new Error("per-request surface build failed", { cause: surfaces.error });
       const { http: surface, mcp } = surfaces.value;
 
@@ -1397,6 +1419,10 @@ export async function startWorkload(
   if (configuration.handoff.keys.size === 0) {
     return err({ code: "ConfigurationInvalid", setting: "handoff.keys" });
   }
+  const authoring = configuration.authoringHandoff;
+  if (authoring !== undefined && (authoring.keys.size === 0 || sharedTrust(configuration.handoff, authoring) !== undefined)) {
+    return err({ code: "ConfigurationInvalid", setting: "authoringHandoff" });
+  }
 
   const contract = readContract();
   if (!contract.ok) return contract;
@@ -1436,7 +1462,7 @@ export async function startWorkload(
   }
 
   const host = configuration.listen.host.trim().length > 0 ? configuration.listen.host : LOOPBACK;
-  const server = serve(contract.value, composed.value.stores, probes.surface, tracing, configuration.handoff, composed.value.catalogue);
+  const server = serve(contract.value, composed.value.stores, probes.surface, tracing, configuration.handoff, composed.value.catalogue, authoring);
 
   const bound = await new Promise<ListenEndpoint | null>((resolve) => {
     server.once("error", () => resolve(null));

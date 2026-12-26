@@ -294,8 +294,10 @@ describe("S1.3 — each refusal answers the same, and logs its own reason", () =
       request_mismatch: true,
       unsupported_kind: true,
       empty_owner: true,
+      wrong_tenant: true,
     };
-    expect(new Set(cases.map((c) => c.reason))).toStrictEqual(new Set(Object.keys(every)));
+    // `wrong_tenant` is reachable only by an authoring assertion: `authoring-authority.test.ts`.
+    expect(new Set([...cases.map((c) => c.reason), "wrong_tenant"])).toStrictEqual(new Set(Object.keys(every)));
   });
 });
 
