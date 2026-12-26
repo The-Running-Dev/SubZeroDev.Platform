@@ -1,0 +1,136 @@
+{
+ "kindId": "simulation",
+ "campaigns": [
+  {
+   "id": "ai-00000000000000000000000000000000",
+   "version": "1.0.0",
+   "titleKey": "sim.title",
+   "kindId": "simulation",
+   "content": {
+    "descriptionKey": "sim.description",
+    "jobs": [],
+    "courses": [],
+    "housing": [
+     {
+      "id": "room",
+      "upfrontCostCents": 0,
+      "weeklyCostCents": 0,
+      "capacity": 1,
+      "comfort": 1,
+      "safety": 1,
+      "prestige": 1,
+      "storage": 1,
+      "commuteModifier": 0,
+      "energyRecoveryModifier": 0,
+      "happinessModifier": 0,
+      "healthModifier": 0,
+      "maintenanceRisk": 0,
+      "requirements": [],
+      "tags": [],
+      "nameKey": "sim.room",
+      "descriptionKey": "sim.room.description"
+     }
+    ],
+    "items": [],
+    "events": [],
+    "npcs": [],
+    "goals": [],
+    "scenarios": [
+     {
+      "id": "opening",
+      "startingBackgroundIds": [
+       "local"
+      ],
+      "startingCashCents": 2000,
+      "startingHousingId": "room",
+      "startingLocationId": "town",
+      "startingInventory": [],
+      "goalIds": [],
+      "mode": "open_life",
+      "goalFailurePrecedence": "failure_wins",
+      "nameKey": "sim.scenario",
+      "descriptionKey": "sim.scenario.description"
+     }
+    ],
+    "difficulties": [
+     {
+      "id": "normal",
+      "economyModifiers": [],
+      "needDriftModifiers": [],
+      "checkDifficultyOffset": 0,
+      "rivalInformationAccess": "standard",
+      "rivalStartingAdvantages": [],
+      "labelKey": "sim.normal"
+     }
+    ],
+    "opportunities": [],
+    "achievements": [],
+    "headlines": [],
+    "employers": [],
+    "locations": [
+     {
+      "id": "town",
+      "connections": [],
+      "travelTimeUnits": 0,
+      "actionTypes": [
+       "rest"
+      ],
+      "nameKey": "sim.town",
+      "descriptionKey": "sim.town.description"
+     }
+    ],
+    "backgrounds": [
+     {
+      "id": "local",
+      "startingAttributes": {
+       "intelligence": 1,
+       "discipline": 1,
+       "charisma": 1,
+       "creativity": 1,
+       "resilience": 1,
+       "wisdom": 1,
+       "luck": 1
+      },
+      "startingSkills": {},
+      "startingCredentials": [],
+      "startingTraits": [],
+      "startingCashModifierCents": 0,
+      "nameKey": "sim.local",
+      "descriptionKey": "sim.local.description"
+     }
+    ],
+    "traits": [],
+    "skills": [],
+    "projects": [],
+    "businesses": [],
+    "scenarioId": "opening",
+    "goalFailurePrecedence": "failure_wins",
+    "sceneTemplateKey": "sim.scene",
+    "actionLabelKeys": {
+     "planAdd": "sim.add",
+     "planRemove": "sim.remove",
+     "planClear": "sim.clear",
+     "endWeek": "sim.end"
+    }
+   }
+  }
+ ],
+ "strings": {
+  "sim.add": "sim.add",
+  "sim.clear": "sim.clear",
+  "sim.description": "sim.description",
+  "sim.end": "sim.end",
+  "sim.local": "sim.local",
+  "sim.local.description": "sim.local.description",
+  "sim.normal": "sim.normal",
+  "sim.remove": "sim.remove",
+  "sim.room": "sim.room",
+  "sim.room.description": "sim.room.description",
+  "sim.scenario": "sim.scenario",
+  "sim.scenario.description": "sim.scenario.description",
+  "sim.scene": "sim.scene",
+  "sim.title": "sim.title",
+  "sim.town": "sim.town",
+  "sim.town.description": "sim.town.description"
+ }
+}

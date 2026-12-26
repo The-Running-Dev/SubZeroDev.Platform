@@ -6,7 +6,8 @@ namespace SubZeroDev.Platform.Authoring.Tests;
 /// <c>AUTHORING_TEST_POSTGRES</c> names a server to use instead of starting a container.</summary>
 public sealed class PostgresTests
 {
-    private static readonly Member Author = new("tenant-1", "https://issuer.test", "author-1");
+    // New each run: a named server keeps its rows, and the hourly limit counts them.
+    private static readonly Member Author = new("tenant-1", "https://issuer.test", Guid.NewGuid().ToString("N"));
 
     [Fact]
     public async Task Checks_publishes_replays_and_sweeps()
@@ -30,6 +31,11 @@ public sealed class PostgresTests
         await harness.Store.SweepAsync(harness.Clock.UtcNow.ToUnixTimeSeconds(), CancellationToken.None);
         var again = await harness.Candidates.PublishAsync(Author, candidate, CancellationToken.None);
 
+        var counted = await harness.Store.TryUseAsync(Author, "ids", 1, 7200, CancellationToken.None);
+        var over = await harness.Store.TryUseAsync(Author, "ids", 1, 7201, CancellationToken.None);
+        var later = await harness.Store.TryUseAsync(Author, "ids", 1, 10800, CancellationToken.None);
+
+        Assert.Equal((true, false, true), (counted, over, later));
         Assert.Equal(404, gone.Status);
         Assert.Equal(first.Body.ToJsonString(), again.Body.ToJsonString());
     }

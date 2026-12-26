@@ -331,11 +331,15 @@ refused and ends the session. An access token already issued stays valid at the 
 expires, because the edge validates tokens locally against the pinned key set and does not ask
 Keycloak. D9 (decided 2026-11-27) sets the access-token lifetime to 5 minutes.
 
-The realm has three clients:
+The realm's clients include:
 
 - `game-cli` is the native game client. It is public, uses PKCE S256, and its redirect is the
   loopback `http://127.0.0.1/callback`, which matches on any port. Its access tokens carry the game
   audience. They carry no email and no name.
+- `authoring-assistant` is the client a member's own AI client signs in through, to author
+  campaigns over MCP. It is public, uses PKCE S256 and asks for consent. Its tokens carry the
+  authoring audience and never the game one, so only the authoring service accepts them. The member
+  types this client id when adding the connector.
 - `adventures` is the Adventures site. It is confidential and also uses PKCE S256. Its tokens carry
   the adventures audience and never the game one, so the edge refuses them. Keycloak generates its
   secret, which is never in the definition; whoever deploys the site reads it through the admin API.

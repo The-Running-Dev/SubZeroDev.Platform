@@ -9,6 +9,7 @@ import { canonicalDigest } from "@the-running-dev/game-engine";
 import type { CheckAnswer, CheckClient } from "./check/client.js";
 import type { Finding } from "./check/run.js";
 import { audienceToken, bodyCampaignIds, decodePack, isAuthorable } from "./catalogue.js";
+import { packFormat } from "./format/index.js";
 import type { Activation, AuthoredPack, CatalogueRefusal, JsonValue, OwnerKey, RevisionExpectation } from "./types.js";
 
 export const AUTHORING_ROUTES = [
@@ -17,6 +18,7 @@ export const AUTHORING_ROUTES = [
   "/authoring/publication",
   "/authoring/packs",
   "/authoring/pack",
+  "/authoring/format",
 ] as const;
 export type AuthoringRoute = (typeof AUTHORING_ROUTES)[number];
 
@@ -176,6 +178,14 @@ export async function handleAuthoring(
     return refuse(400, "request_malformed");
   }
   if (!isRecord(parsed)) return refuse(400, "request_malformed");
+  if (route === "/authoring/format") {
+    const { kindId, ...others } = parsed;
+    if (typeof kindId !== "string" || Object.keys(others).length > 0) return refuse(400, "request_malformed");
+    const format = packFormat(kindId);
+    return format === undefined
+      ? refuse(404, "unknown_kind")
+      : { status: 200, body: format as unknown as Record<string, JsonValue> };
+  }
   if (route === "/authoring/packs" || route === "/authoring/pack") {
     const activation = dependencies.activation();
     return activation === undefined ? refuse(503, "storage_failure") : handleRead(activation, route, owner, parsed);

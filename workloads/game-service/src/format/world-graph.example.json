@@ -1,0 +1,720 @@
+{
+ "kindId": "world-graph",
+ "campaigns": [
+  {
+   "id": "ai-00000000000000000000000000000000",
+   "version": "1.1.0",
+   "titleKey": "world.campaign.title",
+   "kindId": "world-graph",
+   "content": {
+    "startScenarioId": "opening",
+    "ticksPerDay": 100,
+    "maxTicksPerAction": 10,
+    "maps": [
+     {
+      "id": "beach",
+      "text": {
+       "nameKey": "world-graph-mvp.map-beach.name",
+       "descriptionKey": "world-graph-mvp.map-beach.description"
+      },
+      "width": 5,
+      "height": 3,
+      "defaultTerrainId": "sand",
+      "terrainOverrides": [],
+      "topology": {
+       "kind": "orthogonal_grid"
+      },
+      "zones": [],
+      "spawnPoints": [
+       {
+        "x": 0,
+        "y": 1
+       }
+      ],
+      "exits": [
+       {
+        "x": 4,
+        "y": 1
+       }
+      ],
+      "tags": [
+       "mvp"
+      ]
+     }
+    ],
+    "terrain": [
+     {
+      "id": "sand",
+      "text": {
+       "nameKey": "world-graph-mvp.terrain-sand.name",
+       "descriptionKey": "world-graph-mvp.terrain-sand.description"
+      },
+      "walkable": true,
+      "buildable": true,
+      "moveCost": 1,
+      "tags": []
+     }
+    ],
+    "scenery": [],
+    "needs": [
+     {
+      "id": "thirst",
+      "text": {
+       "nameKey": "world-graph-mvp.need-thirst.name",
+       "descriptionKey": "world-graph-mvp.need-thirst.description"
+      },
+      "minimum": 0,
+      "maximum": 100,
+      "criticalBelow": 20,
+      "satisfiedAtOrAbove": 70
+     }
+    ],
+    "guestConditions": [],
+    "opinions": [
+     {
+      "id": "price",
+      "text": {
+       "nameKey": "world-graph-mvp.opinion-price.name",
+       "descriptionKey": "world-graph-mvp.opinion-price.description"
+      },
+      "minimum": -100,
+      "maximum": 100,
+      "neutral": 0
+     }
+    ],
+    "preferences": [],
+    "products": [
+     {
+      "id": "water",
+      "text": {
+       "nameKey": "world-graph-mvp.product-water.name",
+       "descriptionKey": "world-graph-mvp.product-water.description"
+      },
+      "unitCostCents": 50,
+      "price": {
+       "minimumCents": 100,
+       "maximumCents": 300,
+       "defaultCents": 100
+      },
+      "effects": [],
+      "litter": {
+       "incidentDefinitionId": "litter",
+       "unitsPerService": 1
+      },
+      "tags": []
+     }
+    ],
+    "buildings": [
+     {
+      "id": "hut",
+      "text": {
+       "nameKey": "world-graph-mvp.building-hut.name",
+       "descriptionKey": "world-graph-mvp.building-hut.description"
+      },
+      "footprint": {
+       "width": 1,
+       "height": 1
+      },
+      "entrances": [
+       {
+        "x": -1,
+        "y": 0
+       }
+      ],
+      "allowedRotations": [
+       0
+      ],
+      "constructionCostCents": 200,
+      "constructionWork": 3,
+      "constructionTaskPriority": 5,
+      "operatingCostCentsPerDay": 0,
+      "initialWear": 100,
+      "initialCleanliness": 100,
+      "placementRules": [
+       {
+        "kind": "terrain",
+        "terrainIds": [
+         "sand"
+        ]
+       }
+      ],
+      "adjacencyEffects": [],
+      "operation": {
+       "kind": "decorative"
+      },
+      "tags": []
+     },
+     {
+      "id": "kiosk",
+      "text": {
+       "nameKey": "world-graph-mvp.building-kiosk.name",
+       "descriptionKey": "world-graph-mvp.building-kiosk.description"
+      },
+      "footprint": {
+       "width": 1,
+       "height": 1
+      },
+      "entrances": [
+       {
+        "x": -1,
+        "y": 0
+       }
+      ],
+      "allowedRotations": [
+       0
+      ],
+      "constructionCostCents": 500,
+      "constructionWork": 0,
+      "constructionTaskPriority": 0,
+      "operatingCostCentsPerDay": 10,
+      "initialWear": 90,
+      "initialCleanliness": 80,
+      "placementRules": [
+       {
+        "kind": "terrain",
+        "terrainIds": [
+         "sand"
+        ]
+       }
+      ],
+      "adjacencyEffects": [],
+      "operation": {
+       "kind": "service",
+       "products": [
+        {
+         "productId": "water",
+         "serviceTicks": 2,
+         "initialUnits": null,
+         "capacity": null,
+         "restockTaskPriority": 0
+        }
+       ],
+       "queueMaxLength": 5,
+       "baseServiceTicks": 2,
+       "staffRequirements": [],
+       "staffingTaskPriority": 0,
+       "effects": []
+      },
+      "tags": []
+     },
+     {
+      "id": "stall",
+      "text": {
+       "nameKey": "world-graph-mvp.building-stall.name",
+       "descriptionKey": "world-graph-mvp.building-stall.description"
+      },
+      "footprint": {
+       "width": 1,
+       "height": 1
+      },
+      "entrances": [
+       {
+        "x": -1,
+        "y": 0
+       }
+      ],
+      "allowedRotations": [
+       0
+      ],
+      "constructionCostCents": 200,
+      "constructionWork": 0,
+      "constructionTaskPriority": 0,
+      "operatingCostCentsPerDay": 0,
+      "initialWear": 100,
+      "initialCleanliness": 100,
+      "placementRules": [
+       {
+        "kind": "terrain",
+        "terrainIds": [
+         "sand"
+        ]
+       }
+      ],
+      "adjacencyEffects": [],
+      "operation": {
+       "kind": "service",
+       "products": [
+        {
+         "productId": "water",
+         "serviceTicks": 1,
+         "initialUnits": 1,
+         "capacity": 3,
+         "restockTaskPriority": 5
+        }
+       ],
+       "queueMaxLength": 5,
+       "baseServiceTicks": 1,
+       "staffRequirements": [],
+       "staffingTaskPriority": 0,
+       "effects": []
+      },
+      "tags": []
+     }
+    ],
+    "guestArchetypes": [
+     {
+      "id": "guest",
+      "text": {
+       "nameKey": "world-graph-mvp.guest-guest.name",
+       "descriptionKey": "world-graph-mvp.guest-guest.description"
+      },
+      "cashCents": {
+       "min": 100,
+       "max": 100
+      },
+      "stayTicks": {
+       "min": 10,
+       "max": 10
+      },
+      "patienceTicks": {
+       "min": 5,
+       "max": 5
+      },
+      "initialSatisfaction": {
+       "min": 50,
+       "max": 50
+      },
+      "needs": [
+       {
+        "needId": "thirst",
+        "initial": {
+         "min": 50,
+         "max": 50
+        },
+        "driftByCurrentValue": {
+         "interpolation": "step",
+         "points": [
+          {
+           "input": 0,
+           "output": -1
+          }
+         ]
+        },
+        "utilityByCurrentValue": {
+         "interpolation": "step",
+         "points": [
+          {
+           "input": 0,
+           "output": 1
+          }
+         ]
+        }
+       }
+      ],
+      "conditions": [],
+      "opinions": [
+       {
+        "definitionId": "price",
+        "initial": {
+         "min": 0,
+         "max": 0
+        }
+       }
+      ],
+      "preferences": [],
+      "priceResistance": {
+       "interpolation": "step",
+       "points": [
+        {
+         "input": 0,
+         "output": 0
+        }
+       ]
+      },
+      "preferenceUtilityPerPoint": 0,
+      "qualityUtilityPerPoint": 0,
+      "attractivenessUtilityPerPoint": 0,
+      "travelPenaltyPerCost": 1,
+      "queuePenaltyPerTick": 1,
+      "safetyPenaltyPerPoint": 1,
+      "switchThresholdUtility": 1,
+      "fallback": {
+       "kind": "leave"
+      },
+      "tags": []
+     }
+    ],
+    "staffRoles": [
+     {
+      "id": "builder",
+      "text": {
+       "nameKey": "world-graph-mvp.staff-builder.name",
+       "descriptionKey": "world-graph-mvp.staff-builder.description"
+      },
+      "hireCostCents": 200,
+      "wageCentsPerDay": 20,
+      "moveTicksPerTile": 1,
+      "supportedTaskKinds": [
+       "build"
+      ],
+      "workRates": [
+       {
+        "taskType": "build",
+        "effortPerTick": 1
+       }
+      ],
+      "tags": []
+     },
+     {
+      "id": "cleaner",
+      "text": {
+       "nameKey": "world-graph-mvp.staff-cleaner.name",
+       "descriptionKey": "world-graph-mvp.staff-cleaner.description"
+      },
+      "hireCostCents": 200,
+      "wageCentsPerDay": 20,
+      "moveTicksPerTile": 1,
+      "supportedTaskKinds": [
+       "clean"
+      ],
+      "workRates": [
+       {
+        "taskType": "clean",
+        "effortPerTick": 1
+       }
+      ],
+      "tags": []
+     },
+     {
+      "id": "restocker",
+      "text": {
+       "nameKey": "world-graph-mvp.staff-restocker.name",
+       "descriptionKey": "world-graph-mvp.staff-restocker.description"
+      },
+      "hireCostCents": 200,
+      "wageCentsPerDay": 20,
+      "moveTicksPerTile": 1,
+      "supportedTaskKinds": [
+       "restock"
+      ],
+      "workRates": [
+       {
+        "taskType": "restock",
+        "effortPerTick": 1
+       }
+      ],
+      "tags": []
+     }
+    ],
+    "incidents": [
+     {
+      "id": "litter",
+      "text": {
+       "nameKey": "world-graph-mvp.incident-litter.name",
+       "descriptionKey": "world-graph-mvp.incident-litter.description"
+      },
+      "kind": "litter",
+      "severity": "minor",
+      "triggerCondition": null,
+      "rollScope": "world",
+      "rollChanceBasisPoints": 0,
+      "selectionWeight": 0,
+      "cooldownTicks": 0,
+      "durationTicks": null,
+      "resolutionCondition": null,
+      "resolverTaskType": "clean",
+      "resolverTaskPriority": 1,
+      "onStart": [],
+      "onResolve": [
+       {
+        "kind": "building_meter_delta",
+        "meter": "cleanliness",
+        "delta": 5,
+        "buildings": {
+         "kind": "current_incident_building"
+        }
+       }
+      ],
+      "tags": []
+     },
+     {
+      "id": "storm",
+      "text": {
+       "nameKey": "world-graph-mvp.incident-storm.name",
+       "descriptionKey": "world-graph-mvp.incident-storm.description"
+      },
+      "kind": "weather",
+      "severity": "minor",
+      "triggerCondition": {
+       "kind": "all",
+       "conditions": [
+        {
+         "kind": "compare",
+         "metric": {
+          "kind": "entity_count",
+          "entity": "staff",
+          "definitionId": "cleaner"
+         },
+         "op": "gte",
+         "value": 1
+        },
+        {
+         "kind": "compare",
+         "metric": {
+          "kind": "entity_count",
+          "entity": "staff",
+          "definitionId": "builder"
+         },
+         "op": "gte",
+         "value": 1
+        },
+        {
+         "kind": "compare",
+         "metric": {
+          "kind": "entity_count",
+          "entity": "staff",
+          "definitionId": "restocker"
+         },
+         "op": "gte",
+         "value": 1
+        }
+       ]
+      },
+      "rollScope": "world",
+      "rollChanceBasisPoints": 10000,
+      "selectionWeight": 1,
+      "cooldownTicks": 3,
+      "durationTicks": {
+       "min": 2,
+       "max": 2
+      },
+      "resolutionCondition": null,
+      "resolverTaskType": null,
+      "resolverTaskPriority": null,
+      "onStart": [
+       {
+        "kind": "finance_delta",
+        "field": "cashCents",
+        "cents": -50
+       }
+      ],
+      "onResolve": [],
+      "tags": []
+     }
+    ],
+    "objectives": [
+     {
+      "id": "clean-litter",
+      "text": {
+       "nameKey": "world-graph-mvp.objective-clean-litter.name",
+       "descriptionKey": "world-graph-mvp.objective-clean-litter.description"
+      },
+      "completion": {
+       "kind": "compare",
+       "metric": {
+        "kind": "counter",
+        "counter": "litterCleaned"
+       },
+       "op": "gte",
+       "value": 1
+      },
+      "progressMetric": {
+       "kind": "counter",
+       "counter": "litterCleaned"
+      },
+      "target": 1,
+      "requiredDurationTicks": 1,
+      "onCompleted": [],
+      "tags": []
+     }
+    ],
+    "failures": [
+     {
+      "id": "bankrupt",
+      "text": {
+       "nameKey": "world-graph-mvp.failure-bankrupt.name",
+       "descriptionKey": "world-graph-mvp.failure-bankrupt.description"
+      },
+      "condition": {
+       "kind": "compare",
+       "metric": {
+        "kind": "finance",
+        "field": "cashCents"
+       },
+       "op": "lt",
+       "value": 0
+      },
+      "requiredDurationTicks": 1,
+      "onTriggered": [],
+      "tags": []
+     }
+    ],
+    "policies": [],
+    "achievements": [
+     {
+      "id": "double-cleaner",
+      "text": {
+       "nameKey": "world-graph-mvp.achievement-double-cleaner.name",
+       "descriptionKey": "world-graph-mvp.achievement-double-cleaner.description"
+      },
+      "condition": {
+       "kind": "compare",
+       "metric": {
+        "kind": "entity_count",
+        "entity": "staff",
+        "definitionId": "cleaner"
+       },
+       "op": "gte",
+       "value": 2
+      },
+      "hidden": false,
+      "scope": "profile",
+      "tags": []
+     }
+    ],
+    "scenarios": [
+     {
+      "id": "opening",
+      "text": {
+       "nameKey": "world-graph-mvp.scenario-opening.name",
+       "descriptionKey": "world-graph-mvp.scenario-opening.description"
+      },
+      "mapId": "beach",
+      "startingCashCents": 7700,
+      "unlockedContent": [
+       {
+        "kind": "building",
+        "id": "hut"
+       },
+       {
+        "kind": "building",
+        "id": "kiosk"
+       },
+       {
+        "kind": "building",
+        "id": "stall"
+       },
+       {
+        "kind": "staff_role",
+        "id": "builder"
+       },
+       {
+        "kind": "staff_role",
+        "id": "cleaner"
+       },
+       {
+        "kind": "staff_role",
+        "id": "restocker"
+       }
+      ],
+      "activePolicyIds": [],
+      "scheduledChanges": [
+       {
+        "dueTick": 10,
+        "priority": 0,
+        "condition": {
+         "kind": "constant",
+         "value": true
+        },
+        "effects": [
+         {
+          "kind": "finance_delta",
+          "field": "cashCents",
+          "cents": -5000
+         }
+        ]
+       }
+      ],
+      "buildingPlacements": [
+       {
+        "definitionId": "kiosk",
+        "x": 1,
+        "y": 1,
+        "rotation": 0,
+        "open": true
+       }
+      ],
+      "sceneryPlacements": [],
+      "guestSpawning": {
+       "everyTicks": 1,
+       "maxActiveGuests": 1,
+       "pool": [
+        {
+         "archetypeId": "guest",
+         "weight": 1
+        }
+       ]
+      },
+      "objectiveIds": [
+       "clean-litter"
+      ],
+      "failureIds": [
+       "bankrupt"
+      ],
+      "timeLimitTicks": null,
+      "timeLimitFailureId": null,
+      "resolutionPrecedence": "objectives_win",
+      "buildingLimits": [
+       {
+        "definitionId": "hut",
+        "maximum": 1
+       },
+       {
+        "definitionId": "kiosk",
+        "maximum": 2
+       },
+       {
+        "definitionId": "stall",
+        "maximum": 1
+       }
+      ],
+      "staffLimits": [
+       {
+        "definitionId": "builder",
+        "maximum": 1
+       },
+       {
+        "definitionId": "cleaner",
+        "maximum": 2
+       },
+       {
+        "definitionId": "restocker",
+        "maximum": 1
+       }
+      ],
+      "tags": []
+     }
+    ]
+   }
+  }
+ ],
+ "strings": {
+  "world-graph-mvp.achievement-double-cleaner.description": "achievement-double-cleaner description",
+  "world-graph-mvp.achievement-double-cleaner.name": "achievement-double-cleaner name",
+  "world-graph-mvp.building-hut.description": "building-hut description",
+  "world-graph-mvp.building-hut.name": "building-hut name",
+  "world-graph-mvp.building-kiosk.description": "building-kiosk description",
+  "world-graph-mvp.building-kiosk.name": "building-kiosk name",
+  "world-graph-mvp.building-stall.description": "building-stall description",
+  "world-graph-mvp.building-stall.name": "building-stall name",
+  "world-graph-mvp.failure-bankrupt.description": "failure-bankrupt description",
+  "world-graph-mvp.failure-bankrupt.name": "failure-bankrupt name",
+  "world-graph-mvp.guest-guest.description": "guest-guest description",
+  "world-graph-mvp.guest-guest.name": "guest-guest name",
+  "world-graph-mvp.incident-litter.description": "incident-litter description",
+  "world-graph-mvp.incident-litter.name": "incident-litter name",
+  "world-graph-mvp.incident-storm.description": "incident-storm description",
+  "world-graph-mvp.incident-storm.name": "incident-storm name",
+  "world-graph-mvp.map-beach.description": "map-beach description",
+  "world-graph-mvp.map-beach.name": "map-beach name",
+  "world-graph-mvp.need-thirst.description": "need-thirst description",
+  "world-graph-mvp.need-thirst.name": "need-thirst name",
+  "world-graph-mvp.objective-clean-litter.description": "objective-clean-litter description",
+  "world-graph-mvp.objective-clean-litter.name": "objective-clean-litter name",
+  "world-graph-mvp.opinion-price.description": "opinion-price description",
+  "world-graph-mvp.opinion-price.name": "opinion-price name",
+  "world-graph-mvp.product-water.description": "product-water description",
+  "world-graph-mvp.product-water.name": "product-water name",
+  "world-graph-mvp.scenario-opening.description": "scenario-opening description",
+  "world-graph-mvp.scenario-opening.name": "scenario-opening name",
+  "world-graph-mvp.staff-builder.description": "staff-builder description",
+  "world-graph-mvp.staff-builder.name": "staff-builder name",
+  "world-graph-mvp.staff-cleaner.description": "staff-cleaner description",
+  "world-graph-mvp.staff-cleaner.name": "staff-cleaner name",
+  "world-graph-mvp.staff-restocker.description": "staff-restocker description",
+  "world-graph-mvp.staff-restocker.name": "staff-restocker name",
+  "world-graph-mvp.terrain-sand.description": "terrain-sand description",
+  "world-graph-mvp.terrain-sand.name": "terrain-sand name",
+  "world.campaign.title": "Overridden title"
+ }
+}

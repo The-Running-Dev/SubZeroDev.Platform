@@ -113,3 +113,22 @@ answer is the unrouted one. A session the member does not hold answers `unknown_
 - A candidate id another member or tenant holds answers `unknown_candidate`, as one never issued.
 - `candidate_limit` and `candidate_store_full` refuse a check the quotas cannot take.
 - A publish with no readable answer is sent again, same bytes, on the next call, even past expiry.
+
+## S6 — the MCP server
+
+The authoring service serves MCP at `/mcp` (streamable HTTP). It composes as `Operated`, with a
+durable audit of every tool call.
+
+- **Token:** a bearer token from the member realm's `authoring-assistant` client, verified by
+  `Platform:Identity:Bearer:Assistant`. Without one, `/mcp` answers 401 with
+  `WWW-Authenticate: Bearer resource_metadata="…"`, and
+  `/.well-known/oauth-protected-resource/mcp` names the resource and the realm (RFC 9728).
+- **Member:** the token's issuer and subject, in game-service's one tenant.
+- **Tools:** `authoring_format`, `authoring_new_ids`, `authoring_check`, `authoring_publish`,
+  `authoring_publication_state`, `authoring_list_packs`, `authoring_read_pack`, `authoring_play`.
+  A refusal is a tool error whose text is the JSON `{ code, … }`.
+- **Hourly limits** per member (`Authoring:HourlyLimits`): `Checks` 30, `Publishes` 10,
+  `IdRequests` 60. Over one, the answer is `hourly_limit`. Replaying a finished publish, or sending
+  one again to resolve a lost answer, is not counted.
+- **game-service** `/authoring/format` with `{ kindId }` answers `{ kindId, notes, example,
+  campaignSchema }`, or `unknown_kind`. `kindId` is `story-graph`, `simulation` or `world-graph`.
