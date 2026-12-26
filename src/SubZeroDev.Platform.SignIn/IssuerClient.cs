@@ -120,16 +120,22 @@ internal static class IssuerClient
             bound.CancelAfter(Timeout);
 
             using var client = NewClient(transport);
+            var form = new Dictionary<string, string>
+            {
+                ["grant_type"] = "authorization_code",
+                ["code"] = code,
+                ["redirect_uri"] = redirectUri,
+                ["client_id"] = settings.ClientId,
+                ["code_verifier"] = verifier,
+            };
+            if (settings.Secret is { } secret)
+            {
+                form["client_secret"] = secret.Value;
+            }
+
             using var request = new HttpRequestMessage(HttpMethod.Post, metadata.TokenEndpoint)
             {
-                Content = new FormUrlEncodedContent(new Dictionary<string, string>
-                {
-                    ["grant_type"] = "authorization_code",
-                    ["code"] = code,
-                    ["redirect_uri"] = redirectUri,
-                    ["client_id"] = settings.ClientId,
-                    ["code_verifier"] = verifier,
-                }),
+                Content = new FormUrlEncodedContent(form),
             };
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 

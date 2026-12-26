@@ -477,7 +477,7 @@ provider, so the trust root is the one configuration (I-S3), plus:
 
 | Setting | Meaning |
 |---|---|
-| client id | the public client's identifier. There is no client secret: the method is a public client with a proof key, which is what a stateless session without a secret store requires |
+| client id | the public client's identifier. A method is a public client with a proof key unless `ClientSecretPath` names a secret file (`90-decisions.md`, 2026-12-26) |
 | redirect path | where the callback is mapped |
 | scopes | requested scopes |
 | end-session address | the issuer's discovery value by default, or a template over `{client_id}`, `{return_to}` and `{id_token_hint}` for an issuer whose sign-out is not the standard one |

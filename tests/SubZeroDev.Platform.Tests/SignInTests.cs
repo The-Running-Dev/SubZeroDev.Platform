@@ -80,6 +80,42 @@ public sealed class SignInTests
 
     // callback ----------------------------------------------------------------------------------
 
+    /// <summary>A method naming a secret file sends the secret at the exchange, with the proof key.</summary>
+    [Fact]
+    public async Task A_confidential_client_sends_its_secret_with_the_proof_key()
+    {
+        var path = Path.GetTempFileName();
+        await File.WriteAllTextAsync(path, "the-secret\n");
+        try
+        {
+            var settings = SignInHost.Settings();
+            settings["SubZeroDev:SignIn:corp:ClientSecretPath"] = path;
+            await using var host = await SignInHost.StartAsync(settings: settings);
+
+            await host.SignInAsync();
+
+            var form = HttpUtility.ParseQueryString(Assert.Single(host.Issuer.Requests, r => r.Method == HttpMethod.Post).Body);
+            Assert.Equal("the-secret", form["client_secret"]);
+            Assert.False(string.IsNullOrEmpty(form["code_verifier"]));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    /// <summary>A secret file that is not there stops the host, not the first sign-in.</summary>
+    [Fact]
+    public async Task A_secret_file_that_cannot_be_read_fails_startup()
+    {
+        var settings = SignInHost.Settings();
+        settings["SubZeroDev:SignIn:corp:ClientSecretPath"] = "/nonexistent/secret";
+
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() => SignInHost.StartAsync(settings: settings));
+
+        Assert.Contains("SubZeroDev:SignIn:corp:ClientSecretPath", failure.ToString(), StringComparison.Ordinal);
+    }
+
     /// <summary>I-S1: a callback with no begin cookie creates no session and never reaches the issuer.</summary>
     [Fact]
     public async Task A_callback_without_a_begin_cookie_creates_no_session()
