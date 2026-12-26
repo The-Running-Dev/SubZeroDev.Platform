@@ -40,7 +40,7 @@ member's browser ─────────┘        │
                                    └─► model provider (the web page's generation only)
 ```
 
-- **game-service** gains two operations, *check* and *publish a private pack*, and runs the checks.
+- **game-service** gains two operations, *check* and *publish*, and runs the checks.
   It is the only place the engine is.
 - **authoring** is a new .NET workload in this repository, built on Platform's hosting, sign-in,
   identity, MCP and persistence packages. It owns the web page, the MCP server, generation, money,
@@ -62,11 +62,11 @@ visibility and deleting the account. So it never holds one.
   its [MCP guide](https://www.keycloak.org/securing-apps/mcp-authz-server) marks experimental.
 - **The web page** signs in through its own confidential client.
 - **The authoring service speaks to game-service with its own signing key.** game-service accepts
-  that key for check, private publish, reading the member's own packs and playing, and for nothing
+  that key for check, publish as limited below, reading the member's own packs and playing, and for nothing
   else. It takes the member from the signed assertion, never from a request body. Visibility, pin,
   take-down and account deletion are unreachable with it.
-- **A compromise of the authoring service can write private packs and play as any member.** That is
-  the cost of this shape.
+- **A compromise of the authoring service can write private packs, publish new versions of members'
+  visible packs to their players, and play as any member.** That is the cost of this shape.
 
 ## Checks and publishing
 
@@ -82,12 +82,12 @@ stored bytes.
    first release.
 2. The engine's campaign JSON schema.
 3. The engine's validator.
-2. **Playable** (RT-01):
+1. **Playable** (RT-01):
    - **story:** every ending is proven reachable;
    - **simulation and world-map:** a game starts, has not already ended, and accepts a set number of
      moves without error.
 
-**An undecided story check fails** (*owner question 2*). The search stops at 50,000 states and then
+**An undecided story check fails** (*owner question 1*). The search stops at 50,000 states and then
 answers `unknown` for what it has not found. On the engine's own `hollow-moon` story it took 16
 seconds and about 1.2 GB of memory, and left one of two endings `unknown`.
 
@@ -101,13 +101,18 @@ is a refusal saying so.
 |---|---|
 | A new pack | Published `private`. The route has no visibility parameter |
 | An existing pack that is not the member's | `pack_id_taken`, as today |
-| An existing pack of the member's that is not private | Refused (*owner question 1*) |
+| A new version of the member's shared, unlisted or public pack | Published, keeping that visibility (owner ruling, 2026-12-26) |
+| A campaign the pack did not already have, in a pack that is not private | Refused, so a new campaign is never visible to others from the start |
 | An existing pack without the version the author started from, or with a stale one | `version_conflict`, decided inside the publish lane (RT-11) |
 | A campaign id that a built-in or another pack already provides | Refused, so a new campaign never silently overrides one |
 
 **A retry returns the first result** (RT-13). G4 already answers a repeated pack, version and digest
 with the first receipt, and a candidate id names fixed bytes. That answer is given before the
 version-conflict test, or a retry would look like a conflict.
+
+**A new version of a visible pack reaches its players as soon as it publishes**, with no further
+step from the member. An AI client can do that on its own. The older version stays, and the member
+can pin it again.
 
 A publish to a pinned pack adds the version but the pin stays current. The result says so.
 
@@ -132,11 +137,11 @@ described → money held → generating → checking → published
 ```
 
 - **Tries (RT-10).** Three model calls a run, counting answers to a clarification (*owner
-  question 4*). After the last, it says why and publishes nothing.
+  question 3*). After the last, it says why and publishes nothing.
 - **The model's output is not schema-constrained.** Structured outputs do not take recursive
   schemas, and campaign conditions are recursive. The checks are the gate.
 - **Model (recommendation):** `claude-opus-5-6`, through Anthropic's C# SDK.
-  `claude-sonnet-5-6` costs half as much per token (*owner question 3*).
+  `claude-sonnet-5-6` costs half as much per token (*owner question 2*).
 - **Privacy (RT-08).** The page says, before the first run, that the description and any campaign
   being revised are sent to Anthropic, which keeps them for up to 30 days for this model.
 - **Playing** *(owner ruling, 2026-12-26)*. The page has a plain play view that starts and plays
@@ -195,11 +200,8 @@ Exact schemas and routes (the contract), slicing, the page's look, and the deplo
 
 ## Owner questions
 
-1. **May the AI write a new version of a pack that is shared or public?** Recommendation: no. The
-   member makes it private first. A new version of a visible pack would reach other players as soon
-   as it published.
-2. **A story check that cannot decide: fail or pass?** Recommendation: fail, and let the AI make the
+1. **A story check that cannot decide: fail or pass?** Recommendation: fail, and let the AI make the
    story smaller.
-3. **Which providers, and which model?** Recommendation: Anthropic only for the first release, on
+2. **Which providers, and which model?** Recommendation: Anthropic only for the first release, on
    the owner's account and with members' keys, on `claude-opus-5-6`.
-4. **How many tries?** Recommendation: three.
+3. **How many tries?** Recommendation: three.

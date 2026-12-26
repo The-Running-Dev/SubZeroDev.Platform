@@ -73,3 +73,16 @@ Context: the owner is a member and pays for the account.
 Chosen: the owner's use counts toward the $50 total only.
 Rejected: the same $10 cap as any member.
 Reversibility: cheap
+
+### 2026-12-26 — Owner ruling: the AI may update visible packs, and the update goes live
+Context: the brief had the AI publish only private campaigns (RT-02).
+Chosen: a new version of the member's own shared, unlisted or public pack keeps its visibility and
+reaches its players. The brief is revised.
+Rejected: private packs only, with the member making a pack private first.
+Reversibility: cheap
+
+### 2026-12-26 — A visible pack gains no new campaign through the AI
+Context: with the ruling above, a new version could otherwise add a campaign others see at once.
+Chosen: refused. New campaigns start private.
+Rejected: allowing it, which makes a new campaign visible without the member ever choosing that.
+Reversibility: cheap
