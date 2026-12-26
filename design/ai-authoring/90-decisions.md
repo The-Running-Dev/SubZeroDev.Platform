@@ -86,3 +86,9 @@ Context: with the ruling above, a new version could otherwise add a campaign oth
 Chosen: refused. New campaigns start private.
 Rejected: allowing it, which makes a new campaign visible without the member ever choosing that.
 Reversibility: cheap
+
+### 2026-12-26 — Owner ruling: an undecided story check fails
+Context: the reachability search stops at a limit and can leave an ending unproven.
+Chosen: fail, and the story is made simpler.
+Rejected: passing when nothing is proven unreachable, which can publish an ending no player reaches.
+Reversibility: cheap

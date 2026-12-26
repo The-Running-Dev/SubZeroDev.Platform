@@ -87,7 +87,7 @@ stored bytes.
    - **simulation and world-map:** a game starts, has not already ended, and accepts a set number of
      moves without error.
 
-**An undecided story check fails** (*owner question 1*). The search stops at 50,000 states and then
+**An undecided story check fails** *(owner ruling, 2026-12-26)*. The search stops at 50,000 states and then
 answers `unknown` for what it has not found. On the engine's own `hollow-moon` story it took 16
 seconds and about 1.2 GB of memory, and left one of two endings `unknown`.
 
@@ -137,11 +137,11 @@ described → money held → generating → checking → published
 ```
 
 - **Tries (RT-10).** Three model calls a run, counting answers to a clarification (*owner
-  question 3*). After the last, it says why and publishes nothing.
+  question 2*). After the last, it says why and publishes nothing.
 - **The model's output is not schema-constrained.** Structured outputs do not take recursive
   schemas, and campaign conditions are recursive. The checks are the gate.
 - **Model (recommendation):** `claude-opus-5-6`, through Anthropic's C# SDK.
-  `claude-sonnet-5-6` costs half as much per token (*owner question 2*).
+  `claude-sonnet-5-6` costs half as much per token (*owner question 1*).
 - **Privacy (RT-08).** The page says, before the first run, that the description and any campaign
   being revised are sent to Anthropic, which keeps them for up to 30 days for this model.
 - **Playing** *(owner ruling, 2026-12-26)*. The page has a plain play view that starts and plays
@@ -200,8 +200,6 @@ Exact schemas and routes (the contract), slicing, the page's look, and the deplo
 
 ## Owner questions
 
-1. **A story check that cannot decide: fail or pass?** Recommendation: fail, and let the AI make the
-   story smaller.
-2. **Which providers, and which model?** Recommendation: Anthropic only for the first release, on
+1. **Which providers, and which model?** Recommendation: Anthropic only for the first release, on
    the owner's account and with members' keys, on `claude-opus-5-6`.
-3. **How many tries?** Recommendation: three.
+2. **How many tries?** Recommendation: three.
