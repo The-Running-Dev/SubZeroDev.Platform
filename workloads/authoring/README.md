@@ -21,5 +21,8 @@ cancels a run and deletes the member's authoring data.
 | `Authoring:MemberKeys:*` | `SecretPath`, a file of at least 32 bytes that members' own keys are encrypted under (without it none is taken; changing it means members enter keys again), and `OpenAiModel` |
 | `Authoring:Candidates:*` | `PerMember` 20, `PerMemberBytes` 20 MiB, `TotalBytes` 500 MiB, `Lifetime` 30 days |
 
+The image (`Dockerfile`, built from the repository root) takes its keys as base64 values that
+`docker-entrypoint.sh` writes to files; the deployment is [`deploy/authoring`](../../deploy/authoring/README.md).
+
 `dotnet SubZeroDev.Platform.Authoring.dll migrate` applies its tables. The Postgres test starts a
 container, or uses the server `AUTHORING_TEST_POSTGRES` names.

@@ -25,6 +25,19 @@ public sealed class McpTests
     private const string Audience = "https://authoring.test/";
 
     [Fact]
+    public async Task A_deploy_reads_the_revision_before_anyone_signs_in()
+    {
+        var revision = new string('a', 40);
+        await using var server = await Server.StartDeployedAsync(revision);
+        await using var unlabelled = await Server.StartAsync();
+
+        var answer = await server.Http.GetAsync("/health/deployed", CancellationToken.None);
+
+        Assert.Equal($$"""{"revision":"{{revision}}","status":"Healthy"}""", await answer.Content.ReadAsStringAsync());
+        Assert.Equal(503, (int)(await unlabelled.Http.GetAsync("/health/deployed", CancellationToken.None)).StatusCode);
+    }
+
+    [Fact]
     public async Task The_client_is_offered_the_authoring_tools_and_nothing_that_changes_who_sees_a_pack()
     {
         await using var server = await Server.StartAsync();
@@ -172,6 +185,9 @@ public sealed class McpTests
         public HttpClient Http => http;
 
         public const string WebAudience = "https://authoring.test/web";
+
+        public static Task<Server> StartDeployedAsync(string revision) =>
+            StartAsync(new Dictionary<string, string?> { ["Authoring:Revision"] = revision });
 
         public static Task<Server> StartAsync(params (string Name, string Value)[] limits) =>
             StartAsync(limits.ToDictionary(limit => $"Authoring:HourlyLimits:{limit.Name}", limit => (string?)limit.Value));

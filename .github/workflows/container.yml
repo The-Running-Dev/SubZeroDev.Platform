@@ -8,20 +8,22 @@ name: Container
 #   platform-game-service  game-service (workloads/game-service)
 #   platform-identity-invites  the invitation service (workloads/identity-provider); built and
 #                          published here, deployed with the identity-provider stack, not by this workflow
+#   platform-authoring     the authoring service (workloads/authoring)
 #   platform-identity-keycloak  Keycloak with the members email theme (workloads/identity-provider/
 #                          keycloak.Dockerfile); likewise deployed with the identity-provider stack
 #
-# Two stacks deploy from this repository, each behind its own switch (repository variables that
+# Three stacks deploy from this repository, each behind its own switch (repository variables that
 # deploy/<root> writes, so neither deploys before its stack exists):
 #
 #   adventures-edge  DEPLOY_ADVENTURES_EDGE_ENABLED  the edge in PassThrough mode, in front of Adventures
 #   game-api         DEPLOY_GAME_API_ENABLED         the edge in Terminate mode and game-service
+#   authoring        DEPLOY_AUTHORING_ENABLED        the authoring service
 #
 # The Portainer credentials live only in the Infra repository. This repository holds
 # INFRA_DISPATCH_APP_CLIENT_ID and INFRA_DISPATCH_APP_KEY (production environment), which can start that workflow and nothing else. Each
 # deploy waits for the stack's /health/deployed to report this commit.
 #
-# The checks to require are `edge / Result`, `service / Result`, `invites / Result` and `keycloak / Result`.
+# The checks to require are `edge / Result`, `service / Result`, `authoring / Result`, `invites / Result` and `keycloak / Result`.
 
 on:
   push:
@@ -101,6 +103,25 @@ jobs:
         --tmpfs=/run/game-service:uid=1000,gid=1000,mode=0700
         --cap-drop=ALL
         --security-opt=no-new-privileges:true
+
+  authoring:
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: The-Running-Dev/GitHub-ActionTemplates/.github/workflows/container.yml@v1
+    with:
+      image-name: platform-authoring
+      dockerfile: workloads/authoring/Dockerfile
+      context: .
+      target: runtime
+      build-args: |
+        REVISION=${{ github.sha }}
+      tags: sha latest
+      # The service does not start without a private signing key, and none is committed, so this
+      # image is built here and checked at deploy time by /health/deployed.
+      smoke-test: false
 
   invites:
     permissions:
@@ -199,5 +220,30 @@ jobs:
           images: |
             ghcr.io/the-running-dev/platform-game-edge@${{ needs.edge.outputs.digest }}
             ghcr.io/the-running-dev/platform-game-service@${{ needs.service.outputs.digest }}
+          token: ${{ steps.infra.outputs.token }}
+          infra-repository: AbsoluteZeroDev/SubZeroDev.Infra
+
+  deploy-authoring:
+    name: Deploy authoring
+    needs: authoring
+    if: github.event_name == 'push' && vars.DEPLOY_AUTHORING_ENABLED == 'true' && needs.authoring.outputs.pushed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: infra
+        with:
+          client-id: ${{ vars.INFRA_DISPATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.INFRA_DISPATCH_APP_KEY }}
+          owner: AbsoluteZeroDev
+          repositories: SubZeroDev.Infra
+          permission-actions: write
+      - uses: The-Running-Dev/GitHub-ActionTemplates/actions/infra-deploy@a5f124ede36c9e823fc8a7092c791a662cb5b016 # v2.4.1
+        with:
+          app: authoring
+          digest: ${{ needs.authoring.outputs.digest }}
           token: ${{ steps.infra.outputs.token }}
           infra-repository: AbsoluteZeroDev/SubZeroDev.Infra

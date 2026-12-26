@@ -3,7 +3,7 @@
 .SYNOPSIS
   Runs OpenTofu for one of Platform's deploy roots with credentials taken from your environment.
 .DESCRIPTION
-  The first argument names the root: adventures-edge, game-api or identity-provider. The rest go to
+  The first argument names the root: adventures-edge, authoring, game-api or identity-provider. The rest go to
   tofu.
 
   Reads User-scope environment variables, never prints them, and sets them for this process only:
@@ -25,7 +25,7 @@
 #>
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory, Position = 0)][ValidateSet('adventures-edge', 'game-api', 'identity-provider')][string]$Root,
+  [Parameter(Mandatory, Position = 0)][ValidateSet('adventures-edge', 'authoring', 'game-api', 'identity-provider')][string]$Root,
   [Parameter(ValueFromRemainingArguments)][string[]]$TofuArguments
 )
 $ErrorActionPreference = 'Stop'

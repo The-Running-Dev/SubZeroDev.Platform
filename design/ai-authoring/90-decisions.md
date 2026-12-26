@@ -324,3 +324,12 @@ data removes the run, and deleting or replacing a key ends it.
 Rejected: a per-member generation counter, which adds an identity row that outlives deletion and
 refuses nothing the run condition does not.
 Reversibility: cheap
+
+### 2026-12-26 — The tunnel reaches authoring directly, with no edge
+Context: the design puts authoring behind Platform's edge in `PassThrough`. The edge forwards no
+`Authorization` header in either mode, so every page route and every MCP call would be refused; it
+also drops `Accept` and the `WWW-Authenticate` challenge an AI client signs in from.
+Chosen: Cloudflare's tunnel to the service, forwarded headers trusted from it. Sign-in and the
+per-member hourly limits are the service's own. Anonymous requests have no limit of ours.
+Rejected: teaching the edge to pass these headers, a change to a contract game-api also runs.
+Reversibility: cheap

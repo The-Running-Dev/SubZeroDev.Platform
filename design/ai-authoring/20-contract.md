@@ -197,3 +197,11 @@ Served by the authoring service when `SubZeroDev:SignIn:Web` is configured, else
   not ended and carries that token. Settling money is the exception.
 - A request left open by an ended run or a lapsed lease is released if never sent, else counts its
   whole hold.
+
+## S11 — deployment
+
+- `GET /health/deployed`, anonymous: `200` `{"revision","status":"Healthy"}`, or `503` with a null
+  revision for a build that was given none.
+- The stacks: `deploy/authoring`. game-api's stack gains `game-check` and the `game-api-authoring`
+  network, and game-service takes the authoring public key as
+  `GAME_SERVICE_AUTHORING_VERIFICATION_KEY_PEM_B64` with `GAME_SERVICE_AUTHORING_KEY_ID`.
