@@ -67,3 +67,9 @@ Chosen: $10 a member and $50 in total, each month.
 Rejected: $5 and $20, which may allow a member only one full three-try run a month. $25 and $150,
 for the higher possible bill.
 Reversibility: cheap
+
+### 2026-12-26 — Owner ruling: the owner's own use has no per-member cap
+Context: the owner is a member and pays for the account.
+Chosen: the owner's use counts toward the $50 total only.
+Rejected: the same $10 cap as any member.
+Reversibility: cheap

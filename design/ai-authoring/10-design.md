@@ -82,12 +82,12 @@ stored bytes.
    first release.
 2. The engine's campaign JSON schema.
 3. The engine's validator.
-3. **Playable** (RT-01):
+2. **Playable** (RT-01):
    - **story:** every ending is proven reachable;
    - **simulation and world-map:** a game starts, has not already ended, and accepts a set number of
      moves without error.
 
-**An undecided story check fails** (*owner question 3*). The search stops at 50,000 states and then
+**An undecided story check fails** (*owner question 2*). The search stops at 50,000 states and then
 answers `unknown` for what it has not found. On the engine's own `hollow-moon` story it took 16
 seconds and about 1.2 GB of memory, and left one of two endings `unknown`.
 
@@ -101,7 +101,7 @@ is a refusal saying so.
 |---|---|
 | A new pack | Published `private`. The route has no visibility parameter |
 | An existing pack that is not the member's | `pack_id_taken`, as today |
-| An existing pack of the member's that is not private | Refused (*owner question 2*) |
+| An existing pack of the member's that is not private | Refused (*owner question 1*) |
 | An existing pack without the version the author started from, or with a stale one | `version_conflict`, decided inside the publish lane (RT-11) |
 | A campaign id that a built-in or another pack already provides | Refused, so a new campaign never silently overrides one |
 
@@ -132,11 +132,11 @@ described → money held → generating → checking → published
 ```
 
 - **Tries (RT-10).** Three model calls a run, counting answers to a clarification (*owner
-  question 5*). After the last, it says why and publishes nothing.
+  question 4*). After the last, it says why and publishes nothing.
 - **The model's output is not schema-constrained.** Structured outputs do not take recursive
   schemas, and campaign conditions are recursive. The checks are the gate.
 - **Model (recommendation):** `claude-opus-5-6`, through Anthropic's C# SDK.
-  `claude-sonnet-5-6` costs half as much per token (*owner question 4*).
+  `claude-sonnet-5-6` costs half as much per token (*owner question 3*).
 - **Privacy (RT-08).** The page says, before the first run, that the description and any campaign
   being revised are sent to Anthropic, which keeps them for up to 30 days for this model.
 - **Playing** *(owner ruling, 2026-12-26)*. The page has a plain play view that starts and plays
@@ -153,7 +153,8 @@ described → money held → generating → checking → published
   restart), the whole hold counts as spent.
 - **No automatic model fallback on the owner's account**, so a call cannot be billed at a price the
   hold did not assume. A refusal by the model ends the run.
-- **Caps** *(owner ruling, 2026-12-26)*: $10 a month per member and $50 a month in total.
+- **Caps** *(owner ruling, 2026-12-26)*: $10 a month per member and $50 a month in total. The owner's own use has no
+  per-member cap and counts toward the total.
 - The month is the UTC month the hold was made in. Prices are settings, and a model with no price
   cannot be called.
 
@@ -194,13 +195,11 @@ Exact schemas and routes (the contract), slicing, the page's look, and the deplo
 
 ## Owner questions
 
-1. **Is your own use capped at the per-member amount?** Recommendation: no, it counts toward the
-   total only.
-2. **May the AI write a new version of a pack that is shared or public?** Recommendation: no. The
+1. **May the AI write a new version of a pack that is shared or public?** Recommendation: no. The
    member makes it private first. A new version of a visible pack would reach other players as soon
    as it published.
-3. **A story check that cannot decide: fail or pass?** Recommendation: fail, and let the AI make the
+2. **A story check that cannot decide: fail or pass?** Recommendation: fail, and let the AI make the
    story smaller.
-4. **Which providers, and which model?** Recommendation: Anthropic only for the first release, on
+3. **Which providers, and which model?** Recommendation: Anthropic only for the first release, on
    the owner's account and with members' keys, on `claude-opus-5-6`.
-5. **How many tries?** Recommendation: three.
+4. **How many tries?** Recommendation: three.
