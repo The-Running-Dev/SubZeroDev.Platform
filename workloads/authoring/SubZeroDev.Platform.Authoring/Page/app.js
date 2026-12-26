@@ -22,6 +22,12 @@ const reasons = {
   generation_unavailable: "Generation is switched off.",
   hourly_limit: "You have reached the hourly limit. Try again later.",
   run_in_progress: "A request of yours is still being worked on.",
+  no_key: "That key is not stored.",
+  keys_unavailable: "Own keys are switched off.",
+  key_rejected: "Your provider refused your key.",
+  key_deleted: "The key was deleted.",
+  key_replaced: "The key was replaced.",
+  key_unreadable: "The stored key can no longer be read. Enter it again.",
   version_conflict: "The campaign changed while this was being written. Start again from the new version.",
   state_changed: "The campaign's sharing changed while this was being written. Start again.",
 };
@@ -32,6 +38,7 @@ const states = {
   published: "Published.",
   activation_pending: "Published, and not live yet.",
   failed: "It did not work.",
+  cancelled: "Cancelled.",
 };
 const explain = (code) => reasons[code] || `It did not work (${code}).`;
 
@@ -55,9 +62,9 @@ function signedOut() {
   byId("signed-out").hidden = false;
 }
 
-async function api(path, body) {
+async function api(path, body, method) {
   const send = () => fetch(path, {
-    method: body === undefined ? "GET" : "POST",
+    method: method || (body === undefined ? "GET" : "POST"),
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -75,6 +82,40 @@ const attempt = (action) => async (event) => {
   say("");
   try { await action(); } catch (error) { say(error.message); }
 };
+
+const providerNames = { anthropic: "Anthropic", openai: "OpenAI" };
+
+function showNotice() {
+  const chosen = byId("own-key").value || "anthropic";
+  for (const notice of document.querySelectorAll("[data-provider]")) notice.hidden = notice.dataset.provider !== chosen;
+}
+
+async function loadKeys() {
+  const { available, keys } = await api("/api/keys");
+  byId("keys").hidden = !available;
+  const choice = byId("own-key");
+  const chosen = choice.value;
+  choice.replaceChildren(choice.options[0]);
+  const list = byId("key-list");
+  list.replaceChildren();
+  for (const { provider } of keys) {
+    const option = make("option", `Your ${providerNames[provider]} key`);
+    option.value = provider;
+    choice.append(option);
+    const item = make("li", `${providerNames[provider]} `);
+    const remove = make("button", "Delete");
+    remove.type = "button";
+    remove.addEventListener("click", attempt(async () => {
+      await api(`/api/keys/${provider}`, undefined, "DELETE");
+      await loadKeys();
+      showRun(await api("/api/runs"));
+    }));
+    item.append(remove);
+    list.append(item);
+  }
+  choice.value = keys.some((k) => k.provider === chosen) ? chosen : "";
+  showNotice();
+}
 
 async function loadPacks() {
   packs = (await api("/api/packs")).packs;
@@ -168,6 +209,7 @@ byId("description").addEventListener("input", () => sessionStorage.setItem("desc
 
 byId("describe").addEventListener("submit", attempt(async () => {
   const request = { description: byId("description").value, kind: byId("kind").value };
+  if (byId("own-key").value) request.ownKey = byId("own-key").value;
   const packId = byId("revises").value;
   if (packId) {
     const pack = await api(`/api/pack?packId=${encodeURIComponent(packId)}`);
@@ -177,6 +219,18 @@ byId("describe").addEventListener("submit", attempt(async () => {
   sessionStorage.removeItem("description");
   byId("description").value = "";
   showRun(await api(`/api/runs/${encodeURIComponent(runId)}`));
+}));
+
+byId("own-key").addEventListener("change", showNotice);
+
+byId("add-key").addEventListener("submit", attempt(async () => {
+  const field = byId("key-value");
+  const key = field.value.trim();
+  field.value = "";
+  await api(`/api/keys/${byId("key-provider").value}`, { key }, "PUT");
+  await loadKeys();
+  showRun(await api("/api/runs"));
+  say("Key saved.");
 }));
 
 byId("clarify").addEventListener("submit", attempt(async () => {
@@ -192,6 +246,7 @@ attempt(async () => {
   byId("signed-in").hidden = false;
   byId("description").value = sessionStorage.getItem("description") || "";
   showRun(await api("/api/runs"));
+  await loadKeys();
   await loadPacks();
   session = sessionStorage.getItem("play");
   if (session) {

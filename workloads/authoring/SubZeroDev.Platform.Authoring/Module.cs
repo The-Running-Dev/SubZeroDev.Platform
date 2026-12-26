@@ -20,6 +20,10 @@ internal sealed class AuthoringModule : IPlatformModule
         services.TryAddSingleton<HourlyLimits>();
         services.TryAddSingleton<CandidateService>();
         services.TryAddSingleton<GenerationOptions>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<MemberKeyOptions>();
+        services.TryAddSingleton<KeyService>();
+        services.TryAddSingleton<IMemberModelProviders, MemberModelProviders>();
         services.TryAddSingleton<RunService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IBackgroundWork, CandidateSweep>());
     }

@@ -170,3 +170,17 @@ Served by the authoring service when `SubZeroDev:SignIn:Web` is configured, else
 - game-service's `/authoring/packs` also answers `titles`, campaign id to title, on each pack.
 - **Realm:** client `authoring-web`, with `AUTHORING_WEB_AUDIENCE`, `AUTHORING_WEB_REDIRECT` and
   `AUTHORING_WEB_HOME`.
+
+## S9 — a member's own key
+
+- **Routes** (the page's token): `GET /api/keys` `{ available, keys: [{ provider }] }`,
+  `PUT /api/keys/{provider}` `{ key }`, `DELETE /api/keys/{provider}`. `provider` is `anthropic` or
+  `openai`. No route answers a key. Without a secret, `keys_unavailable`.
+- **Start a run** takes `ownKey` (a provider), else the platform pays. `no_key` when none is stored.
+- **Settings:** `Authoring:MemberKeys:SecretPath` (at least 32 bytes) and `OpenAiModel`
+  (`gpt-6.1-terra`). An Anthropic key uses the platform's model.
+- **Storage:** AES-GCM under a key derived from the secret, bound to the member, provider and
+  version.
+- **Deleting a key** cancels the runs on it (`cancelled`, `key_deleted`); **replacing** it fails them
+  (`key_replaced`). A provider's 401 or 403 fails the run with `key_rejected`.
+- A run on a member's key keeps its three tries, holds no money and counts toward no cap.

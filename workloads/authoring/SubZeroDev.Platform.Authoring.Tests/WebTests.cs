@@ -15,10 +15,11 @@ public sealed class WebTests
         await using var server = await Server.StartWebAsync();
 
         var page = await server.Http.GetAsync("/");
-        var html = await page.Content.ReadAsStringAsync();
+        var html = string.Join(' ', (await page.Content.ReadAsStringAsync()).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
         Assert.Contains("sent to Anthropic", html);
+        Assert.Contains("sent to OpenAI", html);
         Assert.Contains("within 30 days", html);
         Assert.StartsWith("default-src 'self';", page.Headers.GetValues("Content-Security-Policy").Single());
         Assert.Equal(HttpStatusCode.OK, (await server.Http.GetAsync("/app.js")).StatusCode);
@@ -56,6 +57,19 @@ public sealed class WebTests
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, started.StatusCode);
         Assert.Contains("generation_unavailable", await started.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task With_no_secret_to_keep_them_under_no_member_key_is_taken()
+    {
+        await using var server = await Server.StartWebAsync();
+
+        var keys = await Send(server, HttpMethod.Get, "/api/keys", Server.WebAudience);
+        var put = await Send(server, HttpMethod.Put, "/api/keys/anthropic", Server.WebAudience,
+            new JsonObject { ["key"] = "sk-member-0123456789" });
+
+        Assert.Equal("""{"available":false,"keys":[]}""", await keys.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, put.StatusCode);
     }
 
     [Fact]

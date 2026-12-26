@@ -46,6 +46,19 @@ internal static class WebApi
                 ? AskAsync(game, principal, "/v1/" + operation, JsonObject.Create(request)!, token)
                 : Task.FromResult(Answer(Reply.Refusal(400, "request_malformed"))));
 
+        api.MapGet("/keys", async (ICurrentPrincipal principal, KeyService keys, CancellationToken token) =>
+        {
+            var stored = await keys.ListAsync(Members.From(principal.Current), token).ConfigureAwait(false);
+            var list = new JsonArray(stored.Select(key => (JsonNode)new JsonObject { ["provider"] = key.Provider }).ToArray());
+            return Answer(new Reply(200, new JsonObject { ["available"] = keys.Available, ["keys"] = list }));
+        });
+        api.MapPut("/keys/{provider}", async (string provider, JsonElement body, ICurrentPrincipal principal, KeyService keys, CancellationToken token) =>
+            Text(body, "key") is { } key
+                ? Answer(await keys.SetAsync(Members.From(principal.Current), provider, key, token).ConfigureAwait(false))
+                : Answer(Reply.Refusal(400, "request_malformed")));
+        api.MapDelete("/keys/{provider}", async (string provider, ICurrentPrincipal principal, KeyService keys, CancellationToken token) =>
+            Answer(await keys.DeleteAsync(Members.From(principal.Current), provider, token).ConfigureAwait(false)));
+
         api.MapGet("/runs", async (ICurrentPrincipal principal, AuthoringStore store, RunService runs, CancellationToken token) =>
         {
             var member = Members.From(principal.Current);
@@ -66,7 +79,13 @@ internal static class WebApi
                 return Answer(Reply.Refusal(400, "request_malformed"));
             }
 
-            var request = new RunRequest(description, kind, revises);
+            var ownKey = Text(body, "ownKey");
+            if (ownKey is not null && !Providers.Known(ownKey))
+            {
+                return Answer(Reply.Refusal(400, "request_malformed"));
+            }
+
+            var request = new RunRequest(description, kind, revises, ownKey);
             return Answer(await runs.StartAsync(Members.From(principal.Current), request, token).ConfigureAwait(false));
         });
         api.MapPost("/runs/{id}/answer", async (string id, JsonElement body, ICurrentPrincipal principal, RunService runs, CancellationToken token) =>

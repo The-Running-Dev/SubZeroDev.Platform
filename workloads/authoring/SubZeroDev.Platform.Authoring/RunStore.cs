@@ -13,6 +13,7 @@ internal static class RunStates
     public const string Published = "published";
     public const string ActivationPending = "activation_pending";
     public const string Failed = "failed";
+    public const string Cancelled = "cancelled";
 
     public const string Active = $"('{Generating}', '{NeedsClarification}', '{Publishing}')";
 }
@@ -25,6 +26,9 @@ internal sealed record RunDetail
     public required List<ModelTurn> Turns { get; init; }
 
     public Revises? Revises { get; init; }
+
+    /// <summary>Whose key pays, fixed at the start. <see langword="null"/> is the platform's.</summary>
+    public KeyUse? Key { get; init; }
 
     public string? Question { get; init; }
 

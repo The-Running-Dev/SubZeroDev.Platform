@@ -11,10 +11,18 @@ internal sealed class FakeModel : IModelProvider
 
     public Queue<ModelOutcome> Answers { get; } = new();
 
-    public Task<ModelOutcome> SendAsync(ModelRequest request, CancellationToken cancellationToken)
+    /// <summary>What happens while a request is out.</summary>
+    public Func<Task>? During { get; set; }
+
+    public async Task<ModelOutcome> SendAsync(ModelRequest request, CancellationToken cancellationToken)
     {
         Requests.Add(request with { Turns = [.. request.Turns] });
-        return Task.FromResult(Answers.Dequeue());
+        if (During is { } during)
+        {
+            await during();
+        }
+
+        return Answers.Dequeue();
     }
 
     public static ModelOutcome Says(string text) => new ModelOutcome.Answered(text, false, Usage);

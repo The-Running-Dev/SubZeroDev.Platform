@@ -17,6 +17,7 @@ runs the generation the platform pays for, and plays the result. Run one instanc
 | `Authoring:Web:Audience` | The page's audience, also listed in the bearer provider's `Audiences` |
 | `Authoring:HourlyLimits:*` | Per member: `Checks` 30, `Publishes` 10, `IdRequests` 60, `Runs` 5 |
 | `Authoring:Generation:*` | `AnthropicApiKeyPath` (without it there is no generation), `Model`, `MaxTokens`, `Prices`, the monthly caps and the owner's identity (`design/ai-authoring/20-contract.md`, S7) |
+| `Authoring:MemberKeys:*` | `SecretPath`, a file of at least 32 bytes that members' own keys are encrypted under (without it none is taken; changing it means members enter keys again), and `OpenAiModel` |
 | `Authoring:Candidates:*` | `PerMember` 20, `PerMemberBytes` 20 MiB, `TotalBytes` 500 MiB, `Lifetime` 30 days |
 
 `dotnet SubZeroDev.Platform.Authoring.dll migrate` applies its tables. The Postgres test starts a

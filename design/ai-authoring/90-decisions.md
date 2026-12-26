@@ -300,3 +300,18 @@ Chosen: the scene's text, its actions, a JSON field for an action's parameters, 
 JSON. A run publishes by itself; the page has no separate publish step.
 Rejected: a view built for each kind.
 Reversibility: cheap
+
+### 2026-12-26 — OpenAI's official C# SDK and `gpt-6.1-terra`
+Context: the design leaves the OpenAI model to be chosen when built.
+Chosen: the `OpenAI` package, streamed chat completions, retries off, nothing stored. The model is a
+setting, `gpt-6.1-terra` ($1 and $5 a million tokens, list, 2026-12-26), a mid-priced one because
+the member pays.
+Rejected: the flagship, which costs the member more for each try.
+Reversibility: cheap
+
+### 2026-12-26 — Ending a run is how a key's deletion reaches a worker
+Context: a deleted key must lead to no further call and no publish, and leases come in S10.
+Chosen: deleting or replacing ends the run in the same transaction; a worker's next write of it is
+refused.
+Rejected: waiting for S10's fencing.
+Reversibility: cheap
