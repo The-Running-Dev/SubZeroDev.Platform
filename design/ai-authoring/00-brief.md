@@ -40,8 +40,9 @@ Any signed-in member, with me as the first user.
 
 **Publishing**
 
-- The AI publishes only private campaigns, under the signed-in member. Changing visibility is done
-  by the member (RT-02).
+- The AI publishes new campaigns only as private, under the signed-in member. A new version of the
+  member's own shared, unlisted or public pack keeps that visibility and goes live to its players.
+  Changing visibility is done by the member (RT-02; revised 2026-12-26).
 - Every publish runs all the checks on exactly the content being published (RT-03).
 - Repeating a publish whose reply was lost returns the first result, with no duplicate (RT-13).
 
@@ -86,9 +87,15 @@ Both routes and all three game kinds, as above.
 
 - Assumed: lifespan is maintained for years, as for the G stages.
 - Assumed: authored packs follow the existing publishing limits and owner controls.
-- Open: the amounts of the per-member cap and the total ceiling.
-- Open: whether my own use is capped.
-- Open: which model providers are supported, on my account and with a member's key.
-- Open: how many tries before generation stops.
-- Open: what happens when the story reachability check hits its search limit and cannot decide.
-- Open: what engine work world-map authoring needs. It now blocks the first release.
+
+Ruled 2026-12-26, while the design was written:
+
+- Caps: $10 a month per member and $50 in total. My own use has no per-member cap and counts toward
+  the total.
+- Providers: Anthropic on my account, with `claude-sonnet-5-6`. A member's own key may be for
+  Anthropic or OpenAI.
+- Tries: three, then generation stops.
+- A story check that cannot decide fails.
+- The web page has a plain play view.
+- World-map authoring needs no engine change (checked in the design).
+- An AI revision may not remove a campaign from a pack.
