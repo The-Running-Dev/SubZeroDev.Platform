@@ -137,18 +137,17 @@ described → money held → generating → checking → published
 ```
 
 - **Tries (RT-10).** Three model calls a run, counting answers to a clarification (*owner
-  question 2*). After the last, it says why and publishes nothing.
+  question 1*). After the last, it says why and publishes nothing.
 - **The model's output is not schema-constrained.** Structured outputs do not take recursive
   schemas, and campaign conditions are recursive. The checks are the gate.
 - **Providers** *(owner ruling, 2026-12-26)*: Anthropic and OpenAI. The owner's account is
   Anthropic's. A member's own key may be for either. One narrow interface sits over the two
   official C# SDKs, and the checks are the same for both.
-- **Model (recommendation):** `claude-opus-5-6` on Anthropic. `claude-sonnet-5-6` costs half as much
-  per token (*owner question 1*). The OpenAI model is a setting, chosen when it is built.
+- **Model** *(owner ruling, 2026-12-26)*: `claude-sonnet-5-6` on the owner's account. The OpenAI
+  model is a setting, chosen when it is built.
 - **Privacy (RT-08).** The page says, before the first run, that the description and any campaign
   being revised are sent to the provider in use, Anthropic or OpenAI. It states that provider's
-  retention terms, which for Anthropic's model above is up to 30 days. OpenAI's are to be checked
-  when it is built.
+  retention terms, checked for each model when it is built.
 - **Playing** *(owner ruling, 2026-12-26)*. The page has a plain play view that starts and plays
   the member's campaign through the same play operations. This repository has no other web player
   for game-api packs.
@@ -168,8 +167,8 @@ described → money held → generating → checking → published
 - The month is the UTC month the hold was made in. Prices are settings, and a model with no price
   cannot be called.
 
-At a 64,000-token output limit, one try on `claude-opus-5-6` holds roughly $1.30 to $1.60, and a run
-of three at most about $5. That is from list prices and an estimated input size, not a measured run.
+At a 64,000-token output limit, one try on `claude-sonnet-5-6` holds roughly $0.65 to $0.80, and a
+run of three at most about $2.50. That is from list prices and an estimated input size, not a measured run.
 Typical runs should cost much less: the built-in world-map campaign is 11.5 KB.
 
 ## Members' own keys (RT-06)
@@ -205,5 +204,4 @@ Exact schemas and routes (the contract), slicing, the page's look, and the deplo
 
 ## Owner questions
 
-1. **Which Claude model?** Recommendation: `claude-opus-5-6`.
-2. **How many tries?** Recommendation: three.
+1. **How many tries?** Recommendation: three.

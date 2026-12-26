@@ -105,3 +105,9 @@ Context: a new dependency needs its alternatives recorded.
 Chosen: the official `OpenAI` package, when building is approved.
 Rejected: hand-written HTTP calls. A multi-provider abstraction library, more than two calls need.
 Reversibility: cheap
+
+### 2026-12-26 — Owner ruling: Claude Sonnet 5.6 on the owner's account
+Context: which model generation on the owner's account uses.
+Chosen: `claude-sonnet-5-6`.
+Rejected: `claude-opus-5-6`, stronger at twice the price per token.
+Reversibility: cheap
