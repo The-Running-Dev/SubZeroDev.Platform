@@ -101,7 +101,20 @@ function listed(own: AuthoredPack): JsonValue {
     supported: current !== undefined && isAuthorable(latest.body) && isAuthorable(current.body),
     versions: own.versions.map((entry) => entry.version),
     campaigns: [...bodyCampaignIds(latest.body)],
+    titles: campaignTitles(body),
   };
+}
+
+/** Campaign id to the title its own pack gives it, so a member can tell their campaigns apart. */
+function campaignTitles(body: Record<string, JsonValue>): Record<string, string> {
+  const strings = isRecord(body["strings"]) ? body["strings"] : {};
+  const titles: Record<string, string> = {};
+  for (const campaign of Array.isArray(body["campaigns"]) ? body["campaigns"] : []) {
+    if (!isRecord(campaign) || typeof campaign["id"] !== "string" || typeof campaign["titleKey"] !== "string") continue;
+    const title = strings[campaign["titleKey"]];
+    if (typeof title === "string") titles[campaign["id"]] = title;
+  }
+  return titles;
 }
 
 /** One version of the member's own pack as authoring would write it, with what a revision must

@@ -1435,3 +1435,12 @@ Context: the 2026-10-08 entry (#80) chose that the roadmap renders `design/30-sl
 Chosen: the data module reads the active ledger through a single-file glob, so an absent file yields an empty ledger and the build still passes. With no ledger the page says "Nothing In Progress.", keeps its four sections each stating there is nothing to show, shows no non-goals ("No brief is active"), and links the last archived ledger, `design/d5/30-slices.md`, kept as a hand-maintained constant that a test requires to exist on disk. A present ledger is parsed and checked exactly as before, and a present but empty or malformed ledger still fails the build. Tests cover the absent-ledger case in both `roadmapData.test.ts` and `RoadmapApp.test.tsx`. Ben ruled 2026-11-01.
 Rejected: **pointing the import at `design/d5/30-slices.md` until G3 has slices**, which keeps the page populated and the code unchanged; rejected because the page would present a closed effort as current, the failure #80 was filed against, and because the move back would be a third edit to the import at exactly the moment G3's ledger arrives. **Deriving the last archived ledger by glob**, rejected because effort directories carry no order a glob could read, and a glob over `design/*/30-slices.md` would bundle every archived ledger into the site.
 Reversibility: cheap. The glob matches the static import's behaviour whenever a ledger exists, and the between-efforts branch is dead code while one does.
+
+### 2026-12-26 — A sign-in method may be a confidential client
+
+Context: the AI-assisted authoring design gives its web page a confidential client built on this
+module, and the module had no secret.
+Chosen: an optional `ClientSecretPath`. Without it nothing changes.
+Rejected: a public client for that page, which departs from its design; a second sign-in flow inside
+the authoring service.
+Reversibility: cheap

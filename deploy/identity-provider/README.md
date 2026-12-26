@@ -88,6 +88,9 @@ The production values, which differ from the test defaults in `workloads/identit
 | `IDP_ADVENTURES_REDIRECT` | `https://adventures-api.subzerodev.com/api/auth/members/callback` |
 | `IDP_ADVENTURES_AUDIENCE` | `https://adventures-api.subzerodev.com/` |
 | `IDP_AUTHORING_AUDIENCE` | `https://authoring.subzerodev.com/`, which the authoring service requires in an AI client's token; members' `authoring-assistant` only |
+| `IDP_AUTHORING_WEB_AUDIENCE` | `https://authoring.subzerodev.com/web`, which the authoring page's routes require; `authoring-web` only |
+| `IDP_AUTHORING_WEB_REDIRECT` | `https://authoring.subzerodev.com/signin-callback` |
+| `IDP_AUTHORING_WEB_HOME` | `https://authoring.subzerodev.com/`, where signing out returns |
 
 `IDP_GAME_CLI_REDIRECT` keeps its loopback default in both realms. The event expiries keep their test values while
 event retention is undecided.

@@ -450,7 +450,9 @@ schema is public contract, like § 12's.
 | `ExtraAuthorizeParameters` | no | name and value pairs. A name that is one of `client_id`, `redirect_uri`, `response_type`, `scope`, `state`, `code_challenge`, `code_challenge_method` fails startup |
 | `PostSignOutPath` | no | a relative path, `/` by default |
 
-There is no client-secret key. An unrecognised key fails startup naming the full key (I-I10).
+| `ClientSecretPath` | no | a readable, non-empty file holding the client secret. With it the client is confidential and sends the secret at the code exchange (`client_secret_post`), still with the proof key |
+
+There is no key holding the secret itself. An unrecognised key fails startup naming the full key (I-I10).
 
 ```csharp
 public sealed record AuthorizeRequestContext(string Method, Uri Address, IReadOnlyDictionary<string, string> Parameters);

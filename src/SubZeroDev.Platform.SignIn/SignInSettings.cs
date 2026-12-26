@@ -5,6 +5,30 @@ using SubZeroDev.Platform.Core;
 
 namespace SubZeroDev.Platform.SignIn;
 
+/// <summary>A confidential client's secret. A type of its own so printing the settings never prints
+/// it.</summary>
+internal sealed class ClientSecret
+{
+    private ClientSecret(string value) => Value = value;
+
+    internal string Value { get; }
+
+    public override string ToString() => "[redacted]";
+
+    internal static ClientSecret? Read(string path)
+    {
+        try
+        {
+            var value = File.ReadAllText(path).Trim();
+            return value.Length == 0 ? null : new ClientSecret(value);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+}
+
 /// <summary>One sign-in method's settings, after validation. Internal on purpose: the schema is the
 /// configuration keys, and no public type may carry it (<c>20-contract.md</c> § 13).</summary>
 internal sealed record SignInSettings(
@@ -15,7 +39,8 @@ internal sealed record SignInSettings(
     string Scopes,
     string? EndSessionTemplate,
     IReadOnlyDictionary<string, string> ExtraAuthorizeParameters,
-    string PostSignOutPath)
+    string PostSignOutPath,
+    ClientSecret? Secret)
 {
     internal const string SectionPath = "SubZeroDev:SignIn";
 
@@ -36,11 +61,12 @@ internal sealed record SignInSettings(
         "client_id", "redirect_uri", "response_type", "scope", "state", "code_challenge", "code_challenge_method",
     ];
 
-    // An unrecognised key fails startup rather than being ignored. A client-secret key is deliberately
-    // not among them: this is a public client.
+    // An unrecognised key fails startup rather than being ignored. A key holding the secret itself is
+    // deliberately not among them: a confidential client names the file the secret is in.
     private static readonly HashSet<string> Recognised = new(StringComparer.OrdinalIgnoreCase)
     {
         "Issuer", "ClientId", "RedirectPath", "Scopes", "EndSessionTemplate", "ExtraAuthorizeParameters", "PostSignOutPath",
+        "ClientSecretPath",
     };
 
     private static readonly Regex MethodName = new("^[A-Za-z0-9_-]+$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -127,7 +153,7 @@ internal sealed record SignInSettings(
             {
                 return Fail(ConfigurationError.InvalidSetting(
                     Key(child.Key),
-                    "it is not a setting the sign-in module recognises; the module is a public client and has no client secret"));
+                    "it is not a setting the sign-in module recognises; a client secret is read from the file ClientSecretPath names"));
             }
         }
 
@@ -253,8 +279,25 @@ internal sealed record SignInSettings(
                 Key("PostSignOutPath"), "it must be a relative path beginning with '/'"));
         }
 
+        var secretPath = Scalar(section, "ClientSecretPath", Key("ClientSecretPath"), out error);
+        if (error is not null)
+        {
+            return Fail(error);
+        }
+
+        ClientSecret? secret = null;
+        if (!string.IsNullOrWhiteSpace(secretPath))
+        {
+            secret = ClientSecret.Read(secretPath);
+            if (secret is null)
+            {
+                return Fail(ConfigurationError.InvalidSetting(
+                    Key("ClientSecretPath"), "it must name a readable file holding the client secret"));
+            }
+        }
+
         return Result<SignInSettings, ConfigurationError>.Success(
-            new SignInSettings(name, issuer, clientId, redirectPath, scopes, template, extra, postSignOutPath));
+            new SignInSettings(name, issuer, clientId, redirectPath, scopes, template, extra, postSignOutPath, secret));
     }
 
     private static ConfigurationError? ValidateTemplate(string template, string key)

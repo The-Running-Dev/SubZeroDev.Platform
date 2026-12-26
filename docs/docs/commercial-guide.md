@@ -216,8 +216,8 @@ key the table does not name fails startup exactly as it would from a settings fi
 
 Platform is a resource server: it checks the bearer token a caller already holds. A browser client
 with no sign-in of its own takes the optional `SubZeroDev.Platform.SignIn` package, which is an
-OpenID Connect authorization-code client with a proof key (S256). It is a public client: there is no
-client secret and no refresh token. A host that does not call `AddPlatformSignIn()` takes none of it.
+OpenID Connect authorization-code client with a proof key (S256). It is a public client unless a method
+names a client secret file, and there is no refresh token. A host that does not call `AddPlatformSignIn()` takes none of it.
 
 ```csharp
 builder.Services.AddPlatformSignIn();          // before AddPlatformWebHost
@@ -232,11 +232,12 @@ under `Platform:Identity:Bearer`, so the token the module obtains is one Identit
 |---|---|
 | `Issuer`, `ClientId`, `RedirectPath` | Required. `RedirectPath` is where the callback is mapped; two methods may not share one. |
 | `Scopes` | Space-separated; must include `openid`. Default `openid`. |
+| `ClientSecretPath` | A file holding the client secret, which makes the method a confidential client. |
 | `PostSignOutPath` | Where sign-out returns to. Default `/`. |
 | `EndSessionTemplate` | The provider's own sign-out address, with `{client_id}`, `{return_to}` and `{id_token_hint}` placeholders. Use it when the provider's discovery document lists no `end_session_endpoint`. |
 | `ExtraAuthorizeParameters:<name>` | Extra authorize-request parameters, such as `audience`. The names the module owns (`client_id`, `redirect_uri`, `response_type`, `scope`, `state`, `nonce`, `code_challenge`, `code_challenge_method`) fail startup. |
 
-A key the table does not name, a client-secret key included, fails startup naming the full key.
+A key the table does not name, one holding a secret itself included, fails startup naming the full key.
 
 Four endpoints are mapped per method: `GET /signin/<Name>/begin`, the callback at `RedirectPath`,
 `POST /signin/<Name>/token` and `POST /signin/<Name>/signout`. The session is an encrypted cookie

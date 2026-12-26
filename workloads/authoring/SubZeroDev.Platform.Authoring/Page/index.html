@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Write a campaign</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main>
+  <h1>Write a campaign</h1>
+  <p id="message" role="status"></p>
+
+  <section id="signed-out" hidden>
+    <p>Sign in to write and play your own campaigns.</p>
+    <p><a href="/signin/Web/begin">Sign in</a></p>
+  </section>
+
+  <div id="signed-in" hidden>
+    <form id="describe">
+      <h2>Describe it</h2>
+      <p class="notice">Your description, and any campaign you are revising, are sent to Anthropic,
+        which writes the campaign. Anthropic deletes what is sent within 30 days. Anything its safety
+        systems flag it may keep for up to 2 years. A private campaign is hidden from other members,
+        not from the provider.</p>
+      <label>Start from
+        <select id="revises"><option value="">A new campaign</option></select>
+      </label>
+      <label id="kind-label">Kind
+        <select id="kind">
+          <option value="story-graph">Story</option>
+          <option value="simulation">Simulation</option>
+          <option value="world-graph">World map</option>
+        </select>
+      </label>
+      <label>What should it be, or what should change?
+        <textarea id="description" rows="6" maxlength="4000" required></textarea>
+      </label>
+      <button type="submit">Write it</button>
+    </form>
+
+    <section id="run" hidden>
+      <h2>Latest request</h2>
+      <p id="run-state"></p>
+      <form id="clarify" hidden>
+        <label><span id="question"></span>
+          <textarea id="answer" rows="3" maxlength="4000" required></textarea>
+        </label>
+        <button type="submit">Answer</button>
+      </form>
+      <pre id="findings" hidden></pre>
+    </section>
+
+    <section>
+      <h2>Your campaigns</h2>
+      <ul id="campaigns"></ul>
+    </section>
+
+    <section id="play" hidden>
+      <h2>Play</h2>
+      <p id="scene"></p>
+      <label>Details for the next action, as JSON (only some actions take any)
+        <input id="params" autocomplete="off" spellcheck="false">
+      </label>
+      <div id="actions"></div>
+      <details><summary>State</summary><pre id="view"></pre></details>
+    </section>
+
+    <form id="signout" method="post" action="/signin/Web/signout"><button type="submit">Sign out</button></form>
+  </div>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

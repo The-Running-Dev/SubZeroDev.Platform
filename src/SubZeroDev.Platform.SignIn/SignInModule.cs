@@ -9,7 +9,7 @@ using SubZeroDev.Platform.Hosting;
 namespace SubZeroDev.Platform.SignIn;
 
 /// <summary>The optional sign-in module: an OpenID Connect authorization-code client with a
-/// proof key, stateless, with no client secret. It is an ordinary client of the authentication seam
+/// proof key, stateless. It is a public client unless a method names a client secret file. It is an ordinary client of the authentication seam
 /// and never widens it (<c>20-contract.md</c> § 13, I-S1). Registered through
 /// <see cref="SignInExtensions.AddPlatformSignIn"/>; a host that does not call it takes nothing.</summary>
 public sealed class SignInModule : IPlatformModule

@@ -5,6 +5,7 @@ using SubZeroDev.Platform.Hosting;
 using SubZeroDev.Platform.Identity;
 using SubZeroDev.Platform.Mcp;
 using SubZeroDev.Platform.Persistence;
+using SubZeroDev.Platform.SignIn;
 
 namespace SubZeroDev.Platform.Authoring;
 
@@ -14,6 +15,9 @@ internal static class AuthoringHosting
     /// <summary>The bearer provider an AI client's token is verified by. Its audience is this server
     /// alone, so no other service's token is accepted and this one is accepted nowhere else.</summary>
     public const string AssistantProvider = "Platform:Identity:Bearer:Assistant";
+
+    /// <summary>Where the web page's sign-in is configured; without it there is no page.</summary>
+    private const string WebSignIn = "SubZeroDev:SignIn:" + WebApi.SignInMethod;
 
     private const string McpPath = "/mcp";
     private const string MetadataPath = "/.well-known/oauth-protected-resource";
@@ -38,6 +42,15 @@ internal static class AuthoringHosting
         if (string.IsNullOrWhiteSpace(configuration[AssistantProvider + ":Issuer"]))
         {
             errors.Add($"'{AssistantProvider}:Issuer' is required.");
+        }
+
+        var audiences = Audiences(configuration);
+        var web = configuration.GetSection(WebSignIn).Exists();
+        if (web && (configuration["Authoring:Web:Audience"] is not { Length: > 0 } page
+            || !audiences.Contains(page, StringComparer.Ordinal)
+            || audiences.Count < 2))
+        {
+            errors.Add($"'Authoring:Web:Audience' must be one of '{AssistantProvider}:Audiences', beside an AI client's.");
         }
 
         if (errors.Count > 0)
@@ -81,6 +94,11 @@ internal static class AuthoringHosting
         // Ahead of Platform's own filter, so its refusal of a bad token is challenged too.
         services.AddSingleton<IStartupFilter>(new ChallengeFilter(mcp.PublicUrl!));
 
+        if (web)
+        {
+            services.AddPlatformSignIn();
+        }
+
         builder.AddPlatformWebHost();
         services.AddPlatformPersistence();
     }
@@ -101,10 +119,13 @@ internal static class AuthoringHosting
             })).ExemptFromPlatformAuthorization("Public OAuth metadata, read before there is a token.");
         }
 
+        // One provider verifies both clients' tokens; which of them a token may use is its audience.
+        var page = app.Configuration["Authoring:Web:Audience"];
+        var assistant = Audiences(app.Configuration).Where(audience => audience != page).ToList();
         app.Use(async (context, next) =>
         {
-            if (context.Request.Path.StartsWithSegments(McpPath)
-                && context.RequestServices.GetRequiredService<ICurrentPrincipal>().Current.Kind != PrincipalKind.Account)
+            var principal = context.RequestServices.GetRequiredService<ICurrentPrincipal>().Current;
+            if (context.Request.Path.StartsWithSegments(McpPath) && !assistant.Any(principal.IsFor))
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
@@ -113,7 +134,14 @@ internal static class AuthoringHosting
             await next(context).ConfigureAwait(false);
         });
         app.MapPlatformMcp(McpPath);
+        if (app.Configuration.GetSection(WebSignIn).Exists())
+        {
+            WebApi.Map(app, page!, issuer);
+        }
     }
+
+    private static List<string> Audiences(IConfiguration configuration) =>
+        [.. configuration.GetSection(AssistantProvider + ":Audiences").GetChildren().Select(child => child.Value).OfType<string>()];
 
     /// <summary>Says on every 401 from the MCP endpoint where to find the sign-in server.</summary>
     private sealed class ChallengeFilter(Uri publicUrl) : IStartupFilter
