@@ -111,3 +111,65 @@ Context: which model generation on the owner's account uses.
 Chosen: `claude-sonnet-5-6`.
 Rejected: `claude-opus-5-6`, stronger at twice the price per token.
 Reversibility: cheap
+
+### 2026-12-26 — Which key signed decides what a request may do
+Context: review finding RT-D01. `verifyHandoff` returns only an owner, so an authoring signature
+cannot be told from the edge's.
+Chosen: two disjoint trust sets, an authority carried on the verified principal, and one
+default-deny gate before routing.
+Rejected: a claim naming the authority, which the signer chooses. Limits expressed only in the MCP
+tools. A check inside each route, which a new route can forget.
+Reversibility: expensive
+
+### 2026-12-26 — Authoring ids are minted, and no hidden pack is consulted
+Context: RT-D04. Refusing a campaign id another pack uses discloses that pack. Supersedes the
+"built-in or another pack already provides" refusal.
+Chosen: random ids in a reserved format for new packs and campaigns; collision tested only against
+what the publisher sees.
+Rejected: a generic refusal, which is still an existence test. Collision enforcement across all
+packs.
+Reversibility: cheap
+
+### 2026-12-26 — The expected revision is the latest publish sequence
+Context: RT-D03. A pinned pack's current version does not move when a publish lands.
+Chosen: compare the latest publish sequence, and refuse when visibility or pin differ from what the
+author saw, all inside the activation lane.
+Rejected: comparing the current version. Publishing despite a visibility or pin change, which makes
+the content reach people the author was not told about.
+Reversibility: cheap
+
+### 2026-12-26 — Attempts are reserved against an upper bound and never resent
+Context: RT-D05.
+Chosen: a durable attempt per request, a hold from request bytes and `max_tokens`, serialized on the
+month's total, SDK retries off.
+Rejected: holding from a token count, which the provider calls an estimate. SDK retries under one
+hold.
+Reversibility: cheap
+
+### 2026-12-26 — Publication state is separate from the receipt
+Context: RT-D06. The catalogue commits before it activates, and stores the receipt before the
+outcome is known.
+Chosen: a publication-state read and a publication record that outlives the candidate.
+Rejected: treating a receipt as proof of activation. Changing the stored receipt, which invariant
+197 replays as written.
+Reversibility: cheap
+
+### 2026-12-26 — Checks run in their own workload
+Context: RT-D07. Supersedes the worker process inside game-service: one container's limits would be
+shared with play.
+Chosen: a check workload with its own limits, a bounded queue and no database or keys.
+Rejected: child processes of game-service. Running checks in the activation lane.
+Reversibility: cheap
+
+### 2026-12-26 — A pack authoring cannot write in full is not revised
+Context: RT-D08. Existing packs can carry dependencies, attachments and experiment gates.
+Chosen: refuse, leaving the pack unchanged.
+Rejected: publishing without them. Preserving them, which is new scope.
+Reversibility: cheap
+
+### 2026-12-26 — Cancellation and deletion fence stale workers
+Context: RT-D09.
+Chosen: lease tokens, a per-member data generation, key versions, a 24-hour run limit, and money
+records kept to month end.
+Rejected: checking only when a run starts. Removing money records with the data, which resets caps.
+Reversibility: cheap
