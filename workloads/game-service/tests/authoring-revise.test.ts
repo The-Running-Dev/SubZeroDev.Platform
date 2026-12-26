@@ -173,7 +173,7 @@ describe.each(STORAGES)("authoring revises the member's own pack (%s)", (_name, 
     expect(next.body).not.toHaveProperty("pinnedVersion");
 
     const listed = (await asAuthoring(base, "/authoring/packs", {})).body.packs;
-    expect(listed).toMatchObject([{ packId: id(1), currentVersion: "1.1.0", supported: true, campaigns: [id(2), id(3)] }]);
+    expect(listed).toMatchObject([{ packId: id(1), currentVersion: "1.1.0", supported: true, campaigns: [id(2), id(3)], titles: { [id(2)]: expect.any(String), [id(3)]: expect.any(String) } }]);
     expect((await read(base, id(1), "1.0.0")).body).toMatchObject({
       version: "1.0.0",
       latestVersion: "1.1.0",

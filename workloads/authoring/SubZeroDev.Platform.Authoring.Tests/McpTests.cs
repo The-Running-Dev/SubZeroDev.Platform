@@ -165,13 +165,28 @@ public sealed class McpTests
 
     private static string Text(CallToolResult result) => string.Concat(result.Content.OfType<TextContentBlock>().Select(block => block.Text));
 
-    private sealed class Server(WebApplication app, FakeGame game, ECDsa key, HttpClient http, string directory) : IAsyncDisposable
+    internal sealed class Server(WebApplication app, FakeGame game, ECDsa key, HttpClient http, string directory) : IAsyncDisposable
     {
         public FakeGame Game => game;
 
         public HttpClient Http => http;
 
-        public static async Task<Server> StartAsync(params (string Name, string Value)[] limits)
+        public const string WebAudience = "https://authoring.test/web";
+
+        public static Task<Server> StartAsync(params (string Name, string Value)[] limits) =>
+            StartAsync(limits.ToDictionary(limit => $"Authoring:HourlyLimits:{limit.Name}", limit => (string?)limit.Value));
+
+        /// <summary>The service with the web page's sign-in configured.</summary>
+        public static Task<Server> StartWebAsync() => StartAsync(new Dictionary<string, string?>
+        {
+            ["Platform:Identity:Bearer:Assistant:Audiences:1"] = WebAudience,
+            ["Authoring:Web:Audience"] = WebAudience,
+            ["SubZeroDev:SignIn:Web:Issuer"] = Issuer,
+            ["SubZeroDev:SignIn:Web:ClientId"] = "authoring-web",
+            ["SubZeroDev:SignIn:Web:RedirectPath"] = "/signin-callback",
+        });
+
+        private static async Task<Server> StartAsync(Dictionary<string, string?> extra)
         {
             var directory = Directory.CreateTempSubdirectory("authoring-mcp-").FullName;
             var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -207,9 +222,9 @@ public sealed class McpTests
                 ["Authoring:GameService:KeyId"] = "test",
                 ["Authoring:GameService:SigningKeyPath"] = keyPath,
             };
-            foreach (var (name, value) in limits)
+            foreach (var (name, value) in extra)
             {
-                settings[$"Authoring:HourlyLimits:{name}"] = value;
+                settings[name] = value;
             }
 
             var game = new FakeGame { Read = FakeGame.Answer(200, "{}") };

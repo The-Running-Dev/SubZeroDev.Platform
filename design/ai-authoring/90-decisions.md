@@ -279,3 +279,24 @@ Context: a request the provider rejects is not billed, and sending it again is u
 Chosen: end the run with `provider_rejected`, or `provider_busy` for a rate limit.
 Rejected: spending the run's other tries on it.
 Reversibility: cheap
+
+### 2026-12-26 — Owner ruling: Platform's sign-in gains a client secret
+Context: the page's client is confidential and built on Platform's sign-in, which had no secret.
+Chosen: an optional secret file on a sign-in method (`design/d5/90-decisions.md`, same date).
+Rejected: a public client for the page.
+Reversibility: cheap
+
+### 2026-12-26 — The page signs in again when its token ends
+Context: the realm's access token lasts 5 minutes and `Platform.SignIn` keeps no refresh token.
+Chosen: the page goes to the sign-in server, which still knows the member, and comes back. It keeps
+the typed description and the play session for the visit.
+Rejected: a longer token for this client, which changes the realm's session decision; refresh tokens
+in the sign-in module.
+Reversibility: cheap
+
+### 2026-12-26 — The play view is the same for every kind
+Context: the design asks for a plain play view over the play operations.
+Chosen: the scene's text, its actions, a JSON field for an action's parameters, and the state as
+JSON. A run publishes by itself; the page has no separate publish step.
+Rejected: a view built for each kind.
+Reversibility: cheap

@@ -6,6 +6,11 @@
     <ProjectReference Include="..\..\..\src\SubZeroDev.Platform.Identity\SubZeroDev.Platform.Identity.csproj" />
     <ProjectReference Include="..\..\..\src\SubZeroDev.Platform.Mcp\SubZeroDev.Platform.Mcp.csproj" />
     <ProjectReference Include="..\..\..\src\SubZeroDev.Platform.Persistence\SubZeroDev.Platform.Persistence.csproj" />
+    <ProjectReference Include="..\..\..\src\SubZeroDev.Platform.SignIn\SubZeroDev.Platform.SignIn.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Page\*" LogicalName="page/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

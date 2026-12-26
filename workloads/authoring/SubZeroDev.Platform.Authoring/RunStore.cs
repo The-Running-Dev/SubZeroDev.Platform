@@ -77,6 +77,14 @@ internal sealed partial class AuthoringStore
                 ReadRun, member, token, ("id", id)).ConfigureAwait(false)).SingleOrDefault(),
             cancellationToken);
 
+    /// <summary>The member's newest run, which the page shows again after a reload.</summary>
+    public Task<Run?> LatestRunAsync(Member member, CancellationToken cancellationToken) =>
+        ReadAsync(
+            async token => (await QueryAsync(
+                $"SELECT {RunColumns} FROM authoring_run WHERE {Mine} ORDER BY created_at DESC, id LIMIT 1",
+                ReadRun, member, token).ConfigureAwait(false)).SingleOrDefault(),
+            cancellationToken);
+
     /// <summary>The runs a worker has something to do for now, oldest first.</summary>
     public Task<List<Run>> RunnableAsync(long now, int limit, CancellationToken cancellationToken) =>
         ReadAsync(

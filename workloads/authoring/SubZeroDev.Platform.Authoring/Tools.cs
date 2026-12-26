@@ -42,7 +42,7 @@ internal static class Members
 internal sealed class AuthoringTools(CandidateService candidates, IGameService game, ICurrentPrincipal principal)
     : IToolProducer, IToolInvoker
 {
-    private static readonly string[] PlayOperations =
+    internal static readonly string[] PlayOperations =
         ["create-session", "get-scene", "get-view", "get-strings", "preview-action", "submit-action", "resume-session"];
 
     private static readonly (string Name, string Description, string Schema)[] Tools =
@@ -158,9 +158,14 @@ internal sealed class AuthoringTools(CandidateService candidates, IGameService g
             ? JsonObject.Create(value)
             : null;
 
-    private static Revises? Revision(IDictionary<string, JsonElement> arguments)
+    private static Revises? Revision(IDictionary<string, JsonElement> arguments) =>
+        arguments.TryGetValue("revises", out var value) ? Revision(value) : null;
+
+    /// <summary>What a revision replaces, as reading the pack answered it; <see langword="null"/>
+    /// when it is not that.</summary>
+    internal static Revises? Revision(JsonElement value)
     {
-        if (!arguments.TryGetValue("revises", out var value) || value.ValueKind != JsonValueKind.Object)
+        if (value.ValueKind != JsonValueKind.Object)
         {
             return null;
         }

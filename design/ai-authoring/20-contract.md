@@ -152,3 +152,21 @@ No route serves these yet; the web page (S8) calls them.
   `OwnerSubject`.
 - **Money** is kept in millionths of a dollar. An attempt is `reserved`, `sent`, then `settled` or
   `released`; a month counts settled cost plus open holds.
+
+## S8 — the web page
+
+Served by the authoring service when `SubZeroDev:SignIn:Web` is configured, else not at all.
+
+- **Sign-in:** `Platform.SignIn`, method `Web`, a confidential client (`ClientSecretPath`) with a
+  proof key. The token's audience is `Authoring:Web:Audience`, one of
+  `Platform:Identity:Bearer:Assistant:Audiences` beside the AI client's. Each audience is accepted
+  only at its own routes: the page's at `/api`, the AI client's at `/mcp`.
+- **Page:** `/`, `/app.js`, `/app.css`, with `Content-Security-Policy: default-src 'self'`.
+- **Routes,** all `401` without the page's token:
+  - `GET /api/packs`, `GET /api/pack?packId=`
+  - `GET /api/runs` (the newest run, or `{}`), `GET /api/runs/{id}`
+  - `POST /api/runs` `{ description, kind, revises? }`, `POST /api/runs/{id}/answer` `{ answer }`
+  - `POST /api/play` `{ operation, request }`, the operations of the MCP `authoring_play` tool
+- game-service's `/authoring/packs` also answers `titles`, campaign id to title, on each pack.
+- **Realm:** client `authoring-web`, with `AUTHORING_WEB_AUDIENCE`, `AUTHORING_WEB_REDIRECT` and
+  `AUTHORING_WEB_HOME`.
