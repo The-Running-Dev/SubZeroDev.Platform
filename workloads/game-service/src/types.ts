@@ -91,6 +91,9 @@ export interface WorkloadConfiguration {
   readonly otlpEndpoint: string | null;
   readonly storage: StorageProfile;
   readonly handoff: HandoffSettings;
+  /** The authoring service's trust set (`design/ai-authoring/20-contract.md`). Absent, no assertion
+   *  can carry the `authoring` authority. It shares no key, key id or issuer with `handoff`. */
+  readonly authoringHandoff?: HandoffSettings;
   /** G4 (`design/g4/20-contract.md`, "Start gate, owner authorization and import"). Invariant 164: the
    *  process does not start without the default limits and the owner principal. */
   readonly catalogue: CatalogueSettings;
@@ -114,6 +117,14 @@ export interface HandoffSettings {
   readonly maxLifetimeSeconds: number;
 }
 
+/** Which trust set verified the signature. Never read from a claim. */
+export type Authority = "member" | "authoring";
+
+export interface Principal {
+  readonly owner: OwnerKey;
+  readonly authority: Authority;
+}
+
 export interface IncomingRequestLine {
   readonly method: string;
   /** Exactly as received. */
@@ -135,7 +146,8 @@ export type HandoffRefusal =
   | "lifetime_exceeded"
   | "request_mismatch"
   | "unsupported_kind"
-  | "empty_owner";
+  | "empty_owner"
+  | "wrong_tenant";
 
 // ---------------------------------------------------------------------------- request context
 

@@ -121,7 +121,7 @@ describe("S13.1 — an MCP client signed in as A creates a session and acts on i
       );
       expect(verified.ok).toBe(true);
       if (!verified.ok) return;
-      expect(verified.value).toEqual({ issuer: TOKEN_ISSUER, subject: PLAYER_A });
+      expect(verified.value).toEqual({ owner: { issuer: TOKEN_ISSUER, subject: PLAYER_A }, authority: "member" });
     }
   });
 

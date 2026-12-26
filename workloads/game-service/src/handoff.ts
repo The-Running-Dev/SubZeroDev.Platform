@@ -7,14 +7,20 @@
  * (the design's "The verifier is stateless"), and has no setting that turns it off (invariant 110).
  * The checks run in the design's order: the key id, the signature against that key, then the
  * algorithm, issuer, audience, expiry, issued-at, lifetime, method, path and query, kind and owner.
+ *
+ * Two trust sets can verify an assertion: the edge's, and the authoring service's
+ * (`design/ai-authoring/10-design.md`, "Which authority signed survives to the authorization
+ * check"). The key id picks the set, the set names the authority, and an authoring assertion also
+ * names the tenant this service serves.
  */
 import { createPublicKey, verify } from "node:crypto";
 import type { KeyObject } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { IMPLICIT_TENANT_ID } from "./store.js";
 import { err, ok } from "./types.js";
-import type { HandoffRefusal, HandoffSettings, IncomingRequestLine, OwnerKey, Outcome } from "./types.js";
+import type { HandoffRefusal, HandoffSettings, IncomingRequestLine, Outcome, Principal } from "./types.js";
 
 /** `SubZeroDev-Principal-Assertion`, as Node presents every inbound header name: lowercased. */
 export const ASSERTION_HEADER = "subzerodev-principal-assertion";
@@ -35,6 +41,8 @@ interface Claims {
   readonly pkind: string;
   readonly htm: string;
   readonly htu: string;
+  /** Required of an authoring assertion; the edge signs none. */
+  readonly tid?: unknown;
   readonly iat: number;
   readonly exp: number;
 }
@@ -65,7 +73,8 @@ export function verifyHandoff(
   settings: HandoffSettings,
   request: IncomingRequestLine,
   now: Date,
-): Outcome<OwnerKey, HandoffRefusal> {
+  authoring?: HandoffSettings,
+): Outcome<Principal, HandoffRefusal> {
   const assertion = request.assertion;
   if (assertion === undefined || assertion.length === 0) return err("missing");
 
@@ -81,7 +90,10 @@ export function verifyHandoff(
   // any of the named claim refusals.
   if (header["typ"] !== ASSERTION_TYPE) return err("malformed");
 
-  const key = settings.keys.get(header["kid"]);
+  const memberKey = settings.keys.get(header["kid"]);
+  const trust = memberKey !== undefined || authoring === undefined ? settings : authoring;
+  const authority = trust === settings ? "member" : "authoring";
+  const key = memberKey ?? authoring?.keys.get(header["kid"]);
   if (key === undefined) return err("unknown_key");
 
   const signature = Buffer.from(encodedSignature, "base64url");
@@ -108,23 +120,25 @@ export function verifyHandoff(
   const claims = payload === null ? null : claimsFrom(payload);
   if (claims === null) return err("malformed");
 
-  if (claims.iss !== settings.issuer) return err("wrong_issuer");
-  if (claims.aud !== settings.audience) return err("wrong_audience");
+  if (claims.iss !== trust.issuer) return err("wrong_issuer");
+  if (claims.aud !== trust.audience) return err("wrong_audience");
 
   const nowSeconds = now.getTime() / 1000;
-  const tolerance = settings.clockToleranceSeconds;
+  const tolerance = trust.clockToleranceSeconds;
   if (nowSeconds >= claims.exp + tolerance) return err("expired");
   if (claims.iat > nowSeconds + tolerance) return err("not_yet_valid");
   // An expiry at or before issue is not a lifetime of any length.
   if (claims.exp <= claims.iat) return err("malformed");
-  if (claims.exp - claims.iat > settings.maxLifetimeSeconds) return err("lifetime_exceeded");
+  if (claims.exp - claims.iat > trust.maxLifetimeSeconds) return err("lifetime_exceeded");
 
   if (claims.htm !== request.method || claims.htu !== request.pathAndQuery) return err("request_mismatch");
   if (claims.pkind !== ACCOUNT_KIND) return err("unsupported_kind");
   // The reserved empty owner is never a principal's (invariant 117).
   if (claims.pis.length === 0 || claims.psub.length === 0) return err("empty_owner");
 
-  return ok({ issuer: claims.pis, subject: claims.psub });
+  if (authority === "authoring" && claims.tid !== IMPLICIT_TENANT_ID) return err("wrong_tenant");
+
+  return ok({ owner: { issuer: claims.pis, subject: claims.psub }, authority });
 }
 
 // ---------------------------------------------------------------------------- configuration
@@ -194,4 +208,53 @@ export function handoffSettingsFromEnv(
   if (maxLifetimeSeconds === null || maxLifetimeSeconds === 0) return err({ setting: HANDOFF_MAX_LIFETIME_VARIABLE });
 
   return ok({ issuer, audience, keys, clockToleranceSeconds, maxLifetimeSeconds });
+}
+
+export const AUTHORING_KEYS_DIRECTORY_VARIABLE = "GAME_SERVICE_AUTHORING_KEYS_DIR";
+export const AUTHORING_ISSUER_VARIABLE = "GAME_SERVICE_AUTHORING_ISSUER";
+export const AUTHORING_AUDIENCE_VARIABLE = "GAME_SERVICE_AUTHORING_AUDIENCE";
+
+/** What the authoring trust set shares with the edge's, or `undefined` when they are disjoint. A
+ *  shared key, key id or issuer would let one signer be read as the other. */
+export function sharedTrust(member: HandoffSettings, authoring: HandoffSettings): "issuer" | "key_id" | "key" | undefined {
+  if (member.issuer === authoring.issuer) return "issuer";
+  const spki = (key: KeyObject): string => key.export({ type: "spki", format: "der" }).toString("base64");
+  const memberKeys = new Set([...member.keys.values()].map(spki));
+  for (const [keyId, key] of authoring.keys) {
+    if (member.keys.has(keyId)) return "key_id";
+    if (memberKeys.has(spki(key))) return "key";
+  }
+  return undefined;
+}
+
+/** The authoring trust set from the environment. None of its three settings is no set at all;
+ *  any one of them requires the other two. Timing bounds are the edge set's. */
+export function authoringSettingsFromEnv(
+  env: NodeJS.ProcessEnv,
+  member: HandoffSettings,
+): Outcome<HandoffSettings | undefined, { readonly setting: string }> {
+  const [directory, issuer, audience] = [
+    env[AUTHORING_KEYS_DIRECTORY_VARIABLE],
+    env[AUTHORING_ISSUER_VARIABLE],
+    env[AUTHORING_AUDIENCE_VARIABLE],
+  ].map((value) => (value ?? "").trim()) as [string, string, string];
+  if (directory === "" && issuer === "" && audience === "") return ok(undefined);
+
+  const keys = directory === "" ? null : readKeys(directory);
+  if (keys === null || keys.size === 0) return err({ setting: AUTHORING_KEYS_DIRECTORY_VARIABLE });
+  if (issuer === "") return err({ setting: AUTHORING_ISSUER_VARIABLE });
+  if (audience === "") return err({ setting: AUTHORING_AUDIENCE_VARIABLE });
+
+  const authoring: HandoffSettings = {
+    issuer,
+    audience,
+    keys,
+    clockToleranceSeconds: member.clockToleranceSeconds,
+    maxLifetimeSeconds: member.maxLifetimeSeconds,
+  };
+  const shared = sharedTrust(member, authoring);
+  if (shared !== undefined) {
+    return err({ setting: shared === "issuer" ? AUTHORING_ISSUER_VARIABLE : AUTHORING_KEYS_DIRECTORY_VARIABLE });
+  }
+  return ok(authoring);
 }

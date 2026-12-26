@@ -63,6 +63,12 @@ and `GAME_SERVICE_HANDOFF_MAX_LIFETIME_SECONDS` (default `60`) bound an assertio
 command above discards the private key, so only the probes answer; the proof harnesses mint their
 own test-key assertions.
 
+A second trust set, the authoring service's, is optional: `GAME_SERVICE_AUTHORING_KEYS_DIR`,
+`GAME_SERVICE_AUTHORING_ISSUER` and `GAME_SERVICE_AUTHORING_AUDIENCE`, all three or none. It may
+share no key, key id or issuer with the edge's set, or the workload exits before listening. An
+assertion it verifies must name the served tenant, and every route currently answers it as unrouted
+([the design](../../design/ai-authoring/10-design.md)).
+
 The edge has two credential modes, and `GameEdge:CredentialMode` must name one. In `PassThrough` it
 signs nothing, so an operation request sent through it is refused the same way and only its health
 probes work end to end. In `Terminate` it authenticates the caller's bearer token against an

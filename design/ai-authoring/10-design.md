@@ -1,6 +1,7 @@
 # Design — AI-assisted authoring
 
-**Document status:** Design, not approved for building. Derived from [`00-brief.md`](00-brief.md) as
+**Document status:** Design. Building approved by the owner on 2026-12-26, in the order of
+[`30-slices.md`](30-slices.md). Derived from [`00-brief.md`](00-brief.md) as
 ruled on 2026-12-26 (`RT-` numbers point at [`red-team-2026-12-26.md`](red-team-2026-12-26.md)).
 Each **recommendation** here is logged in [`90-decisions.md`](90-decisions.md) with what it
 rejected. Lines marked *owner ruling* are the owner's.

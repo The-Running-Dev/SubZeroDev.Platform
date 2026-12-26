@@ -189,7 +189,7 @@ describe("S3.4 — the workload receives the edge's assertion and no bearer", ()
       );
       expect(verified.ok).toBe(true);
       if (!verified.ok) return;
-      expect(verified.value).toEqual({ issuer: TOKEN_ISSUER, subject: PLAYER_A });
+      expect(verified.value).toEqual({ owner: { issuer: TOKEN_ISSUER, subject: PLAYER_A }, authority: "member" });
     }
   });
 });
