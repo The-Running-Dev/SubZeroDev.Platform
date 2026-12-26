@@ -126,6 +126,8 @@ internal static class AuthoringHosting
             })).ExemptFromPlatformAuthorization("Public OAuth metadata, read before there is a token.");
         }
 
+        MapDeployed(app);
+
         // One provider verifies both clients' tokens; which of them a token may use is its audience.
         var page = app.Configuration["Authoring:Web:Audience"];
         var assistant = Audiences(app.Configuration).Where(audience => audience != page).ToList();
@@ -145,6 +147,17 @@ internal static class AuthoringHosting
         {
             WebApi.Map(app, page!, issuer);
         }
+    }
+
+    /// <summary>The commit this build came from, which a deploy waits to see. Without one the answer is
+    /// 503, so an unlabelled build is never taken for the one rolled out.</summary>
+    private static void MapDeployed(WebApplication app)
+    {
+        var revision = app.Configuration["Authoring:Revision"] is { Length: > 0 } set ? set : null;
+        app.MapGet("/health/deployed", () => Results.Json(
+            new { revision, status = revision is null ? "Unhealthy" : "Healthy" },
+            statusCode: revision is null ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status200OK))
+            .ExemptFromPlatformAuthorization("The deployed revision, read by the deploy before anyone signs in.");
     }
 
     private static List<string> Audiences(IConfiguration configuration) =>

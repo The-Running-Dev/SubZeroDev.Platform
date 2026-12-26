@@ -1,0 +1,71 @@
+# authoring: the authoring service, served at authoring.subzerodev.com. The tunnel reaches it
+# directly: Platform's edge in PassThrough drops Authorization, which the page's routes and the MCP
+# server authenticate by (design/ai-authoring/90-decisions.md). Each deploy pins the image and
+# redeploys only this file; Postgres and the tunnel connector live in compose.platform.yaml.
+name: authoring
+
+services:
+  authoring:
+    image: ${AUTHORING_IMAGE:?Set AUTHORING_IMAGE}
+    restart: unless-stopped
+    environment:
+      Platform__CompositionProfile: Operated
+      Platform__Persistence__Provider: PostgreSql
+      Platform__Persistence__ConnectionString: Host=authoring-postgres;Database=authoring;Username=authoring;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      # The tunnel connector ends TLS; the sign-in builds its redirect address from these headers.
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      Authoring__Mcp__PublicUrl: https://authoring.subzerodev.com
+      Authoring__Web__Audience: https://authoring.subzerodev.com/web
+      Platform__Identity__Bearer__Assistant__Issuer: https://id.subzerodev.com/realms/members
+      Platform__Identity__Bearer__Assistant__Discovery: https://id.subzerodev.com/realms/members/.well-known/openid-configuration
+      Platform__Identity__Bearer__Assistant__Audiences__0: https://authoring.subzerodev.com/
+      Platform__Identity__Bearer__Assistant__Audiences__1: https://authoring.subzerodev.com/web
+      Platform__Identity__Bearer__Assistant__Algorithms__0: ES256
+      SubZeroDev__SignIn__Web__Issuer: https://id.subzerodev.com/realms/members
+      SubZeroDev__SignIn__Web__ClientId: authoring-web
+      SubZeroDev__SignIn__Web__RedirectPath: /signin-callback
+      Authoring__GameService__BaseAddress: http://game-service:8080/
+      Authoring__GameService__Issuer: ${AUTHORING_GAME_ISSUER:?Set AUTHORING_GAME_ISSUER}
+      Authoring__GameService__Audience: ${AUTHORING_GAME_AUDIENCE:?Set AUTHORING_GAME_AUDIENCE}
+      Authoring__GameService__KeyId: ${AUTHORING_GAME_KEY_ID:?Set AUTHORING_GAME_KEY_ID}
+      Authoring__Generation__OwnerIssuer: https://id.subzerodev.com/realms/members
+      Authoring__Generation__OwnerSubject: ${AUTHORING_OWNER_SUBJECT:-}
+      Authoring__Generation__MemberMonthlyDollars: ${AUTHORING_MEMBER_MONTHLY_DOLLARS:-10}
+      Authoring__Generation__TotalMonthlyDollars: ${AUTHORING_TOTAL_MONTHLY_DOLLARS:-50}
+      # Decoded to files by the entrypoint, then removed from the process environment.
+      AUTHORING_SIGNING_KEY_PEM_B64: ${AUTHORING_SIGNING_KEY_PEM_B64:?Set AUTHORING_SIGNING_KEY_PEM_B64}
+      AUTHORING_WEB_CLIENT_SECRET_B64: ${AUTHORING_WEB_CLIENT_SECRET_B64:?Set AUTHORING_WEB_CLIENT_SECRET_B64}
+      AUTHORING_ANTHROPIC_API_KEY_B64: ${AUTHORING_ANTHROPIC_API_KEY_B64:-}
+      AUTHORING_MEMBER_KEY_SECRET_B64: ${AUTHORING_MEMBER_KEY_SECRET_B64:-}
+    read_only: true
+    tmpfs:
+      - /tmp:uid=1654,gid=1654,mode=0700
+      - /run/authoring:uid=1654,gid=1654,mode=0700
+      - /home/app/.dotnet:uid=1654,gid=1654,mode=0700
+    volumes:
+      - authoring-logs:/app/logs
+      - authoring-session-keys:/home/app/.aspnet/DataProtection-Keys
+    mem_limit: ${AUTHORING_MEMORY_LIMIT:-512m}
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+    networks:
+      - default
+      - authoring-ingress
+      - authoring-data
+      - game-api-authoring
+
+volumes:
+  authoring-logs:
+  authoring-session-keys:
+
+networks:
+  authoring-ingress:
+    external: true
+  authoring-data:
+    external: true
+  # Created by deploy/game-api's deployed stack, where game-service is.
+  game-api-authoring:
+    external: true

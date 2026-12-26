@@ -64,7 +64,7 @@ command above discards the private key, so only the probes answer; the proof har
 own test-key assertions.
 
 A second trust set, the authoring service's, is optional: `GAME_SERVICE_AUTHORING_KEYS_DIR`,
-`GAME_SERVICE_AUTHORING_ISSUER` and `GAME_SERVICE_AUTHORING_AUDIENCE`, all three or none. It may
+`GAME_SERVICE_AUTHORING_ISSUER` and `GAME_SERVICE_AUTHORING_AUDIENCE`, all three or none. In a container, `GAME_SERVICE_AUTHORING_VERIFICATION_KEY_PEM_B64` and `GAME_SERVICE_AUTHORING_KEY_ID` write the key and set the directory. It may
 share no key, key id or issuer with the edge's set, or the workload exits before listening. An
 assertion it verifies must name the served tenant, and every route but `POST /authoring/check`,
 `/authoring/publish` and `/authoring/publication` answers it as unrouted
