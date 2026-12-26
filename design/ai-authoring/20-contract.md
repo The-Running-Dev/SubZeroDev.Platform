@@ -132,3 +132,23 @@ durable audit of every tool call.
   one again to resolve a lost answer, is not counted.
 - **game-service** `/authoring/format` with `{ kindId }` answers `{ kindId, notes, example,
   campaignSchema }`, or `unknown_kind`. `kindId` is `story-graph`, `simulation` or `world-graph`.
+
+## S7 — platform-paid generation runs
+
+No route serves these yet; the web page (S8) calls them.
+
+- **Start** `{ description, kind, revises? }`: `description` up to 4000 characters, `kind` a
+  campaign kind (taken from the pack when revising). Answers `runId`, or `run_in_progress`,
+  `hourly_limit` (`Authoring:HourlyLimits:Runs`, 5), `generation_unavailable` (no API key).
+- **View** answers `{ runId, state, reason?, question?, result? }`. `state` is `generating`,
+  `needs_clarification`, `publishing`, `published`, `activation_pending` or `failed`.
+- **Answer** `{ runId, answer }` resumes a run that asked a question, else `not_waiting`.
+- **Failure reasons:** `tries_exhausted`, `member_cap`, `total_cap`, `model_refused`,
+  `provider_rejected`, `provider_busy`, `run_expired` (24 hours), `generation_unavailable`, or the
+  publish refusal (`version_conflict`, `state_changed`, …).
+- **Settings** (`Authoring:Generation`): `AnthropicApiKeyPath`, `Model` `claude-sonnet-5-6`,
+  `MaxTokens` 64000, `RequestTimeout` 20 minutes, `Prices:<model>:{Input,Output}` in dollars per
+  million tokens, `MemberMonthlyDollars` 10, `TotalMonthlyDollars` 50, `OwnerIssuer` and
+  `OwnerSubject`.
+- **Money** is kept in millionths of a dollar. An attempt is `reserved`, `sent`, then `settled` or
+  `released`; a month counts settled cost plus open holds.

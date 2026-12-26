@@ -28,7 +28,7 @@ internal sealed record Publication(string PackId, string Version, string Digest,
 
 /// <summary>The service's SQL. Each operation is one transaction, and each is filtered by the whole
 /// member, so another member's or tenant's id reads as one that does not exist.</summary>
-internal sealed class AuthoringStore(IUnitOfWork unitOfWork, IAmbientTransactionAccessor ambient, IProviderCapability capability)
+internal sealed partial class AuthoringStore(IUnitOfWork unitOfWork, IAmbientTransactionAccessor ambient, IProviderCapability capability)
 {
     private const string Mine = "tenant = @tenant AND issuer = @issuer AND subject = @subject";
 

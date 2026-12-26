@@ -9,7 +9,7 @@ internal sealed class AuthoringMigrations : IModuleMigrationSource
 {
     public ModuleName Module { get; } = new("Authoring");
 
-    public IReadOnlyList<IModuleMigration> Migrations { get; } = [new CreateCandidates(), new CreateUsage()];
+    public IReadOnlyList<IModuleMigration> Migrations { get; } = [new CreateCandidates(), new CreateUsage(), new CreateRuns()];
 
     private sealed class CreateCandidates : IModuleMigration
     {
@@ -81,6 +81,47 @@ internal sealed class AuthoringMigrations : IModuleMigrationSource
                     used_at BIGINT NOT NULL
                 );
                 CREATE INDEX authoring_usage_member ON authoring_usage (tenant, issuer, subject, kind, used_at);
+                """;
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private sealed class CreateRuns : IModuleMigration
+    {
+        public string Name => "0003_CreateRuns";
+
+        public async Task ApplyAsync(DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken)
+        {
+            var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                CREATE TABLE authoring_run (
+                    id TEXT PRIMARY KEY,
+                    tenant TEXT NOT NULL,
+                    issuer TEXT NOT NULL,
+                    subject TEXT NOT NULL,
+                    state TEXT NOT NULL,
+                    reason TEXT NULL,
+                    detail TEXT NOT NULL,
+                    not_before BIGINT NOT NULL,
+                    created_at BIGINT NOT NULL
+                );
+                CREATE INDEX authoring_run_member ON authoring_run (tenant, issuer, subject, state);
+                CREATE INDEX authoring_run_state ON authoring_run (state, not_before);
+
+                CREATE TABLE authoring_attempt (
+                    run_id TEXT NOT NULL,
+                    number BIGINT NOT NULL,
+                    tenant TEXT NOT NULL,
+                    issuer TEXT NOT NULL,
+                    subject TEXT NOT NULL,
+                    month TEXT NOT NULL,
+                    state TEXT NOT NULL,
+                    hold BIGINT NOT NULL,
+                    cost BIGINT NULL,
+                    PRIMARY KEY (run_id, number)
+                );
+                CREATE INDEX authoring_attempt_month ON authoring_attempt (month, tenant, issuer, subject);
                 """;
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
