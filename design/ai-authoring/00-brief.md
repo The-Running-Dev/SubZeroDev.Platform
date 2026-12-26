@@ -7,6 +7,10 @@
 > deferred work to brief, and answers to questions put one at a time, each with a recommendation.
 > The wording of each choice was Claude's. Anything not chosen by me is under *Assumptions and open
 > questions*, labelled.
+>
+> **Revised 2026-12-26:** I ruled on each of the 13 findings of a red-team pass on this file, one at
+> a time ([PR 538](https://github.com/The-Running-Dev/SubZeroDev.Platform/pull/538)). `RT-` numbers
+> below point at them.
 
 ## Problem
 
@@ -23,17 +27,49 @@ Any signed-in member, with me as the first user.
 
 ## Definition of done
 
+**What a member gets**
+
 - A person describes a campaign in plain words and gets a playable **private** campaign without
   editing any data by hand.
-- That works in **both** places:
-  - **Their own AI client** (Claude or similar), using tools the platform gives it to check and
-    publish a campaign.
-  - **A web page built into the platform**, where they describe it.
-- It covers **all three game kinds**: story, simulation and world-map.
-- On the built-in page, generation is paid from my model account, up to a **monthly cap per
-  member**. A member can instead use **their own API key**.
+- **Playable** means: a story campaign has reachable endings; a simulation or world-map campaign
+  starts and accepts moves (RT-01).
+- The AI creates new campaigns and new versions of the member's own packs. Older versions stay, and
+  conflicting edits are refused (RT-11).
+- When generation does not succeed, it may ask for clarification, then stops after a few tries and
+  says why. Nothing is published (RT-10).
+
+**Publishing**
+
+- The AI publishes only private campaigns, under the signed-in member. Changing visibility is done
+  by the member (RT-02).
+- Every publish runs all the checks on exactly the content being published (RT-03).
+- Repeating a publish whose reply was lost returns the first result, with no duplicate (RT-13).
+
+**Scope of the first release**
+
+- **Both routes** ship together: the member's own AI client (Claude or similar), using tools the
+  platform gives it to check and publish, and a web page built into the platform (RT-12).
+- **All three game kinds** ship together: story, simulation and world-map (RT-09).
+
+**Money, keys and limits** (the built-in page)
+
+- Generation is paid from my model account, up to a **monthly amount of money per member** and **one
+  total ceiling** for all members (RT-04).
+- Money is held before a run starts, so a cap is not exceeded. Failed runs that cost money count
+  (RT-05).
+- A member can use **their own API key** instead. It is stored encrypted and the member can delete
+  it. A failing key stops the run and never switches to my account (RT-06).
+- A member using their own key has no money cap. Platform limits on how often anyone can generate
+  and publish still apply (RT-07).
+
+**Privacy**
+
+- Private means other members cannot see it. The page says the text is sent to an AI provider
+  (RT-08).
 
 ## Narrowest useful version
+
+Both routes and all three game kinds, as above.
 
 ## Environment
 
@@ -49,13 +85,10 @@ Any signed-in member, with me as the first user.
 ## Assumptions and open questions
 
 - Assumed: lifespan is maintained for years, as for the G stages.
-- Assumed: the AI also writes new versions of the member's own packs.
-- Assumed: a member using their own key is not subject to the monthly cap.
-- Assumed: authored packs follow the existing publishing limits, visibility and owner controls.
-- Open: the size of the monthly cap, and what it counts (money, tokens or generations). Affects
-  metering and my bill.
+- Assumed: authored packs follow the existing publishing limits and owner controls.
+- Open: the amounts of the per-member cap and the total ceiling.
 - Open: whether my own use is capped.
 - Open: which model providers are supported, on my account and with a member's key.
-- Open: how a member's key is held. Storing other people's keys is a security exposure the design
-  has to answer.
-- Open: which of the two places, and which game kind, comes first.
+- Open: how many tries before generation stops.
+- Open: what happens when the story reachability check hits its search limit and cannot decide.
+- Open: what engine work world-map authoring needs. It now blocks the first release.
