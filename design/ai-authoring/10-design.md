@@ -3,7 +3,7 @@
 **Document status:** Design, not approved for building. Derived from [`00-brief.md`](00-brief.md) as
 ruled on 2026-12-26 (`RT-` numbers point at [`red-team-2026-12-26.md`](red-team-2026-12-26.md)).
 Each **recommendation** here is logged in [`90-decisions.md`](90-decisions.md) with what it
-rejected. [*Owner questions*](#owner-questions) are not settled by anything below.
+rejected. Lines marked *owner ruling* are the owner's.
 
 ## World-map needs no engine change
 
@@ -136,8 +136,8 @@ described → money held → generating → checking → published
                                            └─► failed, with the reason
 ```
 
-- **Tries (RT-10).** Three model calls a run, counting answers to a clarification (*owner
-  question 1*). After the last, it says why and publishes nothing.
+- **Tries (RT-10).** Three model calls a run, counting answers to a clarification *(owner ruling,
+  2026-12-26)*. After the last, it says why and publishes nothing.
 - **The model's output is not schema-constrained.** Structured outputs do not take recursive
   schemas, and campaign conditions are recursive. The checks are the gate.
 - **Providers** *(owner ruling, 2026-12-26)*: Anthropic and OpenAI. The owner's account is
@@ -204,4 +204,5 @@ Exact schemas and routes (the contract), slicing, the page's look, and the deplo
 
 ## Owner questions
 
-1. **How many tries?** Recommendation: three.
+None open. The rulings of 2026-12-26 are marked above and logged in
+[`90-decisions.md`](90-decisions.md).

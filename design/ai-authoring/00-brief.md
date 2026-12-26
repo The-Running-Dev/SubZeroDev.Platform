@@ -87,9 +87,13 @@ Both routes and all three game kinds, as above.
 
 - Assumed: lifespan is maintained for years, as for the G stages.
 - Assumed: authored packs follow the existing publishing limits and owner controls.
-- Open: the amounts of the per-member cap and the total ceiling.
-- Open: whether my own use is capped.
-- Open: which model providers are supported, on my account and with a member's key.
-- Open: how many tries before generation stops.
-- Open: what happens when the story reachability check hits its search limit and cannot decide.
-- Open: what engine work world-map authoring needs. It now blocks the first release.
+Ruled 2026-12-26, while the design was written:
+
+- Caps: $10 a month per member and $50 in total. My own use has no per-member cap and counts toward
+  the total.
+- Providers: Anthropic on my account, with `claude-sonnet-5-6`. A member's own key may be for
+  Anthropic or OpenAI.
+- Tries: three, then generation stops.
+- A story check that cannot decide fails.
+- The web page has a plain play view.
+- World-map authoring needs no engine change (checked in the design).
