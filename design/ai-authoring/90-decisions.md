@@ -199,3 +199,10 @@ Chosen: one codebase and image; each candidate is a forked process.
 Rejected: a separate package, which would pin a second copy of the engine that could differ from the
 one that publishes. Worker threads, which do not contain a memory overrun.
 Reversibility: cheap
+
+### 2026-12-26 — The publication question carries the pack
+Context: the design names pack, version and digest, and the digest is the catalogue's canonical one.
+Chosen: the caller sends the pack and game-service digests it.
+Rejected: the caller computing the digest, a second implementation in .NET that must agree byte for
+byte.
+Reversibility: cheap

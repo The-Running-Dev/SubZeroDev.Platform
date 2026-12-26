@@ -69,6 +69,7 @@ import type {
   OwnerScopedStorage,
   PackAudience,
   PackSubmission,
+  PublicationState,
   PublishReceipt,
   StartGuard,
   StartOutcome,
@@ -1249,8 +1250,40 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     return ok({ epochs, pointers, classPointers, classPointerDeletes });
   }
 
+  /** The receipt of a version already stored under this digest (invariant 133). */
+  function storedReceipt(pack: ContentPack, digest: string): PublishReceipt | undefined {
+    const stored = state.versions.get(epochKey(pack.id, pack.version));
+    if (stored === undefined || stored.digest !== digest) return undefined;
+    if (stored.receipt !== undefined) {
+      return { packId: pack.id, version: pack.version, publishSeq: stored.publishSeq, ...stored.receipt, replayed: true };
+    }
+    const campaigns = [...campaignIds(pack)].sort();
+    return {
+      packId: pack.id,
+      version: pack.version,
+      publishSeq: stored.publishSeq,
+      live: !suspended && campaigns.every((campaignId) => snapshot.status(campaignId)?.state === "live"),
+      replayed: true,
+      campaigns,
+    };
+  }
+
+  /** The refusals only an authored publish meets, after the replay and the take-down answer. */
+  async function authoredRefusal(submission: PackSubmission): Promise<CatalogueRefusal | undefined> {
+    const barred = await context.store.suspended(submission.publisher);
+    if (!barred.ok) return { code: "storage_failure" };
+    if (barred.value) return { code: "publishing_suspended" };
+    if (state.owners.has(submission.pack.id)) return { code: "version_conflict" };
+    // Only what the publisher already sees is consulted, so the answer says nothing new.
+    const taken = campaignIds(submission.pack).some(
+      (campaignId) => snapshot.statusFor(submission.publisher, campaignId) !== undefined,
+    );
+    return taken ? { code: "campaign_id_taken" } : undefined;
+  }
+
   async function publishNow(
     submission: PackSubmission & { readonly visibility?: Visibility },
+    authored = false,
   ): Promise<Outcome<PublishReceipt, CatalogueRefusal>> {
     // A change committed without the lock could race another process's lane.
     if (suspended) return err({ code: "storage_failure" });
@@ -1270,23 +1303,16 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     // receipt and write nothing; other bytes are refused.
     const stored = state.versions.get(epochKey(pack.id, pack.version));
     if (stored !== undefined) {
-      if (stored.digest !== digest) return err({ code: "version_exists" });
-      if (stored.receipt !== undefined) {
-        return ok({ packId: pack.id, version: pack.version, publishSeq: stored.publishSeq, ...stored.receipt, replayed: true });
-      }
-      const campaigns = [...campaignIds(pack)].sort();
-      return ok({
-        packId: pack.id,
-        version: pack.version,
-        publishSeq: stored.publishSeq,
-        live: !suspended && campaigns.every((campaignId) => snapshot.status(campaignId)?.state === "live"),
-        replayed: true,
-        campaigns,
-      });
+      const replayed = storedReceipt(pack, digest);
+      return replayed === undefined ? err({ code: "version_exists" }) : ok(replayed);
     }
 
     // A taken-down pack id accepts no version (invariant 147).
     if (state.takenDown.has(pack.id)) return err({ code: "pack_taken_down" });
+    if (authored) {
+      const refusal = await authoredRefusal(submission);
+      if (refusal !== undefined) return err(refusal);
+    }
 
     const previous = state.live.get(pack.id);
     // Visibility belongs to the pack: a version may restate it, never change it.
@@ -1770,6 +1796,29 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     return ok({ packId, changeSeq, live: activated, withdrawnFor: [...lost].filter((id) => known.has(id)).sort(byString) });
   }
 
+  async function publicationStateNow(
+    publisher: OwnerKey,
+    packId: string,
+    version: string,
+    digest: string,
+  ): Promise<PublicationState> {
+    // An owed reload means the state may trail the store: an outcome is unknown until it succeeds.
+    if (suspended || (reloadOwed && !(await reloadNow()).ok)) return "unknown";
+    const owner = state.owners.get(packId);
+    const stored = state.versions.get(epochKey(packId, version));
+    if (owner === undefined || !sameOwner(owner, publisher) || stored === undefined || stored.digest !== digest) {
+      return "not_committed";
+    }
+    if (state.takenDown.has(packId)) return "taken_down";
+    const pinned = state.pins.get(packId);
+    if (pinned !== undefined && pinned !== version) return "held";
+    const current = state.live.get(packId);
+    if (current === undefined) return "activation_pending";
+    if (current.version !== version) return "superseded";
+    const live = campaignIds(current.pack).every((campaignId) => snapshot.statusFor(publisher, campaignId)?.state === "live");
+    return live ? "live" : "activation_pending";
+  }
+
   return {
     snapshot: () => snapshot,
     eligibleLive: (viewer) => eligibleFor(state, viewer),
@@ -1779,6 +1828,14 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     channelFor: (held, viewer) => ({ current: (scope) => held.pointedFor(viewer, scope.campaignId) }),
     archive: context.archive,
     publish: (submission) => inLane(() => publishNow(submission)),
+    publishAuthored: (submission) => inLane(() => publishNow({ ...submission, visibility: { kind: "private" } }, true)),
+    replayOf(publisher, packId, version, digest) {
+      const owner = state.owners.get(packId);
+      const pack = state.packs.get(epochKey(packId, version));
+      return owner !== undefined && sameOwner(owner, publisher) && pack !== undefined ? storedReceipt(pack, digest) : undefined;
+    },
+    publicationState: (publisher, packId, version, digest) =>
+      inLane(() => publicationStateNow(publisher, packId, version, digest)),
     takeDown: (packId, actor) => inLane(() => takeDownNow(packId, actor)),
     setVisibility: (packId, publisher, visibility) => inLane(() => setVisibilityNow(packId, publisher, visibility)),
     pin: (packId, publisher, version) => inLane(() => pinNow(packId, publisher, version)),

@@ -24,6 +24,10 @@ import { buildHttpSurface } from "./http-surface.js";
 import { buildMcpSurface } from "./mcp-surface.js";
 import { createDispatcher } from "./dispatch.js";
 import { compose, writeDeterminismDump } from "./compose.js";
+import { AUTHORING_BODY_MAX, handleAuthoring, isAuthoringRoute } from "./authoring.js";
+import type { AuthoringRoute } from "./authoring.js";
+import { createCheckClient } from "./check/client.js";
+import type { CheckClient } from "./check/client.js";
 import { decodePack, isOwner } from "./catalogue.js";
 import { loadContract, validateContract } from "./contract.js";
 import { ASSERTION_HEADER, sharedTrust, verifyHandoff } from "./handoff.js";
@@ -35,6 +39,7 @@ import type {
   MemberVisibility,
   Visibility,
   AccountStore,
+  CatalogueRefusal,
   ComposedCatalogue,
   CompositionError,
   CorrelationId,
@@ -471,6 +476,44 @@ function accountRefusal(
   };
 }
 
+/** What a refused publish answers, on the member's route and authoring's alike. */
+function publishRefusal(refusal: CatalogueRefusal, correlation: CorrelationId): AccountResponse {
+  switch (refusal.code) {
+    case "pack_invalid":
+      return accountRefusal(422, refusal.code, correlation, { errors: refusal.errors as unknown as JsonValue });
+    case "dependency_unavailable":
+      return accountRefusal(422, refusal.code, correlation, { missing: refusal.missing as unknown as JsonValue });
+    case "pack_limit_reached":
+      return accountRefusal(403, refusal.code, correlation, { limit: refusal.limit });
+    case "publishing_suspended":
+      return accountRefusal(403, refusal.code, correlation);
+    case "version_conflict":
+    case "campaign_id_taken":
+    case "version_exists":
+    case "pack_id_taken":
+    case "pack_taken_down":
+      return accountRefusal(409, refusal.code, correlation);
+    case "unknown_pack":
+      return accountRefusal(404, refusal.code, correlation);
+    case "resolution_invalid":
+      return accountRefusal(422, refusal.code, correlation, {
+        errors: refusal.errors as unknown as JsonValue,
+        hiddenCount: refusal.hiddenCount,
+      });
+    case "visibility_malformed":
+      return accountRefusal(400, refusal.code, correlation);
+    // Only a change of visibility answers this; a publish never does.
+    case "visibility_conflict":
+      return accountRefusal(409, refusal.code, correlation);
+    // Only a pin names a version; a publish never does.
+    case "unknown_version":
+      return accountRefusal(404, refusal.code, correlation);
+    case "storage_failure":
+    case "outcome_unknown":
+      return accountRefusal(503, refusal.code, correlation);
+  }
+}
+
 /** `PUT /account/packs/{packId}/versions/{version}`'s path; each id is one path segment. */
 const PACK_VERSION = /^\/account\/packs\/([^/]+)\/versions\/([^/]+)$/;
 
@@ -580,39 +623,7 @@ async function handlePackUpload(
     source: "upload",
     ...(visibility === undefined ? {} : { visibility }),
   });
-  if (!published.ok) {
-    const refusal = published.error;
-    switch (refusal.code) {
-      case "pack_invalid":
-        return accountRefusal(422, refusal.code, correlation, { errors: refusal.errors as unknown as JsonValue });
-      case "dependency_unavailable":
-        return accountRefusal(422, refusal.code, correlation, { missing: refusal.missing as unknown as JsonValue });
-      case "pack_limit_reached":
-        return accountRefusal(403, refusal.code, correlation, { limit: refusal.limit });
-      case "version_exists":
-      case "pack_id_taken":
-      case "pack_taken_down":
-        return accountRefusal(409, refusal.code, correlation);
-      case "unknown_pack":
-        return accountRefusal(404, refusal.code, correlation);
-      case "resolution_invalid":
-        return accountRefusal(422, refusal.code, correlation, {
-          errors: refusal.errors as unknown as JsonValue,
-          hiddenCount: refusal.hiddenCount,
-        });
-      case "visibility_malformed":
-        return accountRefusal(400, refusal.code, correlation);
-      // Only a change of visibility answers this; a publish never does.
-      case "visibility_conflict":
-        return accountRefusal(409, refusal.code, correlation);
-      // Only a pin names a version; a publish never does.
-      case "unknown_version":
-        return accountRefusal(404, refusal.code, correlation);
-      case "storage_failure":
-      case "outcome_unknown":
-        return accountRefusal(503, refusal.code, correlation);
-    }
-  }
+  if (!published.ok) return publishRefusal(published.error, correlation);
   const encoded = canonicalEncode(published.value as unknown as JsonValue);
   if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
   return { status: published.value.replayed ? 200 : 201, body: encoded.value as string, correlation };
@@ -1014,6 +1025,31 @@ async function handleOwnerRoute(
   return errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
 }
 
+/** One `/authoring/` request, in the account surface's envelope. A caller that gives up cancels the
+ *  check it is waiting on. */
+async function handleAuthoringRoute(
+  catalogue: ComposedCatalogue,
+  checks: CheckClient,
+  route: AuthoringRoute,
+  owner: OwnerKey,
+  message: IncomingMessage,
+  response: ServerResponse,
+  correlation: CorrelationId,
+): Promise<AccountResponse> {
+  const cancelled = new AbortController();
+  response.on("close", () => {
+    if (!response.writableFinished) cancelled.abort();
+  });
+  const raw = await readCappedBody(message, AUTHORING_BODY_MAX);
+  if (raw === PACK_TOO_LARGE) return accountRefusal(413, "pack_too_large", correlation);
+  const result = await handleAuthoring({ activation: () => catalogue.activation(), checks }, route, owner, raw, cancelled.signal);
+  if ("refusal" in result) return publishRefusal(result.refusal, correlation);
+  const answered = result.status < 400 ? result.body : { ...result.body, correlation: correlation as string };
+  const encoded = canonicalEncode(answered as unknown as JsonValue);
+  if (!encoded.ok) return accountRefusal(503, "storage_failure", correlation);
+  return { status: result.status, body: encoded.value as string, correlation };
+}
+
 interface RequestSurfaces {
   readonly http: HttpSurface;
   readonly mcp: McpSurface;
@@ -1049,6 +1085,7 @@ function serve(
   handoff: HandoffSettings,
   catalogue: ComposedCatalogue,
   authoring: HandoffSettings | undefined,
+  checks: CheckClient,
 ): Server {
   return createServer((message: IncomingMessage, response: ServerResponse) => {
     void (async () => {
@@ -1098,15 +1135,18 @@ function serve(
         return;
       }
 
-      // Default deny (`design/ai-authoring/10-design.md`): the `authoring` authority is refused
-      // ahead of every route, answering as an unrouted path does, so a route added below is
-      // refused to it until this gate names it. It names none yet.
+      // Default deny (`design/ai-authoring/10-design.md`): the `authoring` authority is answered
+      // ahead of every route below and reaches only the routes named here. Anything else answers as
+      // an unrouted path does, so a route added later is refused to it until it is listed.
       if (verified.value.authority === "authoring") {
         const inbound = message.headers["traceparent"];
         const inboundTraceParent = typeof inbound === "string" ? inbound : null;
         const requestStartedAt = Date.now();
         const correlation = correlationFrom(inboundTraceParent);
-        const result = errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
+        const result =
+          isAuthoringRoute(path) && message.method === "POST"
+            ? await handleAuthoringRoute(catalogue, checks, path, verified.value.owner, message, response, correlation)
+            : errorResponse(contract, "unknown_operation" as WireErrorCode, correlation);
         message.resume();
         tracing?.startRequestSpan("game-service.request", inboundTraceParent, result.correlation, requestStartedAt).end();
         response.writeHead(result.status, {
@@ -1462,7 +1502,7 @@ export async function startWorkload(
   }
 
   const host = configuration.listen.host.trim().length > 0 ? configuration.listen.host : LOOPBACK;
-  const server = serve(contract.value, composed.value.stores, probes.surface, tracing, configuration.handoff, composed.value.catalogue, authoring);
+  const server = serve(contract.value, composed.value.stores, probes.surface, tracing, configuration.handoff, composed.value.catalogue, authoring, createCheckClient(configuration.checkUrl));
 
   const bound = await new Promise<ListenEndpoint | null>((resolve) => {
     server.once("error", () => resolve(null));

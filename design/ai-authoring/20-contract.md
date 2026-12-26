@@ -39,3 +39,27 @@ The admission key names the member; one check per key is running or queued.
   that is over at the start, throws, or accepts no move fails.
 - One seed is used, so the same candidate gets the same verdict.
 - The limits are starting values. The host's spare capacity is unmeasured.
+
+## S3 — the authoring routes
+
+`POST /authoring/check`, `/authoring/publish` and `/authoring/publication`, each with `{ "pack": … }`
+and nothing else. The pack is what authoring writes: `id`, `version`, `kindId`, `campaigns`,
+`strings`. It is stored with an empty `dependsOn`. Errors are `{ code, correlation }`.
+
+| Route | Answer |
+|---|---|
+| check | The check workload's report, with S2's refusals |
+| publish | 201 and the publish receipt; 200 for a replay; else a refusal |
+| publication | `{ state }`: `not_committed`, `live`, `held`, `activation_pending`, `superseded`, `taken_down`, `unknown` |
+
+- Pack and campaign ids are `ai-` and 32 lowercase hex digits. Check reports another as the finding
+  `id_not_reserved`; publish answers 422 with that code.
+- Publish answers, besides the upload route's refusals: `pack_check_failed` (422, with findings),
+  `publishing_suspended`, `version_conflict` (the pack already has a version) and
+  `campaign_id_taken` (a campaign the publisher already sees).
+- A replay is answered before the checks, so it needs no check workload.
+- The publication question carries the pack, not a digest, so no caller has to reproduce the
+  catalogue's canonical digest. The authoring service keeps the bytes while an outcome is unresolved.
+- Another member's publication answers `not_committed`.
+- `GAME_SERVICE_CHECK_URL` is the check workload's address. Without it, or when it cannot be
+  reached, check and publish answer `check_busy`.
