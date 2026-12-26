@@ -1355,9 +1355,7 @@ function createActivation(context: ActivationContext, initial: LoadedState, back
     const after = new Set(campaignIds(pack));
     if (before.some((campaignId) => !after.has(campaignId))) return { code: "campaign_removed" };
     const added = [...after].filter((campaignId) => !before.includes(campaignId));
-    if (added.length === 0) return undefined;
-    if (visibility.kind !== "private") return { code: "campaign_added" };
-    return taken(added) ? { code: "campaign_id_taken" } : undefined;
+    return added.length > 0 && taken(added) ? { code: "campaign_id_taken" } : undefined;
   }
 
   async function publishNow(

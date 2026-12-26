@@ -1364,7 +1364,7 @@ export type CatalogueRefusal =
   | { readonly code: "publishing_suspended" | "version_conflict" | "campaign_id_taken" }
   /** An authored revision only: the pack is no longer as its author was shown it, holds content
    *  authoring cannot write, or the revision removes a campaign or adds one others would see. */
-  | { readonly code: "state_changed" | "unsupported_pack" | "campaign_removed" | "campaign_added" }
+  | { readonly code: "state_changed" | "unsupported_pack" | "campaign_removed" }
   /** A supplied visibility that differs from the stored pack's: changing it is its own route. */
   | { readonly code: "visibility_malformed" }
   | { readonly code: "pack_invalid"; readonly errors: readonly ValidationError[] }

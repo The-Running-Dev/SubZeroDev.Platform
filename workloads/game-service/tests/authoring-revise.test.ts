@@ -209,12 +209,23 @@ describe.each(STORAGES)("authoring revises the member's own pack (%s)", (_name, 
     expect((await ownPacks(base)).packs[0].versions).toHaveLength(1);
 
     const fresh = await shown(base, id(1));
-    expect((await publish(base, withCampaign(revised("1.1.0"), 3), fresh)).body.code).toBe("campaign_added");
     const removed = revised("1.1.0");
     removed["campaigns"][0].id = id(4);
     expect((await publish(base, removed, fresh)).body.code).toBe("campaign_removed");
     expect((await publish(base, revised("1.1.0"), fresh)).status).toBe(201);
     expect((await read(base, id(1))).body.visibility).toBe("public");
+  });
+
+  it("a campaign added to a public pack is one its players can start", async () => {
+    const base = await start(await storage());
+    await publishFirst(base);
+    expect((await setVisibility(base, id(1), "public")).status).toBe(200);
+    const startsFor = async () => (await asMember(base, OTHER, "POST", "/v1/create-session", { campaignId: id(3) })).status;
+    expect(await startsFor()).not.toBe(200);
+
+    const added = await publish(base, withCampaign(revised("1.1.0"), 3), await shown(base, id(1)));
+    expect(added.status, JSON.stringify(added.body)).toBe(201);
+    expect(await startsFor()).toBe(200);
   });
 
   it("A6: another member's pack answers as one that does not exist, and a new id must be reserved", async () => {
