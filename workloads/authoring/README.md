@@ -3,7 +3,8 @@
 The service behind AI-assisted authoring (`design/ai-authoring/10-design.md`). It holds minted ids,
 candidates and publication records, and speaks to game-service as the `authoring` authority. A
 member's own AI client reaches it over MCP at `/mcp`. Its own web page at `/` describes a campaign,
-runs the generation the platform pays for, and plays the result. Run one instance.
+runs the generation the platform pays for, plays the result,
+cancels a run and deletes the member's authoring data.
 
 | Setting | Meaning |
 |---|---|

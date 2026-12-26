@@ -193,9 +193,9 @@ public sealed class RunTests
         await store.MarkSentAsync(id, 1, none);
         await store.ReserveAsync(Author, id, 200, 3, null, 1_000_000, none);
 
-        await store.RecoverAttemptsAsync(none);
+        await store.RecoverAttemptsAsync(0, none);
         await store.SettleAsync(id, 1, 5, none);
-        await store.RecoverAttemptsAsync(none);
+        await store.RecoverAttemptsAsync(0, none);
 
         Assert.Equal(
             [(1L, "settled", 100L, (long?)100), (2L, "released", 200L, null)],

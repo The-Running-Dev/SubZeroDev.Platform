@@ -315,3 +315,12 @@ Chosen: deleting or replacing ends the run in the same transaction; a worker's n
 refused.
 Rejected: waiting for S10's fencing.
 Reversibility: cheap
+
+### 2026-12-26 — The run is the fence, with no separate data generation
+Context: the design makes a worker's writes conditional on the lease token, the run not being
+cancelled and the member's data generation.
+Chosen: one condition, that the run exists, has not ended and carries the worker's token. Deleting
+data removes the run, and deleting or replacing a key ends it.
+Rejected: a per-member generation counter, which adds an identity row that outlives deletion and
+refuses nothing the run condition does not.
+Reversibility: cheap

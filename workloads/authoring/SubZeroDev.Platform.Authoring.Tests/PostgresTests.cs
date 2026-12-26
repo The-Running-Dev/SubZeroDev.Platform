@@ -63,4 +63,39 @@ public sealed class PostgresTests
         Assert.Equal(5, reservations.Count(reservation => reservation.Number is not null));
         Assert.All(reservations.Where(r => r.Number is null), r => Assert.Equal("member_cap", r.Refusal));
     }
+
+    /// <summary>Scenario A15 on the deployment's database, whose row locks the fence uses.</summary>
+    [Fact]
+    public async Task A_worker_writes_nothing_for_a_run_that_was_cancelled_or_deleted()
+    {
+        var connection = Environment.GetEnvironmentVariable("AUTHORING_TEST_POSTGRES");
+        await using var container = connection is null ? new PostgreSqlBuilder("postgres:16-alpine").Build() : null;
+        if (container is not null)
+        {
+            await container.StartAsync();
+            connection = container.GetConnectionString();
+        }
+
+        await using var harness = await Harness.StartAsync(postgres: connection, model: new FakeModel());
+        var none = CancellationToken.None;
+        var member = new Member("implicit-tenant", "https://issuer.test", Guid.NewGuid().ToString("N"));
+        var store = harness.Store;
+        var id = (string)(await harness.Runs.StartAsync(member, new RunRequest("A lighthouse.", "story-graph", null), none)).Body["runId"]!;
+        var now = harness.Clock.UtcNow.ToUnixTimeSeconds();
+        var claimed = await store.ClaimAsync(id, now, now + 60, none);
+        using (store.Fenced(id, claimed!.Value.Token))
+        {
+            await store.ReserveAsync(member, id, 1, 3, null, long.MaxValue, none);
+            await harness.Runs.CancelAsync(member, id, none);
+
+            await Assert.ThrowsAsync<RunEndedException>(() => store.MarkSentAsync(id, 1, none));
+        }
+
+        await store.RecoverAttemptsAsync(now + 61, none);
+        await store.DeleteDataAsync(member, none);
+        await store.ForgetSpendersAsync("9999-01", none);
+
+        Assert.Null(await store.LatestRunAsync(member, none));
+        Assert.Equal("released", Assert.Single(await store.AttemptsAsync(id, none)).State);
+    }
 }
