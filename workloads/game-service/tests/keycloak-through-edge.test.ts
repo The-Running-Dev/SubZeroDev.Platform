@@ -112,7 +112,7 @@ describe.skipIf(!configured)("identity slice 2: a Keycloak member token through 
       const verified = verifyHandoff(TEST_HANDOFF, { method: request.method, pathAndQuery: request.pathAndQuery, assertion: assertions[0] }, new Date());
       expect(verified.ok).toBe(true);
       if (!verified.ok) return;
-      expect(verified.value).toEqual({ issuer: minted.issuer, subject: minted.subject });
+      expect(verified.value).toEqual({ owner: { issuer: minted.issuer, subject: minted.subject }, authority: "member" });
     }
   });
 
