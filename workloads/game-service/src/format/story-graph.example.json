@@ -1,0 +1,45 @@
+{
+ "kindId": "story-graph",
+ "campaigns": [
+  {
+   "id": "ai-00000000000000000000000000000000",
+   "kindId": "story-graph",
+   "version": "1.0.0",
+   "titleKey": "story-host.title",
+   "content": {
+    "descriptionKey": "story-host.description",
+    "variables": {},
+    "nodes": {
+     "start": {
+      "id": "start",
+      "kind": "choice",
+      "textKey": "story-host.start",
+      "choices": [
+       {
+        "id": "leave",
+        "labelKey": "story-host.leave",
+        "goto": "end"
+       }
+      ]
+     },
+     "end": {
+      "id": "end",
+      "kind": "ending",
+      "textKey": "story-host.end",
+      "endingId": "done",
+      "outcome": "neutral"
+     }
+    },
+    "startNodeId": "start",
+    "achievements": []
+   }
+  }
+ ],
+ "strings": {
+  "story-host.title": "story-host title",
+  "story-host.description": "story-host description",
+  "story-host.start": "story-host opening",
+  "story-host.leave": "story-host leave",
+  "story-host.end": "story-host ending"
+ }
+}

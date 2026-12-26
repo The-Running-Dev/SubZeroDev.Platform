@@ -1,0 +1,136 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using SubZeroDev.Platform.Abstractions;
+using SubZeroDev.Platform.Audit;
+using SubZeroDev.Platform.Hosting;
+using SubZeroDev.Platform.Identity;
+using SubZeroDev.Platform.Mcp;
+using SubZeroDev.Platform.Persistence;
+
+namespace SubZeroDev.Platform.Authoring;
+
+/// <summary>The service's composition, shared by the program and its tests.</summary>
+internal static class AuthoringHosting
+{
+    /// <summary>The bearer provider an AI client's token is verified by. Its audience is this server
+    /// alone, so no other service's token is accepted and this one is accepted nowhere else.</summary>
+    public const string AssistantProvider = "Platform:Identity:Bearer:Assistant";
+
+    private const string McpPath = "/mcp";
+    private const string MetadataPath = "/.well-known/oauth-protected-resource";
+
+    public static void AddAuthoringModules(this IServiceCollection services)
+    {
+        services.AddSingleton<IPlatformModule, AuthoringModule>();
+        services.AddSingleton<IPlatformModule, AuditModule>();
+    }
+
+    public static void AddAuthoring(this WebApplicationBuilder builder)
+    {
+        var configuration = builder.Configuration;
+        var game = configuration.GetSection("Authoring:GameService").Get<GameServiceOptions>() ?? new GameServiceOptions();
+        var mcp = configuration.GetSection("Authoring:Mcp").Get<McpServerSettings>() ?? new McpServerSettings();
+        var errors = game.Validate().ToList();
+        if (mcp.PublicUrl is not { IsAbsoluteUri: true })
+        {
+            errors.Add("'Authoring:Mcp:PublicUrl' must be an absolute URI.");
+        }
+
+        if (string.IsNullOrWhiteSpace(configuration[AssistantProvider + ":Issuer"]))
+        {
+            errors.Add($"'{AssistantProvider}:Issuer' is required.");
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new InvalidOperationException("Configuration is invalid: " + string.Join(" ", errors));
+        }
+
+        var services = builder.Services;
+        services.AddSingleton(game);
+        services.AddSingleton(mcp);
+        services.AddSingleton(configuration.GetSection("Authoring:Candidates").Get<CandidateOptions>() ?? new CandidateOptions());
+        services.AddSingleton(configuration.GetSection("Authoring:HourlyLimits").Get<HourlyLimits>() ?? new HourlyLimits());
+        services.TryAddSingleton(TimeProvider.System);
+        // No redirect is followed: an assertion signed for one path never travels to another.
+        services.TryAddSingleton<IGameService>(provider => new SignedGameService(
+            new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
+            {
+                Timeout = System.Threading.Timeout.InfiniteTimeSpan,
+            },
+            provider.GetRequiredService<GameServiceOptions>(),
+            provider.GetRequiredService<TimeProvider>()));
+
+        services.AddSingleton<IPlatformModule, IdentityModule>();
+        services.AddSingleton<IPlatformModule, McpModule>();
+        services.AddSingleton(new McpOptions { ExposedTools = AuthoringTools.Names });
+        services.AddSingleton<AuthoringTools>();
+        services.AddSingleton<IToolProducer>(provider => provider.GetRequiredService<AuthoringTools>());
+        services.AddSingleton<IToolInvoker>(provider => provider.GetRequiredService<AuthoringTools>());
+        services.AddSingleton<IPermissionCatalog, AuthoringPermissions>();
+        services.AddSingleton<IPermissionProvider, AuthoringPermissions>();
+        // Ahead of Platform's own filter, so its refusal of a bad token is challenged too.
+        services.AddSingleton<IStartupFilter>(new ChallengeFilter(mcp.PublicUrl!));
+
+        builder.AddPlatformWebHost();
+        services.AddPlatformPersistence();
+    }
+
+    public static void MapAuthoring(this WebApplication app)
+    {
+        var publicUrl = app.Services.GetRequiredService<McpServerSettings>().PublicUrl!.AbsoluteUri.TrimEnd('/');
+        var issuer = app.Configuration[AssistantProvider + ":Issuer"]!;
+
+        // Where an AI client learns which server signs the member in (RFC 9728).
+        foreach (var path in new[] { MetadataPath, MetadataPath + McpPath })
+        {
+            app.MapGet(path, () => Results.Json(new Dictionary<string, object>
+            {
+                ["resource"] = publicUrl + McpPath,
+                ["authorization_servers"] = new[] { issuer },
+                ["bearer_methods_supported"] = new[] { "header" },
+            })).ExemptFromPlatformAuthorization("Public OAuth metadata, read before there is a token.");
+        }
+
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Path.StartsWithSegments(McpPath)
+                && context.RequestServices.GetRequiredService<ICurrentPrincipal>().Current.Kind != PrincipalKind.Account)
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+
+            await next(context).ConfigureAwait(false);
+        });
+        app.MapPlatformMcp(McpPath);
+    }
+
+    /// <summary>Says on every 401 from the MCP endpoint where to find the sign-in server.</summary>
+    private sealed class ChallengeFilter(Uri publicUrl) : IStartupFilter
+    {
+        private readonly string challenge =
+            $"Bearer resource_metadata=\"{publicUrl.AbsoluteUri.TrimEnd('/')}{MetadataPath}{McpPath}\"";
+
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((context, rest) =>
+            {
+                if (context.Request.Path.StartsWithSegments(McpPath))
+                {
+                    context.Response.OnStarting(() =>
+                    {
+                        if (context.Response.StatusCode == StatusCodes.Status401Unauthorized)
+                        {
+                            context.Response.Headers.WWWAuthenticate = challenge;
+                        }
+
+                        return Task.CompletedTask;
+                    });
+                }
+
+                return rest(context);
+            });
+            next(app);
+        };
+    }
+}

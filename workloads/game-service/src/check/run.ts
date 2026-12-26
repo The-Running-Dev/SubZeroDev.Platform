@@ -9,11 +9,8 @@ import type { BuiltCampaign, ContentRegistry, KindRegistry, PortableCampaign } f
 import { checkCampaignReachability } from "@the-running-dev/game-engine/authoring";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import type { ValidateFunction } from "ajv";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-
 import { decodePack } from "../catalogue.js";
+import { campaignArm, campaignDefinitions } from "../format/schema.js";
 
 export type CheckCode =
   | "pack_malformed"
@@ -50,29 +47,17 @@ const kinds = {
   [worldGraphKind.id]: worldGraphKind,
 } as KindRegistry;
 
-interface CampaignSchema {
-  readonly anyOf: ReadonlyArray<{ readonly properties: { readonly campaign: { readonly $ref: string } } }>;
-  readonly definitions: object;
-}
-
 const validators = new Map<string, ValidateFunction | undefined>();
-let document: CampaignSchema | undefined;
 
 /** The validator for one kind's arm of the engine's campaign schema, so a refusal names what is
  *  wrong in that kind's terms rather than how it differs from another's. */
 function campaignSchema(kindId: string): ValidateFunction | undefined {
   if (validators.has(kindId)) return validators.get(kindId);
-  if (document === undefined) {
-    const entry = createRequire(import.meta.url).resolve("@the-running-dev/game-engine/mcp/tools.json");
-    const file = join(dirname(entry), "..", "schemas", "content-contract", "v2", "campaign.json");
-    document = JSON.parse(readFileSync(file, "utf8")) as CampaignSchema;
-  }
-  const prefix = `#/definitions/${kindId.replaceAll("-", "_")}__`;
-  const arm = document.anyOf.find((one) => one.properties.campaign.$ref.startsWith(prefix));
+  const arm = campaignArm(kindId);
   const compiled =
     arm === undefined
       ? undefined
-      : new Ajv2020({ strict: false, allErrors: false, validateFormats: false }).compile({ ...arm, definitions: document.definitions });
+      : new Ajv2020({ strict: false, allErrors: false, validateFormats: false }).compile({ ...arm, definitions: campaignDefinitions() });
   validators.set(kindId, compiled);
   return compiled;
 }

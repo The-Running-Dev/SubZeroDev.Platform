@@ -65,6 +65,33 @@ internal sealed class AuthoringStore(IUnitOfWork unitOfWork, IAmbientTransaction
             },
             cancellationToken);
 
+    /// <summary>Counts one use within the hour ending now, or answers false at the limit. A refused
+    /// use is not counted.</summary>
+    public Task<bool> TryUseAsync(Member member, string kind, int limit, long now, CancellationToken cancellationToken) =>
+        WriteAsync(
+            async token =>
+            {
+                // As for the quotas: two calls counting at once must not both pass.
+                await LockAsync("authoring_usage", token).ConfigureAwait(false);
+                await ExecuteAsync(
+                    $"DELETE FROM authoring_usage WHERE {Mine} AND kind = @kind AND used_at <= @since",
+                    member, token, ("kind", kind), ("since", now - 3600)).ConfigureAwait(false);
+                var used = (await QueryAsync(
+                    $"SELECT COUNT(*) FROM authoring_usage WHERE {Mine} AND kind = @kind",
+                    reader => reader.GetInt64(0), member, token, ("kind", kind)).ConfigureAwait(false))[0];
+                if (used >= limit)
+                {
+                    return false;
+                }
+
+                await ExecuteAsync(
+                    "INSERT INTO authoring_usage (tenant, issuer, subject, kind, used_at) "
+                    + "VALUES (@tenant, @issuer, @subject, @kind, @now)",
+                    member, token, ("kind", kind), ("now", now)).ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken);
+
     /// <summary>Stores a candidate within the quotas, removing the member's oldest ones to make
     /// room. One with a publish unresolved is never removed. Answers the refusal, or null.</summary>
     public Task<string?> AddAsync(Member member, Candidate candidate, long now, CandidateOptions limits, CancellationToken cancellationToken) =>
@@ -73,10 +100,7 @@ internal sealed class AuthoringStore(IUnitOfWork unitOfWork, IAmbientTransaction
             {
                 // SQLite's write transaction already excludes other writers; PostgreSQL's does not,
                 // and two checks counting at once would both pass the quota.
-                if (capability.Provider == PersistenceProvider.PostgreSql)
-                {
-                    await ExecuteAsync("SELECT pg_advisory_xact_lock(hashtext('authoring_candidate'))", null, token).ConfigureAwait(false);
-                }
+                await LockAsync("authoring_candidate", token).ConfigureAwait(false);
 
                 var size = (long)System.Text.Encoding.UTF8.GetByteCount(candidate.Pack!);
                 var total = (await QueryAsync(
@@ -203,6 +227,14 @@ internal sealed class AuthoringStore(IUnitOfWork unitOfWork, IAmbientTransaction
                 return true;
             },
             cancellationToken);
+
+    private async Task LockAsync(string name, CancellationToken cancellationToken)
+    {
+        if (capability.Provider == PersistenceProvider.PostgreSql)
+        {
+            await ExecuteAsync($"SELECT pg_advisory_xact_lock(hashtext('{name}'))", null, cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     private Task<T> WriteAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken) =>
         RunAsync(TransactionIntent.Write, work, cancellationToken);

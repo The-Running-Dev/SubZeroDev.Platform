@@ -2,6 +2,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\SubZeroDev.Platform.Hosting\SubZeroDev.Platform.Hosting.csproj" />
+    <ProjectReference Include="..\..\..\src\SubZeroDev.Platform.Audit\SubZeroDev.Platform.Audit.csproj" />
+    <ProjectReference Include="..\..\..\src\SubZeroDev.Platform.Identity\SubZeroDev.Platform.Identity.csproj" />
+    <ProjectReference Include="..\..\..\src\SubZeroDev.Platform.Mcp\SubZeroDev.Platform.Mcp.csproj" />
     <ProjectReference Include="..\..\..\src\SubZeroDev.Platform.Persistence\SubZeroDev.Platform.Persistence.csproj" />
   </ItemGroup>
 

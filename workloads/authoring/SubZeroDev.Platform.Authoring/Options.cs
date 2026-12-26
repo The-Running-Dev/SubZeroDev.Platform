@@ -46,6 +46,24 @@ internal sealed class GameServiceOptions
     }
 }
 
+/// <summary>What one member may ask for in an hour, on either route (design, "Limits for
+/// everyone").</summary>
+internal sealed class HourlyLimits
+{
+    public int Checks { get; set; } = 30;
+
+    public int Publishes { get; set; } = 10;
+
+    /// <summary>Calls that mint ids, each for up to <see cref="CandidateService.MaxMint"/>.</summary>
+    public int IdRequests { get; set; } = 60;
+}
+
+/// <summary>Where the MCP server is reached from outside, as an AI client is told it.</summary>
+internal sealed class McpServerSettings
+{
+    public Uri? PublicUrl { get; set; }
+}
+
 /// <summary>What candidates may take (design, "Keeping checks away from play").</summary>
 internal sealed class CandidateOptions
 {
