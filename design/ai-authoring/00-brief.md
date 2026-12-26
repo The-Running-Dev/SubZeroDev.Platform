@@ -98,3 +98,4 @@ Ruled 2026-12-26, while the design was written:
 - A story check that cannot decide fails.
 - The web page has a plain play view.
 - World-map authoring needs no engine change (checked in the design).
+- An AI revision may not remove a campaign from a pack.

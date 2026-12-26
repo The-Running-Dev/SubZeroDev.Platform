@@ -173,3 +173,9 @@ Chosen: lease tokens, a per-member data generation, key versions, a 24-hour run 
 records kept to month end.
 Rejected: checking only when a run starts. Removing money records with the data, which resets caps.
 Reversibility: cheap
+
+### 2026-12-26 — Owner ruling: an AI revision removes no campaign
+Context: removing a campaign from a visible pack withdraws it from its players.
+Chosen: refused. The member can still remove one by uploading the pack.
+Rejected: allowing it through authoring.
+Reversibility: cheap

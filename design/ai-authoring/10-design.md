@@ -185,7 +185,7 @@ The order is fixed: authorize, replay, checks, then the activation lane.
 | Latest publish sequence differs from the expected revision (RT-11) | `version_conflict` |
 | Visibility or pin differs from what the author was shown | `state_changed` |
 | The latest or current version has anything outside the supported fields (RT-D08) | `unsupported_pack` |
-| A campaign the latest version has is missing | `campaign_removed` (see *Owner questions*) |
+| A campaign the latest version has is missing | `campaign_removed` (owner ruling, 2026-12-26) |
 | A campaign the pack did not have, in a pack that is not private | Refused, so a new campaign never starts visible to others |
 | Otherwise | G5 publishes it, keeping the pack's visibility (owner ruling) |
 
@@ -390,8 +390,5 @@ Exact schemas and routes (the contract), slicing, the page's look, and the deplo
 
 ## Owner questions
 
-**May an AI revision remove a campaign from an existing pack?** Removing one from a visible pack
-withdraws it from players. **Recommendation:** no; refused, as written above, until ruled. The member
-can still do it by uploading.
-
-The rulings of 2026-12-26 are marked above and logged in [`90-decisions.md`](90-decisions.md).
+None open. The rulings of 2026-12-26 are marked above and logged in
+[`90-decisions.md`](90-decisions.md).

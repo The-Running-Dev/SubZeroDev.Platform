@@ -16,5 +16,5 @@ so no scenario has run.
 | RT-D08 unsupported content stripped by revision | Refused at read and in the lane | `ContentPack`; G4 invariant 137 | A13 | None |
 | RT-D09 cancellation and credential lifecycle | Fencing, data generation, key versions, run limit, event table | G4 invariants 156, 163 | A14, A15 | A stored run does not notice an account disabled at the identity provider |
 
-**Open owner decision:** whether an AI revision may remove a campaign from an existing pack. The
-design refuses it until ruled. No finding depends on the answer.
+**Owner ruling, 2026-12-26:** an AI revision may not remove a campaign from an existing pack. No
+open owner decision remains.
