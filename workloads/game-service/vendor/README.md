@@ -8,11 +8,12 @@ Two packed npm tarballs, declared as `file:` dependencies in
 | `subzerodev-service-contract-0.22.0.tgz` | `SubZeroDev.ServiceContract`, `npm pack` of `main` at [`7e4ac82`](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/commit/7e4ac821bad178f2110a9c576116b4031adb042e) ([ServiceContract #35](https://github.com/The-Running-Dev/SubZeroDev.ServiceContract/pull/35)); sha256 `ab9809b2e607c49b503e91af28d14bbf00c75edea02eea1a37ace37431770b74` |
 | `the-running-dev-game-engine-0.20.0.tgz` | `SubZeroDev.GameEngine` `0.20.0` release candidate, commit [`734f023`](https://github.com/The-Running-Dev/SubZeroDev.GameEngine/commit/734f02357274c7ffdb5e948cfbec4a415b0ad505), not yet published; publishing re-packs the tagged commit and re-verifies the digest (byte-identical to the copy vendored in `SubZeroDev.ServiceContract`); sha256 `1fae280269557efa913bf262be8531f60d90f0d001ecb7bf78c7c3f36ea4fbdb` |
 
-**Neither package is published to a public registry yet.** The `@subzerodev` npm organisation is
-still unreserved — [Platform issue #81](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/81)
-tracks it — and until it closes there is no registry to resolve either name from. The same
-constraint is why S2.9's publish criterion runs against a local ephemeral registry rather than live
-npm (`design/g1/90-decisions.md`, 2026-08-09).
+**Neither package is published to a public registry yet**, so there is no registry to resolve either
+name from. The public npm scope is `@subzerodevelopment`
+([ADR-003](../../../docs/docs/adr/ADR-003-package-scopes-and-registries.md)); the contract package
+is still built as `@subzerodev/service-contract` until its own repository renames it. The same
+lack of a published package is why S2.9's publish criterion runs against a local ephemeral registry
+rather than live npm (`design/g1/90-decisions.md`, 2026-08-09).
 
 Vendoring the **packed tarball** rather than linking the sibling source tree is deliberate, and is
 the shape `SubZeroDev.ServiceContract` already uses for the engine. A `file:` link into a checkout
