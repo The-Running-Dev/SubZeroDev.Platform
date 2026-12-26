@@ -493,7 +493,6 @@ function publishRefusal(refusal: CatalogueRefusal, correlation: CorrelationId): 
     case "state_changed":
     case "unsupported_pack":
     case "campaign_removed":
-    case "campaign_added":
     case "version_exists":
     case "pack_id_taken":
     case "pack_taken_down":

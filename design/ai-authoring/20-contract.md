@@ -85,8 +85,8 @@ S3's refusals and, in the activation lane:
 | `state_changed` | The visibility or pin differs |
 | `unsupported_pack` | The latest or current version holds `dependsOn`, `attachments`, `experimentGate` or another member authoring does not write (an empty `dependsOn` or `attachments` is not held) |
 | `campaign_removed` | A campaign of the latest version is missing |
-| `campaign_added` | A new campaign in a pack that is not private |
 
+- A new campaign may be added. It takes the pack's visibility.
 - The visibility and pin stand. The receipt of a publish to a pinned pack also carries
   `pinnedVersion`.
 - The reserved format applies to ids the pack does not already hold, so a pack made by upload keeps

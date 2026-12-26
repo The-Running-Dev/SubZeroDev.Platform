@@ -40,9 +40,10 @@ Any signed-in member, with me as the first user.
 
 **Publishing**
 
-- The AI publishes new campaigns only as private, under the signed-in member. A new version of the
-  member's own shared, unlisted or public pack keeps that visibility and goes live to its players.
-  Changing visibility is done by the member (RT-02; revised 2026-12-26).
+- The AI publishes new packs only as private, under the signed-in member. A new version of the
+  member's own shared, unlisted or public pack keeps that visibility and goes live to its players,
+  including any campaign it adds. Changing visibility is done by the member (RT-02; revised
+  2026-12-26).
 - Every publish runs all the checks on exactly the content being published (RT-03).
 - Repeating a publish whose reply was lost returns the first result, with no duplicate (RT-13).
 
