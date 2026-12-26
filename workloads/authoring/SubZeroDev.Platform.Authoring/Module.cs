@@ -1,0 +1,39 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using SubZeroDev.Platform.Abstractions;
+using SubZeroDev.Platform.Persistence;
+
+namespace SubZeroDev.Platform.Authoring;
+
+/// <summary>Registers the authoring service's own parts. A module, so migrate mode finds its
+/// tables before any host is built.</summary>
+internal sealed class AuthoringModule : IPlatformModule
+{
+    public ModuleName Name { get; } = new("Authoring");
+
+    public IReadOnlyCollection<ModuleName> DependsOn { get; } = [];
+
+    public void Register(IServiceCollection services)
+    {
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IModuleMigrationSource, AuthoringMigrations>());
+        services.TryAddSingleton<AuthoringStore>();
+        services.TryAddSingleton<CandidateService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IBackgroundWork, CandidateSweep>());
+    }
+}
+
+/// <summary>Drops expired candidates' bytes once a day. Repeating it changes nothing, so it needs no
+/// lease.</summary>
+internal sealed class CandidateSweep(AuthoringStore store, IClock clock) : IBackgroundWork
+{
+    public BackgroundWorkName Name { get; } = new("Authoring.CandidateSweep");
+
+    public HostRoles Roles => HostRoles.Web;
+
+    public TimeSpan Interval { get; } = TimeSpan.FromDays(1);
+
+    public bool RequiresLease => false;
+
+    public Task TickAsync(CancellationToken cancellationToken) =>
+        store.SweepAsync(clock.UtcNow.ToUnixTimeSeconds(), cancellationToken);
+}

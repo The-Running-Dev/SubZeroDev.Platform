@@ -213,3 +213,17 @@ Chosen: `expect` on publish: revision, an audience token and the pin. A new camp
 pack answers `campaign_added`, a code the design did not name.
 Rejected: sending the recipients, which authoring has no use for.
 Reversibility: cheap
+
+### 2026-12-26 — A lost publish reply is resolved by sending again
+Context: the design asks for publication state first, then sends again if not committed.
+Chosen: send the same bytes; game-service answers a committed publish with its first receipt before
+any check, so one call covers both cases.
+Rejected: two calls with a window between them.
+Reversibility: cheap
+
+### 2026-12-26 — An expired candidate keeps its row
+Context: the design removes expired candidates and still tells their owner `candidate_expired`.
+Chosen: the daily sweep drops the bytes and keeps the row. A candidate evicted at the member's limit
+is deleted and then unknown.
+Rejected: deleting the row, which makes an expired id answer as one never issued.
+Reversibility: cheap
