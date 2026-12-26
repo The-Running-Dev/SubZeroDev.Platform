@@ -226,6 +226,7 @@ Context: the design removes expired candidates and still tells their owner `cand
 Chosen: the daily sweep drops the bytes and keeps the row. A candidate evicted at the member's limit
 is deleted and then unknown.
 Rejected: deleting the row, which makes an expired id answer as one never issued.
+Reversibility: cheap
 
 ### 2026-12-26 — Owner ruling: the AI may add a campaign to a visible pack
 Context: supersedes "A visible pack gains no new campaign through the AI".
