@@ -73,9 +73,9 @@ describe.skipIf(!ops || !members)("the operators realm", () => {
     expect(again.tokens, describeWalk(again)).toBeUndefined();
   });
 
-  it.each(["licensing", "workflows"])("an invited operator signs in to the %s server with a passkey: the operators issuer, the operator's subject, openid only and no address", async (client) => {
+  it.each(["licensing", "workflows", "chat"])("an invited operator signs in to the %s server with a passkey: the operators issuer, the operator's subject, openid only and no address", async (client) => {
     const serverRedirect = (env.def.clients.find((c) => c.clientId === client)!["redirectUris"] as string[])[0]!;
-    expect(serverRedirect).toBe(`https://${client}.subzerodev.com/sign-in/callback`);
+    expect(serverRedirect).toBe(`https://${client}.subzerodev.com/${client === "chat" ? "oauth2" : "sign-in"}/callback`);
     const secret = await clientSecret(env, client);
     const w = await walk(env, client, operator.username, { passkey: operator.passkey, client: { secret, redirect: serverRedirect } });
     expect(w.tokens, describeWalk(w)).toBeDefined();
@@ -89,7 +89,7 @@ describe.skipIf(!ops || !members)("the operators realm", () => {
     expect(String(access["scope"] ?? "").split(" ")).not.toContain("dashboard:read");
   });
 
-  it.each(["licensing", "workflows"])("the %s client is refused without its secret, an offline session, a foreign redirect and the Dashboard's scope", async (client) => {
+  it.each(["licensing", "workflows", "chat"])("the %s client is refused without its secret, an offline session, a foreign redirect and the Dashboard's scope", async (client) => {
     const serverRedirect = (env.def.clients.find((c) => c.clientId === client)!["redirectUris"] as string[])[0]!;
     const secret = await clientSecret(env, client);
     const wrong = await walk(env, client, operator.username, { passkey: operator.passkey, client: { secret: "not-the-secret", redirect: serverRedirect } });
@@ -101,7 +101,7 @@ describe.skipIf(!ops || !members)("the operators realm", () => {
     const mcp = await walk(env, client, operator.username, { passkey: operator.passkey, client: { secret, redirect: serverRedirect }, extra: { scope: "openid dashboard:read" } });
     expect(mcp.tokens, describeWalk(mcp)).toBeUndefined();
     expect(mcp.status).toMatch(/error=invalid_scope/);
-    const elsewhere = await walk(env, client, operator.username, { passkey: operator.passkey, client: { secret, redirect: `https://${client}.example.test/sign-in/callback` } });
+    const elsewhere = await walk(env, client, operator.username, { passkey: operator.passkey, client: { secret, redirect: serverRedirect.replace(".subzerodev.com", ".example.test") } });
     expect(elsewhere.tokens, describeWalk(elsewhere)).toBeUndefined();
   });
 

@@ -336,6 +336,19 @@ longer answers. `configure` makes the whole operators realm match the definition
 reads the Resend key from `IDP_SMTP_PASSWORD`, else from `~/.subzerodev/resend-id-mail-smtp.key`. Both applies
 run with `-auto-approve`, so first read `./deploy/tofu.ps1 identity-provider plan`: it must show no change.
 
+### The chat client
+
+The operators client `chat` (decided 2026-12-27) is created, and its secret read, the same way:
+
+```powershell
+if (-not (Test-Path ~/.subzerodev/chat.json)) { Set-Content ~/.subzerodev/chat.json '{}' }
+& ../SubZeroDev.Automation/Invoke-AdminSession.ps1 -ConfigPath deploy/identity-provider/chat-client-session.json
+```
+
+[`chat-client-session.json`](chat-client-session.json) saves the secret as `sign_in_client_secret` in
+`~/.subzerodev/chat.json`, for the login proxy that SubZeroDev.Infra runs in front of the chat server. All
+that "The workflows client" says about the realm, the Resend key and the plan before the run holds here.
+
 ## Open, and not settled here
 
 - **Backups and R1.** An operator pulls a backup of this stack to their own machine (2026-11-30):

@@ -4,6 +4,19 @@ Append-only. Newest at the top. The rejected alternatives are the point — with
 
 Once the entries pass 64 KiB, `node tools/decisions.ts --rotate` moves the oldest word for word into `design/decisions/` and lists every entry in an `## Index` here; `--show "<words>"` prints an archived one.
 
+### 2026-12-27 — The chat server's login proxy signs its owner in through an operators client of its own, `chat`
+Context: the chat server at `https://chat.subzerodev.com` is Chatwoot's free edition, which cannot sign in
+through OpenID Connect. The owner chose a login proxy in front of its agent pages, against this provider, in
+place of Cloudflare Access.
+Chosen: `chat`, the same as `licensing` (2026-12-18) in every setting, with the fixed redirect
+`https://chat.subzerodev.com/oauth2/callback`. An admin session file,
+`deploy/identity-provider/chat-client-session.json`, configures the operators realm and saves the secret
+Keycloak generates outside every repository.
+Rejected: **an `email` scope on the client**, so the proxy could admit by address: no operators token carries
+one, and the subject identifies the owner. **Reusing `workflows` or `licensing`**: one secret would open two
+unrelated servers.
+Reversibility: cheap. The client is one definition entry.
+
 ### 2026-12-26 — The workflows server signs its owner in through an operators client of its own, `workflows`
 Context: SubZeroDev.Workflows moves to the VPS as `https://workflows.subzerodev.com`. Its site is public;
 everything under `/console`, which is n8n, asks for a sign-in on the operators realm first. The server is a
