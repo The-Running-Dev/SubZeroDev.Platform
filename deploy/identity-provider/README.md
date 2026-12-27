@@ -7,8 +7,8 @@ and `https://id.subzerodev.com/realms/operators`, and the passkey relying-party 
 
 - the Portainer Git stack `identity-provider` (`compose.yaml` and `compose.tunnel.yaml`): Keycloak 26.8.1
   on its own PostgreSQL 17, a filtering proxy, the tunnel connector, and the scheduled backup's two
-  services (see "Backups"), and the invitation service (see "The invitation service"). Nothing is
-  published on the host;
+  services (see "Backups"), and the invitation service (see "The invitation service"). The one
+  published port is Keycloak's, on the host's loopback address (see "The admin console");
 - a Cloudflare tunnel and the DNS record for `id.subzerodev.com`, which reaches only the proxy;
 - during an admin session only, a second hostname that reaches Keycloak itself (see "Admin sessions");
 - the database password (`POSTGRES_PASSWORD`, in `modules/app`) and Keycloak's bootstrap admin password
@@ -39,6 +39,27 @@ Keycloak trusts `X-Forwarded-*` from the proxy's fixed address only (`10.213.81.
 proxy sets the visitor's address from `CF-Connecting-IP`, so brute-force detection and the stored
 events see the visitor, not the tunnel. The proxy keeps no access log.
 
+## The admin console
+
+```powershell
+./deploy/identity-provider/Open-KeycloakConsole.ps1 -SshTarget <user@host>
+```
+
+It needs SSH to the host from the machine it runs on, and nothing public is opened. It tunnels
+`localhost:18080` to Keycloak, copies the bootstrap admin's password to the clipboard and opens the
+console. Two settings make this work: `--hostname-admin` in `compose.yaml`, and the `master` realm's
+frontend URL, which the script sets on its first run.
+
+To add a sign-in client: choose the realm (`operators` for the owner's own tools), then **Clients**,
+**Create client**. For a server-side app, turn **Client authentication** on, keep **Standard flow**,
+give the exact redirect URI, and require PKCE `S256`. The secret is on the client's **Credentials** tab.
+
+A client made this way is not in `realm/<name>.json`, so `check` does not judge it and a rebuild from the
+files would not make it; the database backup holds it. A later `configure` leaves it alone, but puts back
+any change made in the console to a client or realm setting that the file does name. Registering a client
+in one step, with the record in the repository, is
+[#558](https://github.com/The-Running-Dev/SubZeroDev.Platform/issues/558).
+
 ## Admin sessions
 
 Until the Cloudflare Access gate exists (SubZeroDev.Infra PR #6), the admin side is reached through a
@@ -68,8 +89,8 @@ tunnel route that exists only for the session:
 While a session is open, that hostname reaches the `master` realm and the admin API from the internet,
 behind the bootstrap admin's 48-character password. Keep sessions short.
 
-The CLI uses the admin REST API, which works through the admin hostname. The admin console does not: its
-pages use `id.subzerodev.com`, where the proxy refuses them.
+The CLI uses the admin REST API, which works through the admin hostname. The admin console does not: it
+is reached through an SSH tunnel instead ("The admin console").
 
 The production values, which differ from the test defaults in `workloads/identity-provider` ("Run it"):
 

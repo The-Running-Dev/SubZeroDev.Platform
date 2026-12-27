@@ -1,6 +1,6 @@
 # Cloudflare Tunnel connector for this stack (deploy/identity-provider routes): id.subzerodev.com to
 # the proxy, and, only while an admin session's route exists, that hostname to Keycloak itself. It
-# joins `front` only, so nothing is published on the host. TUNNEL_TOKEN comes from the stack
+# joins `front` only and publishes nothing on the host. TUNNEL_TOKEN comes from the stack
 # environment (OpenTofu). Layer it over compose.yaml.
 services:
   tunnel:

@@ -1,7 +1,8 @@
 # The identity provider at id.subzerodev.com (decided 2026-11-27): Keycloak on its own PostgreSQL,
 # behind a filtering proxy, as its own stack on the VPS (deploy/identity-provider, OpenTofu). Every
 # image is pinned by digest here, so no deploy changes it; a new version is a change
-# to this file. Nothing is published on the host. Layer compose.tunnel.yaml over this file.
+# to this file. The one published port is Keycloak's, on the host's loopback address, for an SSH tunnel
+# (README.md, "The admin console"). Layer compose.tunnel.yaml over this file.
 #
 # The public hostname reaches only the proxy, which serves /realms/members/, /realms/operators/ and
 # /resources/ and answers 404 to everything else: the master realm and the admin console and API are
@@ -45,6 +46,8 @@ services:
     command:
       - start
       - --hostname=https://id.subzerodev.com
+      # Where the Admin Console is reached: the local end of an SSH tunnel (Open-KeycloakConsole.ps1).
+      - --hostname-admin=http://localhost:18080
       - --http-enabled=true
       # Only the proxy, at its fixed address on `front` (below), may set X-Forwarded-*. It passes the
       # visitor's address from CF-Connecting-IP, so brute-force detection and the stored events see
@@ -61,6 +64,9 @@ services:
       # with it (README.md, "Admin sessions"). OpenTofu generates the password.
       KC_BOOTSTRAP_ADMIN_USERNAME: bootstrap-admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?Set KC_BOOTSTRAP_ADMIN_PASSWORD}
+    # Loopback only: nothing outside the host reaches it without SSH.
+    ports:
+      - "127.0.0.1:18080:8080"
     depends_on:
       db:
         condition: service_healthy
