@@ -382,3 +382,15 @@ base URL**, which the execute-actions email is not given unless the link names a
 after enrolment**, which changes the action link's contract and still leaves the email without the
 address for later.
 Reversibility: cheap. Remove the override and run `configure`.
+
+### 2026-12-27 — The Admin Console is reached over an SSH tunnel, for now
+
+Context: adding one sign-in client took a pull request, a temporary admin session and a separate step to
+store its secret, and the Admin Console was reachable by no route.
+Chosen: publish Keycloak on the host's loopback address, set `--hostname-admin` and the `master` realm's
+frontend URL to the tunnel's local address, and open it with one script. Clients added there are not in
+the realm files. This is interim; #558 holds the wanted end state.
+Rejected: **a permanent admin hostname behind an access gate**, which puts the console on the internet and
+waits on the gate. **One command over the realm files**, which gives no console. **`--hostname-admin`
+alone**, which was tried on Keycloak 26.8.1: the console still signs in at the public hostname.
+Reversibility: cheap. Revert the compose change and clear the `master` realm's frontend URL.
