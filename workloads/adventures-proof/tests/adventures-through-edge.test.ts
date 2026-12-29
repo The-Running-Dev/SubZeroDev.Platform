@@ -14,7 +14,6 @@ import type { RunningAdventures } from "./support/adventures.js";
 import { Browser } from "./support/browser.js";
 import { startEdge } from "./support/edge.js";
 import type { RunningEdge } from "./support/edge.js";
-import { freePort } from "./support/free-port.js";
 import { startTestOidcIssuer } from "./support/issuer.js";
 import type { TestOidcIssuer } from "./support/issuer.js";
 import { startRecordingProxy } from "./support/proxy.js";
@@ -35,10 +34,11 @@ let edgeAddress: string;
 beforeAll(async () => {
   issuer = await startTestOidcIssuer();
   try {
-    // The edge's port is chosen first: Adventures builds its OIDC redirect_uri from the address a
-    // browser reaches it at, and that address is the edge's.
-    const edgePort = await freePort();
-    edgeAddress = `http://127.0.0.1:${edgePort}`;
+    // The edge starts first: Adventures builds its OIDC redirect_uri from the address a browser
+    // reaches it at, and that address is the edge's.
+    proxy = await startRecordingProxy(() => adventures.baseAddress);
+    edge = await startEdge(proxy.baseAddress);
+    edgeAddress = edge.baseAddress;
     adventures = await startAdventures({
       apiUrl: edgeAddress,
       siteUrl: SITE_ORIGIN,
@@ -46,8 +46,6 @@ beforeAll(async () => {
       oidcIssuer: issuer.issuer,
       caCertificatePath: issuer.caCertificatePath,
     });
-    proxy = await startRecordingProxy(adventures.baseAddress);
-    edge = await startEdge(edgePort, proxy.baseAddress);
   } catch (thrown) {
     await teardown();
     throw thrown;

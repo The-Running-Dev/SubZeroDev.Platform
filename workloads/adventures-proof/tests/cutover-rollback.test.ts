@@ -17,7 +17,6 @@ import type { RunningAdventures } from "./support/adventures.js";
 import { Browser } from "./support/browser.js";
 import { startEdge } from "./support/edge.js";
 import type { RunningEdge } from "./support/edge.js";
-import { freePort } from "./support/free-port.js";
 import { startTestOidcIssuer } from "./support/issuer.js";
 import type { TestOidcIssuer } from "./support/issuer.js";
 import { startRecordingProxy } from "./support/proxy.js";
@@ -37,19 +36,21 @@ let front: RouteTable;
 beforeAll(async () => {
   issuer = await startTestOidcIssuer();
   try {
-    // The public address is chosen first: Adventures builds its OIDC redirect_uri from it, and it is
+    // The public address is held first: Adventures builds its OIDC redirect_uri from it, and it is
     // the address players keep using through the cutover and after the rollback.
-    const publicPort = await freePort();
+    const upstreams: Record<string, string> = {};
+    front = await startRouteTable(upstreams, "direct");
     adventures = await startAdventures({
-      apiUrl: `http://127.0.0.1:${publicPort}`,
+      apiUrl: front.publicAddress,
       siteUrl: SITE_ORIGIN,
       previewOrigins: [],
       oidcIssuer: issuer.issuer,
       caCertificatePath: issuer.caCertificatePath,
     });
-    tap = await startRecordingProxy(adventures.baseAddress);
-    edge = await startEdge(await freePort(), tap.baseAddress);
-    front = await startRouteTable(publicPort, { direct: adventures.baseAddress, edge: edge.baseAddress }, "direct");
+    tap = await startRecordingProxy(() => adventures.baseAddress);
+    edge = await startEdge(tap.baseAddress);
+    upstreams["direct"] = adventures.baseAddress;
+    upstreams["edge"] = edge.baseAddress;
   } catch (thrown) {
     await teardown();
     throw thrown;
