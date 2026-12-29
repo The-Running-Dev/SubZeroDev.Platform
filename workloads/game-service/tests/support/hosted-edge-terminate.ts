@@ -16,6 +16,7 @@ import { TEST_AUDIENCE, TEST_ISSUER, TEST_KEY } from "./handoff.js";
 import { GAME_EDGE_DEFAULT_DLL, GAME_EDGE_FORWARD_TIMEOUT_SECONDS, waitForLive } from "./hosted-edge.js";
 import { spawnHostedWorkload } from "./hosted-target.js";
 import type { DurableHostedTarget, SpawnedHostedTarget } from "./hosted-target.js";
+import { startOnFreePort } from "./port-retry.js";
 import { startRecordingProxy } from "./recording-proxy.js";
 import type { RecordingProxy } from "./recording-proxy.js";
 import { TOKEN_AUDIENCE, TOKEN_ISSUER, createTestIssuer } from "./test-issuer.js";
@@ -65,6 +66,8 @@ interface EdgeProcess {
   output(): string;
   /** `undefined` while running; the exit code (or `null` for a signal) once gone. */
   exited(): number | null | undefined;
+  /** Resolves once the process is gone and its output has all been read. */
+  readonly closed: Promise<void>;
 }
 
 /** A leak check reads the whole log, so unlike the replay spawner's tail this keeps up to 8 MiB. */
@@ -88,7 +91,10 @@ function edgeProcess(env: NodeJS.ProcessEnv): EdgeProcess {
     output += `spawn error: ${thrown.message}\n`;
     exitCode = -1;
   });
-  return { child, output: () => output, exited: () => exitCode };
+  const closed = new Promise<void>((resolve) => {
+    child.once("close", () => resolve());
+  });
+  return { child, output: () => output, exited: () => exitCode, closed };
 }
 
 function edgeBaseEnvironment(port: number, workloadBaseAddress: string, otlpEndpoint?: string): NodeJS.ProcessEnv {
@@ -117,14 +123,35 @@ export async function spawnTerminateEdge(
   const workload: SpawnedHostedTarget = await spawnHostedWorkload(otlpEndpoint, durable);
   const tap = await startRecordingProxy(workload.target.baseAddress);
   const issuer = createTestIssuer();
-  const port = await freePort();
+  const signingKeyPath = writeHandoffSigningKey();
 
-  const edge = edgeProcess({
-    ...edgeBaseEnvironment(port, tap.baseAddress, otlpEndpoint),
-    ...terminateEnvironment(issuer, writeHandoffSigningKey()),
-    ...overrides,
-  });
-  const baseAddress = `http://127.0.0.1:${port}`;
+  const startEdge = async (port: number): Promise<{ edge: EdgeProcess; baseAddress: string }> => {
+    const edge = edgeProcess({
+      ...edgeBaseEnvironment(port, tap.baseAddress, otlpEndpoint),
+      ...terminateEnvironment(issuer, signingKeyPath),
+      ...overrides,
+    });
+    const baseAddress = `http://127.0.0.1:${port}`;
+    try {
+      await waitForLive(baseAddress, 30_000, () =>
+        edge.exited() === undefined ? null : `edge exited with code ${String(edge.exited())}`);
+    } catch (thrown) {
+      if (edge.exited() === undefined) edge.child.kill("SIGKILL");
+      await edge.closed;
+      throw new Error(`${thrown instanceof Error ? thrown.message : String(thrown)}; edge output:\n${edge.output()}`);
+    }
+    return { edge, baseAddress };
+  };
+
+  let started: Awaited<ReturnType<typeof startEdge>>;
+  try {
+    started = await startOnFreePort(startEdge);
+  } catch (thrown) {
+    await workload.forceKill();
+    await tap.close();
+    throw thrown;
+  }
+  const { edge, baseAddress } = started;
 
   const stop = async (): Promise<void> => {
     if (edge.exited() === undefined) edge.child.kill("SIGKILL");
@@ -140,14 +167,6 @@ export async function spawnTerminateEdge(
     }
     await workload.target.shutdown();
   };
-
-  try {
-    await waitForLive(baseAddress, 30_000, () =>
-      edge.exited() === undefined ? null : `edge exited with code ${String(edge.exited())}`);
-  } catch (thrown) {
-    await stop();
-    throw new Error(`${thrown instanceof Error ? thrown.message : String(thrown)}; edge output:\n${edge.output()}`);
-  }
 
   return { baseAddress, issuer, tap, edgeOutput: edge.output, workloadOutput: workload.stderr, shutdownGracefully, stop };
 }
