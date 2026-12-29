@@ -1,13 +1,12 @@
 /**
  * G3 S7 — the real game edge, built and run as the deployment runs it: `dotnet <dll>` over a bound
- * socket, in `PassThrough` credential mode, in front of a workload. It is started on a port chosen
- * before Adventures, because Adventures builds its OIDC `redirect_uri` from the address a player's
- * browser reaches — which here is the edge.
+ * socket, in `PassThrough` credential mode, in front of a workload.
  */
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { startChild, waitUntilReady } from "./child.js";
+import { startOnFreePort } from "./port-retry.js";
 
 const configuration = process.env["GAME_EDGE_CONFIGURATION"] ?? "Debug";
 const defaultDll = resolve(
@@ -32,8 +31,17 @@ export interface RunningEdge {
   stop(): Promise<void>;
 }
 
-/** Starts the edge on `port`, forwarding to `workloadBaseAddress`, and waits for `/health/live`. */
-export async function startEdge(port: number, workloadBaseAddress: string): Promise<RunningEdge> {
+/** Kestrel's report that `port` is in use. */
+function portTaken(port: number): RegExp {
+  return new RegExp(`Failed to bind to address http://127\\.0\\.0\\.1:${port}: address already in use`);
+}
+
+/** Starts the edge on a free port, forwarding to `workloadBaseAddress`, and waits for `/health/live`. */
+export function startEdge(workloadBaseAddress: string): Promise<RunningEdge> {
+  return startOnFreePort(portTaken, (port) => startEdgeOn(port, workloadBaseAddress));
+}
+
+async function startEdgeOn(port: number, workloadBaseAddress: string): Promise<RunningEdge> {
   const dll = edgeDll();
   const baseAddress = `http://127.0.0.1:${port}`;
   const child = startChild("dotnet", [dll], {

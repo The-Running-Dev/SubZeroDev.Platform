@@ -9,6 +9,8 @@
 import { createServer, request as httpRequest } from "node:http";
 import type { Server } from "node:http";
 
+import { listenOnLoopback } from "./listen.js";
+
 export interface RouteTable {
   /** The address players reach the API host at, whichever route is active. */
   readonly publicAddress: string;
@@ -21,13 +23,12 @@ export interface RouteTable {
   close(): Promise<void>;
 }
 
-/** Listens on `port` and forwards to the upstream the active route names; `initial` is active first. */
+/** Forwards to the upstream the active route names; `initial` is active first. `upstreams` is read per
+ *  request, so it can be filled once the public address is held. */
 export async function startRouteTable(
-  port: number,
   upstreams: Readonly<Record<string, string>>,
   initial: string,
 ): Promise<RouteTable> {
-  if (upstreams[initial] === undefined) throw new Error(`no route named ${initial}`);
   let active = initial;
   const served: string[] = [];
 
@@ -50,10 +51,7 @@ export async function startRouteTable(
     incoming.pipe(forwarded);
   });
 
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, "127.0.0.1", () => resolve());
-  });
+  const port = await listenOnLoopback(server);
 
   return {
     publicAddress: `http://127.0.0.1:${port}`,

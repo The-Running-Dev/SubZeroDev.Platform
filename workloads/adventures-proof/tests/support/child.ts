@@ -21,6 +21,8 @@ export interface ManagedChild {
   output(): string;
   /** `null` while the child runs; otherwise why it is gone. */
   gone(): string | null;
+  /** Resolves once the child's output has all been read. */
+  readonly drained: Promise<void>;
   /** Stops the child and waits for it to be gone. */
   stop(): Promise<void>;
 }
@@ -53,8 +55,14 @@ export function startChild(
     });
   });
 
+  // `exit` can arrive with output still unread in the pipes; `close` cannot.
+  const drained = new Promise<void>((resolve) => {
+    child.once("close", () => resolve());
+  });
+
   return {
     process: child,
+    drained,
     output: () => tail,
     gone: () => {
       if (spawnError !== null) return `${options.label} could not be spawned: ${spawnError}`;
@@ -81,7 +89,11 @@ export async function waitUntilReady(
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const gone = child.gone();
-    if (gone !== null) throw new Error(`${gone} before it was ready; output:\n${child.output()}`);
+    if (gone !== null) {
+      // Bounded, because a surviving grandchild holds the pipes open.
+      await Promise.race([child.drained, new Promise((resolve) => setTimeout(resolve, 2_000).unref())]);
+      throw new Error(`${gone} before it was ready; output:\n${child.output()}`);
+    }
     try {
       if (await probe()) return;
     } catch {

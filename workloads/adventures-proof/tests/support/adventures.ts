@@ -12,8 +12,8 @@ import { randomBytes } from "node:crypto";
 
 import { startChild, waitUntilReady } from "./child.js";
 import type { ManagedChild } from "./child.js";
-import { freePort } from "./free-port.js";
 import { CLIENT_ID, CLIENT_SECRET } from "./issuer.js";
+import { startOnFreePort } from "./port-retry.js";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -60,6 +60,11 @@ export interface RunningAdventures {
   stop(): Promise<void>;
 }
 
+/** Node's report that `port` is in use, on the address Adventures listens on. */
+function portTaken(port: number): RegExp {
+  return new RegExp(`EADDRINUSE: address already in use 0\\.0\\.0\\.0:${port}\\b`);
+}
+
 /** Starts Adventures on a fresh database and waits until it answers; drops the database on `stop`. */
 export async function startAdventures(configuration: AdventuresConfiguration): Promise<RunningAdventures> {
   assertPrepared();
@@ -75,11 +80,9 @@ export async function startAdventures(configuration: AdventuresConfiguration): P
   const url = new URL(ADMIN_DATABASE_URL);
   url.pathname = `/${database}`;
 
-  const port = await freePort();
   const server = join(adventuresDirectory(), "server");
-  let child: ManagedChild | undefined;
-  try {
-    child = startChild(process.execPath, ["node_modules/tsx/dist/cli.mjs", "src/index.ts"], {
+  const startServer = async (port: number): Promise<{ child: ManagedChild; baseAddress: string }> => {
+    const child = startChild(process.execPath, ["node_modules/tsx/dist/cli.mjs", "src/index.ts"], {
       cwd: server,
       label: "Adventures",
       env: {
@@ -101,17 +104,25 @@ export async function startAdventures(configuration: AdventuresConfiguration): P
     });
 
     const baseAddress = `http://127.0.0.1:${port}`;
-    await waitUntilReady(child, "Adventures", 90_000, async () => (await fetch(`${baseAddress}/api/me`)).status === 200);
-    const started = child;
+    try {
+      await waitUntilReady(child, "Adventures", 90_000, async () => (await fetch(`${baseAddress}/api/me`)).status === 200);
+    } catch (thrown) {
+      await child.stop();
+      throw thrown;
+    }
+    return { child, baseAddress };
+  };
+
+  try {
+    const { child, baseAddress } = await startOnFreePort(portTaken, startServer);
     return {
       baseAddress,
       async stop() {
-        await started.stop();
+        await child.stop();
         await dropDatabase(database);
       },
     };
   } catch (thrown) {
-    await child?.stop();
     await dropDatabase(database);
     throw thrown;
   }
