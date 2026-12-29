@@ -1,4 +1,8 @@
 <Solution>
+  <Folder Name="/bridges/">
+    <Project Path="bridges/SubZeroDev.Platform.Mcp.Bridge.Tests/SubZeroDev.Platform.Mcp.Bridge.Tests.csproj" />
+    <Project Path="bridges/SubZeroDev.Platform.Mcp.Bridge/SubZeroDev.Platform.Mcp.Bridge.csproj" />
+  </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/SubZeroDev.Platform.Sample.Local/SubZeroDev.Platform.Sample.Local.csproj" />
     <Project Path="samples/SubZeroDev.Platform.Sample.Web/SubZeroDev.Platform.Sample.Web.csproj" />

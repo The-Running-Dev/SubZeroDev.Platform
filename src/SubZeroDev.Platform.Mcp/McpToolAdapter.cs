@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -16,15 +17,40 @@ namespace SubZeroDev.Platform.Mcp;
 internal sealed class PlatformMcpTool(ToolRegistration registration, IServiceProvider rootServices) : McpServerTool
 {
     /// <inheritdoc/>
-    public override Tool ProtocolTool { get; } = new()
-    {
-        Name = registration.Definition.Name.Value,
-        Description = registration.Definition.Description,
-        InputSchema = registration.Definition.ParameterSchema,
-    };
+    public override Tool ProtocolTool { get; } = Describe(registration.Definition);
 
     /// <inheritdoc/>
     public override IReadOnlyList<object> Metadata { get; } = [];
+
+    // What a definition does not declare is left out of the listing, so a tool that declares only the
+    // original members is listed as it was before the others existed.
+    private static Tool Describe(ToolDefinition definition)
+    {
+        var tool = new Tool
+        {
+            Name = definition.Name.Value,
+            Title = definition.Title,
+            Description = definition.Description,
+            InputSchema = definition.ParameterSchema,
+        };
+
+        if (definition.OutputSchema is { } outputSchema)
+        {
+            tool.OutputSchema = outputSchema;
+        }
+
+        if (definition.Effect is { } effect)
+        {
+            tool.Annotations = new ToolAnnotations { ReadOnlyHint = effect == ToolEffect.Read };
+        }
+
+        if (definition.OutputIsUntrusted is { } untrusted)
+        {
+            tool.Meta = new JsonObject { ["subzerodev/untrusted"] = untrusted };
+        }
+
+        return tool;
+    }
 
     /// <inheritdoc/>
     public override async ValueTask<CallToolResult> InvokeAsync(
@@ -47,7 +73,13 @@ internal sealed class PlatformMcpTool(ToolRegistration registration, IServicePro
 
         // Step 3 — parse arguments against the declared schema.
         var arguments = request.Params?.Arguments ?? new Dictionary<string, JsonElement>();
-        if (!ToolArgumentSchema.IsValid(current.Definition.ParameterSchema, arguments))
+        var formatter = services.GetServices<IToolRefusalFormatter>()
+            .FirstOrDefault(candidate => candidate.Name == current.Producer);
+        var argumentsValid = ToolArgumentSchema.IsValid(current.Definition.ParameterSchema, arguments);
+
+        // A producer that words its own refusals has its arguments refused only after the permission
+        // and entitlement checks, so a caller who may not call the tool learns nothing about them.
+        if (!argumentsValid && formatter is null)
         {
             return McpToolResults.InvalidArguments(tool);
         }
@@ -77,12 +109,14 @@ internal sealed class PlatformMcpTool(ToolRegistration registration, IServicePro
                 .ConfigureAwait(false);
             if (decision.AuditFailure is not null || !deniedAudit.IsSuccess)
             {
-                return McpToolResults.AuditUnavailable(tool);
+                return McpToolResults.Refusal(
+                    formatter, tool, ToolRefusal.AuditUnavailable, arguments, McpToolResults.AuditUnavailable);
             }
 
             return decision.ProviderFailure is null
-                ? McpToolResults.Forbidden(tool)
-                : McpToolResults.ProviderUnavailable(tool);
+                ? McpToolResults.Refusal(formatter, tool, ToolRefusal.Forbidden, arguments, McpToolResults.Forbidden)
+                : McpToolResults.Refusal(
+                    formatter, tool, ToolRefusal.PermissionUnavailable, arguments, McpToolResults.ProviderUnavailable);
         }
 
         // Step 5 — check entitlement, only when the tool declares a feature.
@@ -97,9 +131,24 @@ internal sealed class PlatformMcpTool(ToolRegistration registration, IServicePro
                     .WriteAsync(new AuditAction(tool.Value), resource, AuditOutcome.Denied, AuditClass.Required, cancellationToken)
                     .ConfigureAwait(false);
                 return notEntitledAudit.IsSuccess
-                    ? McpToolResults.NotEntitled(tool)
-                    : McpToolResults.AuditUnavailable(tool);
+                    ? McpToolResults.Refusal(
+                        formatter, tool, ToolRefusal.NotEntitled, arguments, McpToolResults.NotEntitled)
+                    : McpToolResults.Refusal(
+                        formatter, tool, ToolRefusal.AuditUnavailable, arguments, McpToolResults.AuditUnavailable);
             }
+        }
+
+        if (!argumentsValid)
+        {
+            using var refusedScope = scopeFactory.Begin(tenant, principal);
+            var refusedAudit = await auditWriter
+                .WriteAsync(new AuditAction(tool.Value), resource, AuditOutcome.Failed, AuditClass.Required, cancellationToken)
+                .ConfigureAwait(false);
+            return refusedAudit.IsSuccess
+                ? McpToolResults.Refusal(
+                    formatter, tool, ToolRefusal.InvalidArguments, arguments, McpToolResults.InvalidArguments)
+                : McpToolResults.Refusal(
+                    formatter, tool, ToolRefusal.AuditUnavailable, arguments, McpToolResults.AuditUnavailable);
         }
 
         // Step 6 — invoke inside an operation scope of its own. Authorization and entitlement both
@@ -131,13 +180,15 @@ internal sealed class PlatformMcpTool(ToolRegistration registration, IServicePro
                 result = ToolInvocationResult.Failure("The tool failed to complete.");
             }
 
-            // Step 7 — audit, with the tool as the action and no arguments.
+            // Step 7 — audit, with the tool as the action and no arguments. The invoker answered, so
+            // the call is recorded whether or not the caller is still there.
             var invocationAudit = await auditWriter
-                .WriteAsync(new AuditAction(tool.Value), resource, outcome, AuditClass.Required, cancellationToken)
+                .WriteAsync(new AuditAction(tool.Value), resource, outcome, AuditClass.Required, CancellationToken.None)
                 .ConfigureAwait(false);
             if (!invocationAudit.IsSuccess)
             {
-                return McpToolResults.AuditUnavailable(tool);
+                return McpToolResults.Refusal(
+                    formatter, tool, ToolRefusal.OutcomeUnrecorded, arguments, McpToolResults.AuditUnavailable);
             }
         }
 
@@ -172,7 +223,31 @@ internal static class McpToolResults
     {
         IsError = result.IsError,
         Content = [.. result.Content.Select(text => (ContentBlock)new TextContentBlock { Text = text })],
+        StructuredContent = result.StructuredContent,
     };
+
+    // A formatter that fails leaves Platform's own refusal standing.
+    internal static CallToolResult Refusal(
+        IToolRefusalFormatter? formatter,
+        ToolName tool,
+        ToolRefusal refusal,
+        IDictionary<string, JsonElement> arguments,
+        Func<ToolName, CallToolResult> plain)
+    {
+        if (formatter is null)
+        {
+            return plain(tool);
+        }
+
+        try
+        {
+            return FromInvocation(formatter.Format(tool, refusal, arguments) with { IsError = true });
+        }
+        catch (Exception)
+        {
+            return plain(tool);
+        }
+    }
 
     private static CallToolResult Error(string message) => new()
     {
