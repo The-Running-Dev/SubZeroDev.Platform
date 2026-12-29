@@ -8,9 +8,9 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { freePort } from "./free-port.js";
 import { startSigningProxy } from "./handoff.js";
 import { spawnHostedWorkload } from "./hosted-target.js";
+import { startOnFreePort } from "./port-retry.js";
 import type { HostedTarget, Outcome, ShutdownError } from "../../src/types.js";
 
 /** Exported so `compose.test.ts` can assert `compose.ts`'s `ASSUMED_FORWARD_TIMEOUT_SECONDS` still
@@ -81,24 +81,24 @@ export async function waitForLive(
   throw new Error(`edge did not become live within ${timeoutMs}ms: ${String(lastError)}`);
 }
 
-/** Spawns the edge as a genuine child process — `dotnet <built dll>` over a real bound socket, in
- *  front of a genuinely separate workload process `spawnHostedWorkload` also spawns. `otlpEndpoint`,
- *  when given, points both processes at the same collector — S8's own hook; every other caller
- *  omits it and gets today's no-telemetry behaviour on both sides unchanged. */
-export async function spawnHostedEdge(otlpEndpoint?: string): Promise<SpawnedHostedEdge> {
-  const workload = await spawnHostedWorkload(otlpEndpoint);
-  // Pass-through signs nothing; the proxy stands where the Terminate-mode signer sits, so the
-  // workload's verifier sees an assertion on every forwarded request.
-  const signer = await startSigningProxy(workload.target.baseAddress);
-  const port = await freePort();
+interface LiveEdge {
+  readonly child: ChildProcessWithoutNullStreams;
+  readonly baseAddress: string;
+  readonly exited: Promise<EdgeExit>;
+  hasExited(): boolean;
+}
+
+/** One attempt at an edge on `port`: resolves once it answers liveness, and rejects with its output
+ *  only after the process is gone. */
+async function startEdge(port: number, workloadBaseAddress: string, otlpEndpoint?: string): Promise<LiveEdge> {
   const dllPath = process.env["GAME_EDGE_DLL"] ?? DEFAULT_DLL;
 
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ASPNETCORE_URLS: `http://127.0.0.1:${port}`,
     ASPNETCORE_ENVIRONMENT: "Production",
-    GameEdge__WorkloadBaseAddress: signer.baseAddress,
-    // Pass-through: the edge authenticates nothing and signs nothing, so the signing proxy above is
+    GameEdge__WorkloadBaseAddress: workloadBaseAddress,
+    // Pass-through: the edge authenticates nothing and signs nothing, so the caller's signing proxy is
     // what puts an assertion on the forwarded request. The Terminate composition is
     // `hosted-edge-terminate.ts`.
     GameEdge__CredentialMode: "PassThrough",
@@ -152,6 +152,11 @@ export async function spawnHostedEdge(otlpEndpoint?: string): Promise<SpawnedHos
     hasExited = true;
   });
 
+  // `exit` can arrive with output still unread in the pipes; `close` cannot.
+  const closed = new Promise<void>((resolve) => {
+    child.once("close", () => resolve());
+  });
+
   const baseAddress = `http://127.0.0.1:${port}`;
 
   const deadChild = (): string | null => {
@@ -164,13 +169,35 @@ export async function spawnHostedEdge(otlpEndpoint?: string): Promise<SpawnedHos
     await waitForLive(baseAddress, 30_000, deadChild);
   } catch (thrown) {
     if (!hasExited) child.kill("SIGKILL");
-    void workload.forceKill();
-    void signer.close();
+    await closed;
     throw new Error(
       `${thrown instanceof Error ? thrown.message : String(thrown)}`
         + `; edge stderr:\n${stderr}\nedge stdout (last ${TAIL_LIMIT} chars):\n${stdout}`,
     );
   }
+
+  return { child, baseAddress, exited, hasExited: () => hasExited };
+}
+
+/** Spawns the edge as a genuine child process — `dotnet <built dll>` over a real bound socket, in
+ *  front of a genuinely separate workload process `spawnHostedWorkload` also spawns. `otlpEndpoint`,
+ *  when given, points both processes at the same collector — S8's own hook; every other caller
+ *  omits it and gets today's no-telemetry behaviour on both sides unchanged. */
+export async function spawnHostedEdge(otlpEndpoint?: string): Promise<SpawnedHostedEdge> {
+  const workload = await spawnHostedWorkload(otlpEndpoint);
+  // Pass-through signs nothing; the proxy stands where the Terminate-mode signer sits, so the
+  // workload's verifier sees an assertion on every forwarded request.
+  const signer = await startSigningProxy(workload.target.baseAddress);
+
+  let edge: LiveEdge;
+  try {
+    edge = await startOnFreePort((port) => startEdge(port, signer.baseAddress, otlpEndpoint));
+  } catch (thrown) {
+    await workload.forceKill();
+    await signer.close();
+    throw thrown;
+  }
+  const { child, baseAddress, exited, hasExited } = edge;
 
   const target: HostedTarget = {
     baseAddress,
@@ -182,7 +209,7 @@ export async function spawnHostedEdge(otlpEndpoint?: string): Promise<SpawnedHos
       // The dump comes from the workload; the edge itself has nothing to flush, so it is
       // terminated once the workload's own graceful shutdown (which writes the dump) completes.
       const result = await workload.target.shutdown();
-      if (!hasExited) {
+      if (!hasExited()) {
         child.kill("SIGTERM");
       }
       await signer.close();
@@ -208,7 +235,7 @@ export async function spawnHostedEdge(otlpEndpoint?: string): Promise<SpawnedHos
       }
     },
     forceKill(): void {
-      if (!hasExited) child.kill("SIGKILL");
+      if (!hasExited()) child.kill("SIGKILL");
       void workload.forceKill();
       void signer.close();
     },
