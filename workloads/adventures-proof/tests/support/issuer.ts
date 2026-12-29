@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import selfsigned from "selfsigned";
 
-import { freePort } from "./free-port.js";
+import { listenOnLoopback } from "./listen.js";
 
 export const CLIENT_ID = "adventures-proof-client";
 export const CLIENT_SECRET = "adventuresproofsecret0123456789";
@@ -76,9 +76,6 @@ function idToken(privateKey: KeyObject, claims: Record<string, unknown>): string
 }
 
 export async function startTestOidcIssuer(): Promise<TestOidcIssuer> {
-  const port = await freePort();
-  const issuer = `https://127.0.0.1:${port}`;
-
   const pems = await selfsigned.generate([{ name: "commonName", value: "127.0.0.1" }], {
     keyType: "ec",
     curve: "P-256",
@@ -193,10 +190,7 @@ export async function startTestOidcIssuer(): Promise<TestOidcIssuer> {
     })();
   });
 
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, "127.0.0.1", () => resolve());
-  });
+  const issuer = `https://127.0.0.1:${await listenOnLoopback(server)}`;
 
   return {
     issuer,

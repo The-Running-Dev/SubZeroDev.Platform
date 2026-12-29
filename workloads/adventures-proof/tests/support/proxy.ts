@@ -7,7 +7,7 @@
 import { createServer, request as httpRequest } from "node:http";
 import type { IncomingHttpHeaders, Server } from "node:http";
 
-import { freePort } from "./free-port.js";
+import { listenOnLoopback } from "./listen.js";
 
 export interface Exchange {
   readonly method: string;
@@ -25,12 +25,12 @@ export interface RecordingProxy {
   close(): Promise<void>;
 }
 
-export async function startRecordingProxy(targetBaseAddress: string): Promise<RecordingProxy> {
-  const target = new URL(targetBaseAddress);
+/** `targetBaseAddress` is read per request, so the proxy can be listening before its target is. */
+export async function startRecordingProxy(targetBaseAddress: () => string): Promise<RecordingProxy> {
   const exchanges: Exchange[] = [];
-  const port = await freePort();
 
   const server: Server = createServer((incoming, outgoing) => {
+    const target = new URL(targetBaseAddress());
     const forwarded = httpRequest(
       {
         host: target.hostname,
@@ -65,10 +65,7 @@ export async function startRecordingProxy(targetBaseAddress: string): Promise<Re
     incoming.pipe(forwarded);
   });
 
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, "127.0.0.1", () => resolve());
-  });
+  const port = await listenOnLoopback(server);
 
   return {
     baseAddress: `http://127.0.0.1:${port}`,
