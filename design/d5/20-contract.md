@@ -358,6 +358,21 @@ frozen catalogue through the interface and has no other way in.
   the same rule the composition provider follows for an anonymous endpoint (*Public surface*, § 3).
 - **`RequiredFeature` is optional, and null means the tool admits no new paid-feature work**, on the
   same terms as an endpoint that only reads (*Public surface*, § 11).
+- **The optional fields are declared, and a tool that sets none of them is listed and answered as
+  before.** `Title`, `OutputSchema`, `Effect`, `Limits` and `OutputIsUntrusted` on `ToolDefinition`
+  ([`Tool.cs`](../../src/SubZeroDev.Platform.Mcp/Tool.cs)) and `StructuredContent` on
+  `ToolInvocationResult` ([`ToolInvocation.cs`](../../src/SubZeroDev.Platform.Mcp/ToolInvocation.cs))
+  are `init` properties. Platform lists them and does not act on them: an output is not validated and a
+  limit is not enforced here, so both belong to the invoker.
+- **A producer words its own refusals, and cannot turn one into a success.** `IToolRefusalFormatter`
+  replaces the text of a `ToolRefusal` for its producer's tools. The adapter marks the result as an
+  error whatever the formatter returns, and a formatter that throws leaves Platform's own words.
+- **A producer with a formatter refuses bad arguments only to an admitted caller.** Its
+  `InvalidArguments` follows authorization and entitlement, so the paths it names reach nobody who
+  may not call the tool, and the call is audited as failed. A producer without one is answered before
+  authorization, as before.
+- **A call the invoker answered is audited even when the caller has gone.** The audit write after an
+  invocation does not take the request's cancellation token.
 
 ### 11. Shared web UI
 
@@ -1278,6 +1293,8 @@ projects to it at the boundary (*Types*, § 10); its semantics are:
   resource when the schema names one, check entitlement when the tool declares a feature, invoke
   inside an operation scope of its own, audit. **Authorization runs before any producer code is
   reached.**
+  A producer with an `IToolRefusalFormatter` has its argument refusal delivered after authorization
+  and entitlement (§ 10); its formatter words refusals and runs no tool.
 - **The invocation is audited with the tool as the action and no arguments**, which the audit schema
   makes structural rather than a rule this module has to remember.
 

@@ -11,6 +11,10 @@ namespace SubZeroDev.Platform.Mcp;
 /// never a credential — the invocation surface has no route to either.</param>
 public sealed record ToolInvocationResult(bool IsError, IReadOnlyList<string> Content)
 {
+    /// <summary>The result as a JSON value, sent as <c>structuredContent</c> next to
+    /// <see cref="Content"/>. Absent when the tool answers in text alone.</summary>
+    public JsonElement? StructuredContent { get; init; }
+
     /// <summary>Builds a successful result.</summary>
     /// <param name="content">The content to return.</param>
     /// <returns>The result.</returns>
@@ -20,6 +24,45 @@ public sealed record ToolInvocationResult(bool IsError, IReadOnlyList<string> Co
     /// <param name="content">The content to return.</param>
     /// <returns>The result.</returns>
     public static ToolInvocationResult Failure(params string[] content) => new(true, content);
+}
+
+/// <summary>Why Platform answered a call with a refusal of its own.</summary>
+public enum ToolRefusal
+{
+    /// <summary>A required argument is missing or one has the wrong type. The tool did not run.</summary>
+    InvalidArguments,
+
+    /// <summary>The caller does not hold the tool's permission. The tool did not run.</summary>
+    Forbidden,
+
+    /// <summary>The tenant is not entitled to the tool's feature. The tool did not run.</summary>
+    NotEntitled,
+
+    /// <summary>A permission provider could not answer. The tool did not run.</summary>
+    PermissionUnavailable,
+
+    /// <summary>A refusal could not be audited. The tool did not run.</summary>
+    AuditUnavailable,
+
+    /// <summary>The tool ran and its audit record could not be written.</summary>
+    OutcomeUnrecorded,
+}
+
+/// <summary>Writes Platform's refusals in the shape a producer's callers expect. Optional: a producer
+/// that registers none keeps Platform's plain text. It shapes the answer and decides nothing, and its
+/// answer is always sent as an error.</summary>
+public interface IToolRefusalFormatter
+{
+    /// <summary>The producer whose tools this formats refusals for.</summary>
+    ToolProducerName Name { get; }
+
+    /// <summary>Writes one refusal. Called inside an operation scope, so the ambient correlation is
+    /// the one the refusal's audit record carries, where it has one.</summary>
+    /// <param name="tool">The tool that was called.</param>
+    /// <param name="refusal">Why the call was refused.</param>
+    /// <param name="arguments">The call's arguments.</param>
+    /// <returns>The answer to send.</returns>
+    ToolInvocationResult Format(ToolName tool, ToolRefusal refusal, IDictionary<string, JsonElement> arguments);
 }
 
 /// <summary>Executes a tool's declared behavior. <see cref="IToolProducer"/> (S14) supplies only a

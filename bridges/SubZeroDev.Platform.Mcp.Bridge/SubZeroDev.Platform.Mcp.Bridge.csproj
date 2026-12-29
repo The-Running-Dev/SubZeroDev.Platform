@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Not packable: it references a vendored binary, so it cannot be published until
+       SubZeroDev.MCP.Contracts is on a registry. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(UsePlatformPackages)' != 'true'">
+    <ProjectReference Include="..\..\src\SubZeroDev.Platform.Mcp\SubZeroDev.Platform.Mcp.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(UsePlatformPackages)' == 'true'">
+    <PackageReference Include="SubZeroDev.Platform.Mcp" Version="$(PlatformPackageVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="SubZeroDev.MCP.Contracts">
+      <HintPath>vendor\SubZeroDev.MCP.Contracts.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SubZeroDev.Platform.Mcp.Bridge.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -342,6 +342,29 @@ Not settled here: retention of the record and its copies. Nothing is built or de
 reset of everyone.
 Reversibility: cheap until members enrol.
 
+### 2026-12-29 — The MCP contract bridge sits outside `src/` and carries a vendored assembly
+
+Context: a provider written to the neutral MCP contract
+([SubZeroDev.MCP](https://github.com/The-Running-Dev/SubZeroDev.MCP)) should run inside a Platform host
+under Platform's authorization, entitlement and audit. Its contracts package is not on a registry.
+Chosen: `bridges/SubZeroDev.Platform.Mcp.Bridge`, not packable, referenced by no Platform package. It
+references `Platform.Mcp`, and `SubZeroDev.MCP.Contracts` as an assembly in `vendor/` built from a named
+commit, with its hash and licence. The checks that are internal to the contract's server are copied.
+`Platform.Mcp` gains optional fields and `IToolRefusalFormatter`, so that a caller reads the contract's
+names and error codes.
+Rejected: **a local package feed in `nuget.config`**, which changes restore for every project and leaves
+an unreserved package id open to a public package of the same name. **A project under `src/`**, which
+joins the published package set. **A reference to the contract's content or server packages**, which the
+bridge does not need. **Waiting for publication**, which needs registry accounts.
+A provider's write tools are supplied only when named. A tool requires a paid feature only when the
+host says so. A producer, invoker or formatter name shared with another component stops startup,
+because Platform would hand one component's tool to the other's code. A cancelled write that has not
+finished is answered to Platform as failed, so that it is recorded; its outcome is not known.
+Departs from ADR-006 rule 2 in that the bridge references a module, which is its whole purpose; no
+Platform project references the bridge.
+Reversibility: cheap for the bridge, delete the folder. Expensive for the `Platform.Mcp` additions once
+published.
+
 ## Open
 - Whether a take-down can be lifted (inherited from G4, unbuilt). Owner question.
 - Where `list-campaigns` can be told apart from other operations at composition (design *Open questions* 3). Implementation check.

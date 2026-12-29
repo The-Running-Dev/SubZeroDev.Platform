@@ -45,7 +45,43 @@ public sealed record ToolDefinition(
     string Description,
     JsonElement ParameterSchema,
     PermissionName RequiredPermission,
-    FeatureName? RequiredFeature);
+    FeatureName? RequiredFeature)
+{
+    /// <summary>The tool's name for people, listed as its <c>title</c>.</summary>
+    public string? Title { get; init; }
+
+    /// <summary>The schema of the tool's structured result, listed as its <c>outputSchema</c>.
+    /// Platform lists it and does not check results against it.</summary>
+    public JsonElement? OutputSchema { get; init; }
+
+    /// <summary>Whether the tool changes anything, listed as the <c>readOnlyHint</c> annotation. It
+    /// grants and denies nothing: <see cref="RequiredPermission"/> does.</summary>
+    public ToolEffect? Effect { get; init; }
+
+    /// <summary>What one call of the tool may take. Platform carries these and does not enforce them:
+    /// the tool's <see cref="IToolInvoker"/> does.</summary>
+    public ToolLimits? Limits { get; init; }
+
+    /// <summary>Whether a result may hold text the server did not write, listed as
+    /// <c>_meta["subzerodev/untrusted"]</c>. A client treats anything but <see langword="false"/> as
+    /// untrusted.</summary>
+    public bool? OutputIsUntrusted { get; init; }
+}
+
+/// <summary>What calling a tool does.</summary>
+public enum ToolEffect
+{
+    /// <summary>The tool changes nothing.</summary>
+    Read,
+
+    /// <summary>The tool may change something.</summary>
+    Write,
+}
+
+/// <summary>What one call of a tool may take.</summary>
+/// <param name="Timeout">How long the call may run.</param>
+/// <param name="MaxResultBytes">The largest result, in bytes of its text.</param>
+public sealed record ToolLimits(TimeSpan Timeout, long MaxResultBytes);
 
 /// <summary>A definition after configuration has decided its exposure. What the frozen catalogue
 /// holds.</summary>
