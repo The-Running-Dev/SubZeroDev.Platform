@@ -82,7 +82,7 @@ default role, or a default role that reaches `realm-management`.
 | Placeholder | Production value |
 | --- | --- |
 | `ACADEMY_REDIRECT` | The Academy's callback on `https://academy.subzerodev.com`. The path is not fixed yet, and Stage B cannot run without it. |
-| `ACADEMY_EMAIL_BRAND` | See decisions. |
+| `ACADEMY_EMAIL_BRAND` | `SubZeroDev Trading Academy`, in the setup email and the sender's name |
 | `ACADEMY_EMAIL_HOME_URL` | `https://academy.subzerodev.com/` |
 | `WEBAUTHN_RP_ID`, `SMTP_*` | Shared with `members` |
 
@@ -119,10 +119,13 @@ still answers `404` for `/realms/academy/`.
   `academy_invite_client_secret` with no default.
 - Proxy `location ^~ /realms/academy/`.
 
-Then verify, before the Academy opens request intake: `check` for `academy` in a new session; discovery
+Then verify: `check` for `academy` in a new session; discovery
 answers with the academy issuer; `/readyz` is healthy; from inside the service's container, one
 authorized invitation for the owner's own address; the owner enrols a passkey and signs in. The owner's
 subject then becomes the Academy's `ACCESS_REQUEST_OWNER`.
+
+**Stage D — restore protection.** Build and deploy the record store and the academy recorder (F5).
+The Academy's request intake stays off, and only the owner is invited, until this is verified.
 
 **Liveness and readiness.** `/livez` says the process runs. New `/readyz` obtains a token with the client
 secret and makes one read in its own realm; it fails on a wrong or placeholder secret or missing roles,
@@ -147,8 +150,7 @@ console change to a setting `academy.json` names.
 A restore brings back deleted and disabled identities, removed credentials, used recovery codes, old
 sessions and old client secrets, in every realm.
 
-**Recommended: extend the existing recorder to `academy`.** It is a prerequisite for onboarding anyone
-but the owner, matching the rule already written for `members`
+**Decided: extend the existing recorder to `academy`, before anyone but the owner is invited,** matching the rule already written for `members`
 ([deployment README](../deploy/identity-provider/README.md)). It needs:
 
 - An `identity-recorder` client in `academy.json` (the one permitted third client).
@@ -157,7 +159,8 @@ but the owner, matching the rule already written for `members`
 - One restore run per realm, with `--member-clients academy` for this one.
 - The record store and recorder deployment, which do not exist yet for any realm.
 
-**If the owner defers it instead,** onboarding requires accepting this procedure:
+**Until that coverage is verified,** when only the owner has an account, a restore follows this
+procedure:
 
 1. Before Keycloak is reachable, keep the proxy and tunnel stopped. Restore the database, start
    Keycloak, and in an admin session disable `academy`. Stop `invites-academy`.
@@ -214,7 +217,7 @@ All against a real Keycloak unless marked. CI on this documentation change verif
 | F2 | Without `INVITE_REALM`, behavior is as before. An academy service creates academy accounts only. `operators` and invalid values are refused. A foreign-realm or foreign-instance record is refused at start and on load. The same key in the two journals does not interfere. Exhausting the academy limit leaves the members limit. Each service refuses the other's caller secret; neither client secret works in the other realm. Existing fault and concurrency tests pass for every realm. |
 | F3 | A real passkey sign-in with `openid` only yields the right issuer, audience, signature and subject, with no email in either token. Requests for `email`, `profile` or `offline_access` are refused. Injected mapper, default scope, optional scope, extra client and extra role are each reported by `check`. `members` and `operators` identities are refused by the academy client, and the reverse. The academy service token is refused by the other realms' admin API. |
 | F4 | A wrong or placeholder secret fails `/readyz` while `/livez` passes. Stage B run twice changes no secret or key. An interrupted run completes on rerun. |
-| F5 | With synthetic accounts: after restore, a deleted, a disabled and a reset identity end in the recorded state, and one realm's coverage cannot satisfy the other's. If deferred: a rehearsal of the manual procedure instead. |
+| F5 | With synthetic accounts: after restore, a deleted, a disabled and a reset identity end in the recorded state, and one realm's coverage cannot satisfy the other's. The manual procedure for the period before coverage is rehearsed. |
 | F6 | The full identity-provider suite passes. Members and operators checks pass before and after. With the academy service failing, members invitations work. |
 | Image and deployment | The published image runs with and without `INVITE_REALM`. `docker compose config`, `tofu fmt -check` and `tofu validate` pass. Rollback is exercised on a disposable stack, volumes intact. |
 
@@ -228,15 +231,17 @@ All against a real Keycloak unless marked. CI on this documentation change verif
 
 ## Decisions
 
-Already settled: the realm, invite-only passkeys and recovery codes, and separate service instance. The
-Academy's own session limits (30 days idle, 90 maximum) are approved in Trading Academy.
+Settled: the realm, invite-only passkeys and recovery codes, the separate service instance, and the
+Academy's own session limits (30 days idle, 90 maximum, approved in Trading Academy).
 
-Recommendations, **not approved**:
+Approved by the owner on 2026-12-31 ("Use the recommended values"):
 
-| Question | Recommendation | Needed by |
+| Question | Decision | Applies at |
 | --- | --- | --- |
 | Keycloak session policy | As `members` | Stage A |
 | Invitations in 24 hours | 20, counted apart from `members` | Stage C |
 | Email sender | The existing `no-reply@id-mail.subzerodev.com` | Stage B |
 | Name in the sender line and setup email | `SubZeroDev Trading Academy` | Stage B |
-| Restore protection | Extend the recorder; else accept the manual procedure | Before anyone but the owner is invited |
+| Restore protection | Extend the recorder to `academy` | Before anyone but the owner is invited |
+
+These approve the values. They do not authorize merging this file or starting any stage.
