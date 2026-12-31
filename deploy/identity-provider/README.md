@@ -21,7 +21,10 @@ variable, no deploy job and no GitHub setting. A new version is a change to `com
 (`workloads/identity-provider/keycloak.Dockerfile`). A new one of either is the digest its Publish job prints.
 
 The realms are not configured here. `npm run cli -- configure` in `workloads/identity-provider` writes
-them, from `realm/members.json` and `realm/operators.json`, during an admin session.
+them, from the files in `realm/`, during an admin session. Name the realm every time: `configure`
+refuses a production Keycloak without `--realm NAME` or `--all-realms`, and refuses a missing
+production value before changing anything. The `academy` realm is not served here yet
+([`design/academy-realm-plan.md`](../../design/academy-realm-plan.md)).
 
 Run everything through `./deploy/tofu.ps1 identity-provider <command>`: it loads credentials from your
 User-scope environment and the stack's values from a private var-file outside the repository.
@@ -75,7 +78,8 @@ tunnel route that exists only for the session:
    This adds a tunnel route and a DNS record. It does not restart the stack.
 2. In `workloads/identity-provider`, set `KC_BASE_URL` to `https://<label>.subzerodev.com` and
    `KC_BOOTSTRAP_ADMIN_PASSWORD` from `./deploy/tofu.ps1 identity-provider output -raw admin_password`,
-   with the production values below, and run `npm run cli -- configure`, `check`, `invite` or `reset`.
+   with the production values below, and run `npm run cli -- configure --realm NAME`,
+   `check --realm NAME`, `invite` or `reset`.
    Set them for that terminal only; never write them to a file in the repository.
 3. Close the session by applying without the variable:
 
@@ -115,6 +119,14 @@ The production values, which differ from the test defaults in `workloads/identit
 
 `IDP_GAME_CLI_REDIRECT` keeps its loopback default in both realms. The event expiries keep their test values while
 event retention is undecided.
+
+The `academy` realm takes `IDP_WEBAUTHN_RP_ID` and the `IDP_SMTP_*` values above, and these:
+
+| Variable | Value |
+|---|---|
+| `IDP_ACADEMY_REDIRECT` | the Academy's sign-in callback on `https://academy.subzerodev.com`; its path is not fixed yet |
+| `IDP_ACADEMY_EMAIL_BRAND` | `SubZeroDev Trading Academy` |
+| `IDP_ACADEMY_EMAIL_HOME_URL` | `https://academy.subzerodev.com/` |
 
 Every `configure` writes the mail settings, so set the SMTP values on every run; `configure` refuses to
 run without the password when the realm asks for SMTP authentication.
@@ -157,7 +169,8 @@ The first apply is an operator step.
 4. `./deploy/tofu.ps1 identity-provider apply`. Then
    `https://id.subzerodev.com/realms/master/.well-known/openid-configuration` answers `404`, and a second
    `plan` shows no changes.
-5. Open an admin session and run `configure`, then `check`. After that,
+5. Open an admin session and run `configure --realm members` and `configure --realm operators`, then
+   `check --realm` for each. After that,
    `https://id.subzerodev.com/realms/members/.well-known/openid-configuration` answers `200` with the
    issuer `https://id.subzerodev.com/realms/members`, and the same holds for `operators`. Close the
    session.

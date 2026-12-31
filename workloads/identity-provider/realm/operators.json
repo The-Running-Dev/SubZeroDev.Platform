@@ -1,6 +1,6 @@
 {
   "$comment": [
-    "The operators realm, kept as code (decided 2026-11-27): the people who run the platform sign in here, apart from the members who play on it, so no operator account is a member account and no member token is accepted by an operator tool. It follows realm/members.json in everything but its clients; `npm run cli -- configure` and `check` take both realms.",
+    "The operators realm, kept as code (decided 2026-11-27): the people who run the platform sign in here, apart from the members who play on it, so no operator account is a member account and no member token is accepted by an operator tool. It follows realm/members.json in everything but its clients; `npm run cli -- configure` and `check` take every realm.",
     "${NAME} placeholders are filled from the environment of the configure run, with the defaults in `values`. Every default is a TEST-ONLY value. The realms share the relying-party ID, the mail server and the event expiries under the same names (IDP_WEBAUTHN_RP_ID, IDP_SMTP_*, IDP_EVENTS_EXPIRATION, IDP_ADMIN_EVENTS_EXPIRATION), so one deployment setting covers both: both issuers live on id.subzerodev.com and its passkeys are scoped to exactly that host. The Dashboard's redirect is IDP_DASHBOARD_REDIRECT (production: https://dashboard.subzerodev.com/auth/callback).",
     "Enrolment and recovery are the members rulings: `npm run cli -- invite USERNAME --email ADDRESS --realm operators` creates the account and emails a link that registers a passkey and recovery codes; `reset --realm operators` removes every credential and session and sends a new link. There is no GitHub or other brokered sign-in; `check` fails on any identity provider.",
     "Session lifetimes are D9: a 5-minute access token and a 2-hour idle, 10-hour maximum SSO session. No operators client can ask for an offline session: the built-in offline_access scope is removed from the realm (absentClientScopes), so discovery does not advertise it and a request for it is refused, and the realm sets no offline lifetime.",
@@ -29,6 +29,7 @@
     "EVENTS_EXPIRATION": "2592000",
     "ADMIN_EVENTS_EXPIRATION": "2592000"
   },
+  "productionDefaults": ["GAME_CLI_REDIRECT", "EVENTS_EXPIRATION", "ADMIN_EVENTS_EXPIRATION"],
   "realm": {
     "realm": "operators",
     "displayName": "Operators",
