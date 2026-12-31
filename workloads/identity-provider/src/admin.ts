@@ -172,6 +172,13 @@ export class KeycloakAdmin {
     }
   }
 
+  /** The subject of the admin token: for a service account's client, the account's own id. */
+  async subject(): Promise<string> {
+    const claims = JSON.parse(Buffer.from((await this.accessToken()).split(".")[1] ?? "", "base64url").toString("utf8")) as { sub?: string };
+    if (!claims.sub) throw new Error("the token names no subject");
+    return claims.sub;
+  }
+
   /** One send of an admin request, with its deadline; throws what `fetch` or the body read threw. */
   private async once(method: string, path: string, token: string, json: unknown): Promise<{ status: number; body: string; location: string | null; retryAfter: string | null }> {
     const response = await fetch(`${this.baseUrl}/admin${path}`, {

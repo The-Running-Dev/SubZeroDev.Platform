@@ -1,7 +1,7 @@
 # Academy realm — plan
 
-**Status:** Plan only, for review. Nothing here is built, configured or deployed. Merging this file
-authorizes no implementation.
+**Status:** Stage A (code) is built in `workloads/identity-provider`. Nothing is configured or
+deployed, and merging this file authorizes no further stage.
 
 ## Goal and fixed architecture
 
@@ -82,7 +82,7 @@ default role, or a default role that reaches `realm-management`.
 | Placeholder | Production value |
 | --- | --- |
 | `ACADEMY_REDIRECT` | The Academy's callback on `https://academy.subzerodev.com`. The path is not fixed yet, and Stage B cannot run without it. |
-| `ACADEMY_EMAIL_BRAND` | `SubZeroDev Trading Academy`, in the setup email and the sender's name |
+| `ACADEMY_EMAIL_BRAND` | `SubZeroDev Trading Academy`, in the setup email, the sender's name, the sign-in pages and the passkey prompt |
 | `ACADEMY_EMAIL_HOME_URL` | `https://academy.subzerodev.com/` |
 | `WEBAUTHN_RP_ID`, `SMTP_*` | Shared with `members` |
 

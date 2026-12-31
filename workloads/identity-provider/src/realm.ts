@@ -84,10 +84,24 @@ export interface RealmDefinition {
    * realms name it: members for game-cli, operators for the owner's game-owner client alone.
    */
   gameAudience?: string;
+  /** What only a realm with a closed client list asks of `check` (the academy realm). */
+  strict?: StrictDefinition;
+}
+
+/**
+ * The stricter boundary of a realm whose clients are a closed list: no client but the definition's and
+ * Keycloak's built-in ones, each definition client's scopes and mappers exactly as listed, no grant or
+ * post-logout redirect it does not give, the named built-in scopes' mappers unchanged, and a service
+ * account that holds nothing beyond its listed roles and the realm's default role.
+ */
+export interface StrictDefinition {
+  builtInClients: string[];
+  /** Client scopes, built-in ones included, whose mapper set must be exactly this. */
+  scopeMappers: Record<string, Mapper[]>;
 }
 
 /** Every realm this workload owns, in the order `configure` and `check` take them. */
-export const REALMS = ["members", "operators"] as const;
+export const REALMS = ["members", "operators", "academy"] as const;
 export type RealmName = (typeof REALMS)[number];
 export const isRealmName = (name: string): name is RealmName => (REALMS as readonly string[]).includes(name);
 
@@ -98,12 +112,22 @@ const WHOLE_PLACEHOLDER = /^\$\{([A-Z0-9_]+)\}$/;
  * Reads `realm/<name>.json` and fills `${NAME}` from `IDP_NAME` in `env`, else from the file's
  * `values` (all test-only defaults). A string that is exactly one numeric placeholder becomes a
  * number. The realms share their placeholder names where they share a value (the relying-party ID,
- * the mail server, the event expiries), so one setting covers both.
+ * the mail server, the event expiries), so one setting covers them all.
+ *
+ * In `production` the test-only defaults are not used: every placeholder the realm uses must come from
+ * a non-empty `IDP_NAME`, except those the file lists in `productionDefaults`. All that are missing are
+ * named in one error.
  */
-export function loadDefinition(env: NodeJS.ProcessEnv = process.env, name: RealmName = "members"): RealmDefinition {
+export function loadDefinition(env: NodeJS.ProcessEnv = process.env, name: RealmName = "members", options: { production?: boolean } = {}): RealmDefinition {
   const source = `realm/${name}.json`;
-  const file = JSON.parse(readFileSync(new URL(`../${source}`, import.meta.url), "utf8")) as Record<string, unknown> & { values: Record<string, string> };
+  const file = JSON.parse(readFileSync(new URL(`../${source}`, import.meta.url), "utf8")) as Record<string, unknown> & { values: Record<string, string>; productionDefaults?: string[] };
+  const missing = new Set<string>();
   const value = (key: string): string => {
+    if (options.production && !file.productionDefaults?.includes(key)) {
+      const given = env[`IDP_${key}`];
+      if (!given) missing.add(`IDP_${key}`);
+      return given ?? "";
+    }
     const v = env[`IDP_${key}`] ?? file.values[key];
     if (v === undefined) throw new Error(`${source} uses \${${key}} but neither IDP_${key} nor values.${key} is set`);
     return v;
@@ -123,7 +147,7 @@ export function loadDefinition(env: NodeJS.ProcessEnv = process.env, name: Realm
     }
     return node;
   };
-  const { values: _values, ...rest } = file;
+  const { values: _values, productionDefaults: _productionDefaults, ...rest } = file;
   const filled = fill(rest) as Omit<RealmDefinition, "gameAudience">;
   // Keycloak keeps the mail settings as strings; a filled port is a number until it is put back.
   const smtp = filled.realm["smtpServer"] as Record<string, unknown> | undefined;
@@ -133,7 +157,9 @@ export function loadDefinition(env: NodeJS.ProcessEnv = process.env, name: Realm
   // admin-sent links follows it, so `configure` writes it and `check` compares it like any setting.
   if ("actionTokenGeneratedByAdminLifespan" in filled.realm) throw new Error(`${source} sets actionTokenGeneratedByAdminLifespan; it is LINK_LIFESPAN_SECONDS in src/members.ts`);
   filled.realm["actionTokenGeneratedByAdminLifespan"] = LINK_LIFESPAN_SECONDS;
-  return "GAME_AUDIENCE" in file.values ? { ...filled, gameAudience: value("GAME_AUDIENCE") } : filled;
+  const def = "GAME_AUDIENCE" in file.values ? { ...filled, gameAudience: value("GAME_AUDIENCE") } : filled;
+  if (missing.size) throw new Error(`${source} needs a value for ${[...missing].sort().join(", ")}; a production Keycloak gets no test default. Nothing was changed`);
+  return def;
 }
 
 /** Realm keys `check` does not compare value by value: the name, the keys (checked as published) and mail (below). */
@@ -231,7 +257,8 @@ export async function publishedKeys(baseUrl: string, realm: string): Promise<Jwk
  * relies on, what each service account may do, any brokered identity provider (there must be none),
  * and the realm's own settings (D9's session lifetimes, the lockout numbers, the passkey policy and its
  * relying-party ID, and the mail server the invite and reset links go through), and the message
- * overrides the definition names. An empty list is a pass.
+ * overrides the definition names. A realm with `strict` is also held to its closed client list (see
+ * `StrictDefinition`). An empty list is a pass.
  */
 export async function check(kc: KeycloakAdmin, def: RealmDefinition): Promise<string[]> {
   const realm = def.realm.realm;
@@ -272,8 +299,9 @@ export async function check(kc: KeycloakAdmin, def: RealmDefinition): Promise<st
     else problems.push(...clientProblems(found, c));
   }
   problems.push(...(await scopeProblems(kc, def, clients)));
+  if (def.strict) problems.push(...(await strictProblems(kc, def, def.strict, clients)));
 
-  // Neither realm signs anyone in through another provider: an account is enrolled by invitation and
+  // No realm signs anyone in through another provider: an account is enrolled by invitation and
   // holds only a passkey and recovery codes, so a brokered provider (GitHub, say) is a second door.
   for (const p of await kc.get<{ alias: string; providerId: string }[]>(`/realms/${enc(realm)}/identity-provider/instances`)) {
     problems.push(`realm brokers identity provider ${p.alias} (${p.providerId})`);
@@ -464,6 +492,73 @@ async function serviceAccountProblems(kc: KeycloakAdmin, realm: string, client: 
   return problems;
 }
 
+/** Client attributes that each open a way to a token beside the standard flow and client credentials. */
+const GRANT_ATTRIBUTES = ["oauth2.device.authorization.grant.enabled", "oidc.ciba.grant.enabled", "standard.token.exchange.enabled"] as const;
+const POST_LOGOUT = "post.logout.redirect.uris";
+
+/** Every way a realm with `strict` differs from its closed list of clients, scopes, mappers and roles. */
+async function strictProblems(kc: KeycloakAdmin, def: RealmDefinition, strict: StrictDefinition, clients: Client[]): Promise<string[]> {
+  const realm = def.realm.realm;
+  const problems: string[] = [];
+  const allowed = new Set([...strict.builtInClients, ...def.clients.map((c) => c.clientId)]);
+  for (const c of clients) if (!allowed.has(c.clientId)) problems.push(`client ${c.clientId} is neither in the definition nor built in`);
+  for (const want of def.clients) {
+    const found = clients.find((c) => c.clientId === want.clientId);
+    if (!found) continue;
+    for (const [kind, names] of [["default", want.defaultClientScopes ?? []], ["optional", want.optionalClientScopes ?? []]] as const) {
+      const have = (await kc.get<Scope[]>(`/realms/${enc(realm)}/clients/${found.id}/${kind}-client-scopes`)).map((s) => s.name);
+      if (sorted(have) !== sorted(names)) problems.push(`client ${want.clientId} ${kind} scopes are [${sorted(have)}], not [${sorted(names)}]`);
+    }
+    problems.push(...mapperProblems(`client ${want.clientId}`, found.protocolMappers ?? [], want.protocolMappers ?? []));
+    const attributes = (found["attributes"] ?? {}) as Record<string, string>;
+    for (const k of GRANT_ATTRIBUTES) if (attributes[k] === "true") problems.push(`client ${want.clientId} has ${k} on`);
+    const logout = ((want["attributes"] ?? {}) as Record<string, string>)[POST_LOGOUT] ?? "";
+    if ((attributes[POST_LOGOUT] ?? "") !== logout) problems.push(`client ${want.clientId} attribute ${POST_LOGOUT} is ${JSON.stringify(attributes[POST_LOGOUT] ?? "")}, not ${JSON.stringify(logout)}`);
+    if (found["authorizationServicesEnabled"] === true) problems.push(`client ${want.clientId} has authorization services on`);
+    if (want.serviceAccountRoles) problems.push(...(await extraRoleProblems(kc, realm, found, want.serviceAccountRoles)));
+  }
+  const scopes = await scopesOf(kc, realm);
+  for (const [name, mappers] of Object.entries(strict.scopeMappers)) {
+    const scope = scopes.find((s) => s.name === name);
+    if (!scope) problems.push(`client scope ${name} does not exist`);
+    else problems.push(...mapperProblems(`client scope ${name}`, scope.protocolMappers ?? [], mappers));
+  }
+  problems.push(...(await defaultRoleProblems(kc, realm)));
+  return problems;
+}
+
+/** What a service account was given beyond its listed client roles and the realm's default role. */
+async function extraRoleProblems(kc: KeycloakAdmin, realm: string, client: Client, want: Record<string, string[]>): Promise<string[]> {
+  const account = await kc.raw("GET", `/realms/${enc(realm)}/clients/${client.id}/service-account-user`);
+  if (account.status !== 200) return []; // `serviceAccountProblems` says so
+  const user = `/realms/${enc(realm)}/users/${(JSON.parse(account.body) as { id: string }).id}`;
+  const allowed = new Set([`default-roles-${realm}`, ...Object.entries(want).flatMap(([owner, roles]) => roles.map((r) => `${owner}/${r}`))]);
+  const extra = heldRoles(await kc.get<RoleMappings>(`${user}/role-mappings`)).map((h) => h.label).filter((l) => !allowed.has(l));
+  const problems = extra.length ? [`client ${client.clientId} service account also holds [${sorted(extra)}]`] : [];
+  const groups = await kc.get<{ name: string }[]>(`${user}/groups`);
+  if (groups.length) problems.push(`client ${client.clientId} service account is in groups [${sorted(groups.map((g) => g.name))}]`);
+  return problems;
+}
+
+/** Every `realm-management` role the realm's default role reaches: every account would hold it. */
+async function defaultRoleProblems(kc: KeycloakAdmin, realm: string): Promise<string[]> {
+  const root = (await kc.get<{ defaultRole?: Role }>(`/realms/${enc(realm)}`)).defaultRole;
+  if (!root) return [];
+  const management = await clientUuid(kc, realm, "realm-management");
+  const reached: string[] = [];
+  const seen = new Set<string>();
+  const walk = async (role: Role): Promise<void> => {
+    if (seen.has(role.id)) return;
+    seen.add(role.id);
+    for (const child of await kc.get<(Role & { containerId?: string })[]>(`/realms/${enc(realm)}/roles-by-id/${role.id}/composites`)) {
+      if (child.containerId === management) reached.push(child.name);
+      await walk(child);
+    }
+  };
+  await walk(root);
+  return reached.length ? [`the default role ${root.name} reaches realm-management roles [${sorted(reached)}]`] : [];
+}
+
 // ---------------------------------------------------------------- configure
 
 async function addChildren(kc: KeycloakAdmin, realm: string, parent: string, nodes: FlowNode[], description: string): Promise<void> {
@@ -633,12 +728,16 @@ async function configureLocalization(kc: KeycloakAdmin, def: RealmDefinition): P
   return done;
 }
 
+/** Refuses a definition that would erase the mail password: every `configure` run writes the mail settings. */
+export function requireMailPassword(def: RealmDefinition): void {
+  const smtp = def.realm["smtpServer"] as Record<string, string> | undefined;
+  if (smtp?.["auth"] === "true" && !smtp["password"]) throw new Error("the mail server needs a password (smtpServer.auth is true): set IDP_SMTP_PASSWORD");
+}
+
 /** Makes the Keycloak match the definition, then checks it. Answers what it did; throws on any remaining problem. */
 export async function configure(kc: KeycloakAdmin, def: RealmDefinition): Promise<string[]> {
   const realm = def.realm.realm;
-  const smtp = def.realm["smtpServer"] as Record<string, string> | undefined;
-  // Every configure run writes the mail settings, so a run without the key would erase it.
-  if (smtp?.["auth"] === "true" && !smtp["password"]) throw new Error("the mail server needs a password (smtpServer.auth is true): set IDP_SMTP_PASSWORD");
+  requireMailPassword(def);
   const done: string[] = [];
   const existing = await kc.raw("GET", `/realms/${enc(realm)}`);
   if (existing.status === 404) {

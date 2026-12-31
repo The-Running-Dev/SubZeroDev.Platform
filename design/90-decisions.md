@@ -417,3 +417,17 @@ Rejected: **a permanent admin hostname behind an access gate**, which puts the c
 waits on the gate. **One command over the realm files**, which gives no console. **`--hostname-admin`
 alone**, which was tried on Keycloak 26.8.1: the console still signs in at the public hostname.
 Reversibility: cheap. Revert the compose change and clear the `master` realm's frontend URL.
+
+### 2026-12-31 — Academy realm, Stage A: the interfaces it adds and what the plan left open
+
+Context: [`academy-realm-plan.md`](academy-realm-plan.md) F1 to F4 add public interfaces that
+`20-contract.md` does not hold (`configure --all-realms`, `INVITE_REALM`, `/readyz`,
+`productionDefaults` and `strict` in a realm file), and left three details open.
+Chosen: the interfaces as the plan words them. `ACADEMY_EMAIL_BRAND` also names the sign-in pages and
+the passkey prompt, so no product is named in a realm file. `/readyz` reads the service account itself
+and asks whether it may manage accounts, so a lost `manage-users` fails it; a lost `view-users` alone
+does not, because `manage-users` includes viewing and nothing stops working, and `check` still names it.
+The strict check also reports a group on a service account and a post-logout redirect on a client.
+Rejected: **reading the roles from the token**, which the client's token does not carry. **A second
+literal name for the sign-in pages**, which puts a product name in the repository.
+Reversibility: cheap. Change the realm file or the service and run `configure`.

@@ -32,6 +32,7 @@
     "EVENTS_EXPIRATION": "2592000",
     "ADMIN_EVENTS_EXPIRATION": "2592000"
   },
+  "productionDefaults": ["GAME_CLI_REDIRECT", "EVENTS_EXPIRATION", "ADMIN_EVENTS_EXPIRATION"],
   "realm": {
     "realm": "members",
     "displayName": "Members",

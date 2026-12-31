@@ -1,6 +1,6 @@
 # identity-provider
 
-The identity provider for members and operators: Keycloak 26.8.1, run as a **workload** beside the edge and
+The identity provider for members, operators and the academy: Keycloak 26.8.1, run as a **workload** beside the edge and
 game-service. It is not a Platform package (ADR-009). Platform validates the tokens it issues
 through the generic bearer path; nothing in Platform knows it is Keycloak.
 
@@ -20,15 +20,16 @@ What this workload owns:
   `members.json` in everything but its clients (`dashboard`, the licensing server's `licensing`, the workflows server's `workflows`, the chat login proxy's `chat`, the assistants' `claude`,
   `chatgpt` and `codex`, the unattended `n8n`, and the owner's `game-owner`), its one client
   scope, `dashboard:read`, and its email, which stays Keycloak's stock one.
+- `realm/academy.json`: the academy realm as code (see *The academy realm*).
 - `themes/subzerodev` and `keycloak.Dockerfile`: the email theme and the Keycloak image that carries
   it (see *The enrolment email*). `docker-compose.yml` builds Keycloak from that file.
 - `src/invite-service.ts` and `Dockerfile`: the invitation service, which consumers call to invite
   a member in one step (see *The invitation service*).
 - `src/cli.ts`: `configure` makes a Keycloak match the definitions, then checks them. `check`
   reports every difference that matters for sign-in safety. Both take every realm, or one with
-  `--realm NAME`. `invite` and `reset` enrol a member and start one again (see *Enrolment and
+  `--realm NAME`; outside a test target `configure` needs the realm named (see *Run it*). `invite` and `reset` enrol a member and start one again (see *Enrolment and
   reset*). `jwks` prints the published key set for pinning at the edge. These three act on `members`
-  unless `--realm operators` is given. `backup` dumps the database, which holds both realms;
+  unless `--realm operators` is given. `backup` dumps the database, which holds every realm;
   `restore` puts a dump back and `end-sessions` ends every session after it (see *Restoring the
   realm (owner only)*).
 
@@ -290,7 +291,15 @@ A consumer's admin page approves a member request in one step through the invita
 [`src/invite-service.ts`](src/invite-service.ts) is the `invite`, `resume` and `resend` operations
 above behind three routes, and its header lists them and what each answers. It runs from this
 directory's `Dockerfile` (`node src/invites.ts`; the environment is in [`src/invites.ts`](src/invites.ts)),
-signs in as the members realm's `invite-service` client, and keeps its journal on a volume.
+signs in as its realm's `invite-service` client, and keeps its journal on a volume.
+
+- **One realm per service.** `INVITE_REALM` is `members` (also when unset) or `academy`; anything
+  else, `operators` included, stops the process. A second realm is a second service with its own
+  secrets, journal volume and daily limit. A journal record of another Keycloak, realm or kind stops
+  the start and is refused wherever it is loaded, so a swapped volume sends nothing.
+- **Liveness and readiness.** `/livez` says the process runs. `/readyz` answers `200` only when the
+  client secret gets a token whose account can see and create accounts in the realm, and `503`
+  otherwise, saying nothing more. Neither needs the caller's secret.
 
 - **One invitation per caller key.** The caller names each invitation by its own request id. The same
   id again continues that invitation: an unconfirmed create is resumed and an email Keycloak refused
@@ -298,7 +307,7 @@ signs in as the members realm's `invite-service` client, and keeps its journal o
   `resend` asks for one alongside it, as `resend` above does.
 - **The username comes from the address**: its local part, lower case, without a `+tag`, with 2 to 99
   added when it is taken. It is never stored.
-- **What a caller can do**: start, continue and resend invitations in the members realm, up to
+- **What a caller can do**: start, continue and resend invitations in the service's realm, up to
   `INVITE_DAILY_LIMIT` new ones in any 24 hours. Not read, reset, disable or delete an account. The
   service account itself holds `manage-users`, since Keycloak has no create-only role.
 - **The owner's part is the stops**: a lost create answer (`resume ID --account UUID` from the CLI,
@@ -430,10 +439,10 @@ refresh token, offline ones included. Anything created since is lost. So:
    --clean --if-exists --single-transaction` in the `db` container, so nothing is written on the
    host and a failure leaves the database as it was. It needs no admin credentials.
 4. **Start Keycloak**: `docker start identity-provider-keycloak-1`, and wait until it is healthy.
-5. **End every session**: `npm run cli -- end-sessions` (both realms; `--realm NAME` for one). It
+5. **End every session**: `npm run cli -- end-sessions` (every realm that exists; `--realm NAME` for one). It
    sets each realm's `notBefore` to now, so Keycloak refuses every token issued before it, and logs
    out every session. Members sign in again; no credential changes.
-6. **Check**: `npm run cli -- check`, and `configure` if it reports drift.
+6. **Check**: `npm run cli -- check`, and `configure --realm NAME` for a realm it reports drift in.
 7. **Re-apply what the dump revived**, by hand in the account console: delete any passkey removed
    since the backup, and regenerate the recovery codes if any was used since.
 8. **Re-pin the edges** if the members signing key was rotated after the backup: the dump brings
@@ -449,6 +458,27 @@ with it stopped. Before `end-sessions`, the passkey was back and an offline refr
 before the backup refreshed; the second member was gone. After `end-sessions` that token was
 refused, the deleted passkey still signed in and code #1 was asked for again, which is why step 7
 exists. Deleting the passkey again stopped it signing in. No production realm has been restored.
+
+### The academy realm after a restore
+
+No removals record covers the academy realm yet, so until it does (only the owner may be invited
+meanwhile) a restore follows these steps for it, besides the ones above. They have not been
+rehearsed.
+
+1. Before Keycloak is reachable, keep the proxy and tunnel stopped. Restore the database, start
+   Keycloak, and in an admin session disable the `academy` realm. Stop `invites-academy`.
+2. `end-sessions --realm academy`, then `check --realm academy` (which reports the realm disabled),
+   and compare both client secrets with the stored ones.
+3. Review every restored account against the Academy's records of who has access and which subjects
+   it revoked. Delete what should not exist. An account that cannot be confirmed stays disabled.
+4. `reset USERNAME --realm academy --state DIR` for each account that remains. This removes restored
+   passkeys and codes. It does not prove that deleted identities stay removed; step 3 does, only as
+   far as its records go.
+5. Wait 24 hours after the last link sent before the backup was restored, since a restore does not
+   end unused links. Then enable the realm and start the service.
+
+The invitation journal is not rolled back. A request key may then report an account the restored
+database lacks; the owner takes a new access request for that person.
 
 ## Rotating the members signing key
 
@@ -516,9 +546,9 @@ These variables set the connection:
 | `KC_BOOTSTRAP_ADMIN_USERNAME` | `bootstrap-admin` |
 | `KC_BOOTSTRAP_ADMIN_PASSWORD` | required |
 
-To override any `${NAME}` in `realm/members.json` or `realm/operators.json`, set `IDP_NAME`, for
-example `IDP_GAME_AUDIENCE`. The realms share the names they have in common, so one setting covers
-both. Every default in `values` is test-only, including these:
+To override any `${NAME}` in a realm file, set `IDP_NAME`, for example `IDP_GAME_AUDIENCE`. The
+realms share the names they have in common, so one setting covers them all. Every default in `values`
+is test-only, including these:
 
 - `IDP_WEBAUTHN_RP_ID` is `localhost`. In production it is exactly `id.subzerodev.com`.
 - `IDP_SMTP_HOST`, `IDP_SMTP_PORT`, `IDP_SMTP_FROM`, `IDP_SMTP_SSL`, `IDP_SMTP_STARTTLS`,
@@ -529,6 +559,13 @@ both. Every default in `values` is test-only, including these:
   `https://adventures.subzerodev.com/`.
 - `IDP_DASHBOARD_REDIRECT` is `http://localhost:4400/auth/callback`. In production it is
   `https://dashboard.subzerodev.com/auth/callback`.
+
+**Production.** A test target is `KC_BASE_URL` unset, or a loopback host on port 8180. Anything
+else, an SSH tunnel on another port included, is production, so never tunnel to a production Keycloak
+on local port 8180. There, `configure` needs `--realm NAME` or `--all-realms`, and every value the
+selected realms use must come from a non-empty `IDP_NAME`, the SMTP password included; the only
+defaults kept are those a realm file lists in `productionDefaults`. Every selected realm is validated
+before the first request, so a missing value changes nothing.
 
 The session lifetimes are not placeholders. They are D9 (decided 2026-11-27): a 5-minute access
 token, a 2-hour idle and 10-hour maximum SSO session, and a 30-day idle offline session with no
@@ -662,7 +699,34 @@ After `configure`, the owner reads the secret and the `sub` through the admin AP
 `configure` never does. To cut n8n off, regenerate its secret or disable the client; a token already
 issued lasts at most 5 minutes.
 
+## The academy realm
+
+The Trading Academy's own identities (decided 2026-12-31,
+[`design/academy-realm-plan.md`](../../design/academy-realm-plan.md)), shared with neither `members`
+nor `operators`: invitation only, a passkey and recovery codes. It follows `members.json` in
+everything but its clients:
+
+- `academy` is the Academy's sign-in: confidential, standard flow with PKCE S256 only, one redirect
+  (`IDP_ACADEMY_REDIRECT`), default scope `basic`, no optional scope, no mapper. A request for
+  `email`, `profile` or `offline_access` gets `invalid_scope`. It has no post-logout redirect.
+- `invite-service` is the academy's invitation service, with the same four roles as members'.
+
+`IDP_ACADEMY_EMAIL_BRAND` is the name in the setup email, on the sender line, on the sign-in pages and
+in the passkey prompt; `IDP_ACADEMY_EMAIL_HOME_URL` is the email's way back.
+
+Its client list is closed. Besides what `check` compares in every realm, it reports any client but
+these two and Keycloak's built-in ones, any difference in their scopes or mappers, a changed mapper on
+the `basic` scope, a grant or post-logout redirect the definition does not give, a service account
+holding more than its four roles and the realm's default role, and a default role that reaches
+`realm-management`.
+
 ## Tests
+
+`tests/academy.test.ts` proves the academy realm against the compose Keycloak: its sign-in and token,
+each way past its closed client list, that nothing crosses to the other realms, the service's
+readiness, and that a second `configure` changes no secret or key. `tests/invite-realm.test.ts` and
+`tests/production-configure.test.ts` prove the one-realm service and the production rules with no
+Keycloak.
 
 `tests/sign-in.test.ts` runs against the compose Keycloak after `configure`. It proves:
 

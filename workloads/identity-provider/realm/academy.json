@@ -1,0 +1,319 @@
+{
+  "$comment": [
+    "The academy realm, kept as code (decided 2026-12-31, design/academy-realm-plan.md): the Trading Academy's own identities, shared with neither members nor operators. It follows realm/members.json in its realm settings, signing keys, events, user profile, required actions and browser flow.",
+    "${NAME} placeholders are filled as in members.json, and every default in `values` is TEST-ONLY. The relying-party ID, the mail server and the event expiries share their names with the other realms; the redirect, the name and the home link are the academy's own (ACADEMY_REDIRECT, ACADEMY_EMAIL_BRAND, ACADEMY_EMAIL_HOME_URL). ACADEMY_EMAIL_BRAND is the name in the setup email, on the sender line, on the sign-in pages and in the passkey prompt.",
+    "Clients: academy (confidential, PKCE S256, standard flow only, one redirect, no mappers) and invite-service (service account holding exactly serviceAccountRoles). `strict` is what only this realm asks of check: no other client than these and Keycloak's built-in ones, exactly the listed scopes and mappers on each, no grant or post-logout redirect the definition does not give, exactly these mappers on the `basic` scope, and a service account that holds nothing beyond its four roles and the realm's default role."
+  ],
+  "values": {
+    "WEBAUTHN_RP_ID": "localhost",
+    "SMTP_HOST": "mail",
+    "SMTP_PORT": "1025",
+    "SMTP_FROM": "academy@identity-provider.test",
+    "SMTP_SSL": "false",
+    "SMTP_STARTTLS": "false",
+    "SMTP_AUTH": "false",
+    "SMTP_USER": "",
+    "SMTP_PASSWORD": "",
+    "ACADEMY_REDIRECT": "http://127.0.0.1/academy/callback",
+    "ACADEMY_EMAIL_BRAND": "Academy Test",
+    "ACADEMY_EMAIL_HOME_URL": "https://academy.identity-provider.test/",
+    "EVENTS_EXPIRATION": "2592000",
+    "ADMIN_EVENTS_EXPIRATION": "2592000"
+  },
+  "productionDefaults": [
+    "EVENTS_EXPIRATION",
+    "ADMIN_EVENTS_EXPIRATION"
+  ],
+  "realm": {
+    "realm": "academy",
+    "displayName": "${ACADEMY_EMAIL_BRAND}",
+    "emailTheme": "subzerodev",
+    "enabled": true,
+    "sslRequired": "external",
+    "registrationAllowed": false,
+    "loginWithEmailAllowed": false,
+    "duplicateEmailsAllowed": false,
+    "resetPasswordAllowed": false,
+    "rememberMe": false,
+    "editUsernameAllowed": false,
+    "defaultSignatureAlgorithm": "ES256",
+    "accessTokenLifespan": 300,
+    "ssoSessionIdleTimeout": 7200,
+    "ssoSessionMaxLifespan": 36000,
+    "offlineSessionIdleTimeout": 2592000,
+    "offlineSessionMaxLifespanEnabled": false,
+    "revokeRefreshToken": true,
+    "refreshTokenMaxReuse": 0,
+    "bruteForceProtected": true,
+    "permanentLockout": false,
+    "failureFactor": 5,
+    "waitIncrementSeconds": 900,
+    "maxFailureWaitSeconds": 900,
+    "maxDeltaTimeSeconds": 900,
+    "webAuthnPolicyPasswordlessRpEntityName": "${ACADEMY_EMAIL_BRAND}",
+    "webAuthnPolicyPasswordlessRpId": "${WEBAUTHN_RP_ID}",
+    "webAuthnPolicyPasswordlessSignatureAlgorithms": [
+      "ES256"
+    ],
+    "webAuthnPolicyPasswordlessAttestationConveyancePreference": "none",
+    "webAuthnPolicyPasswordlessRequireResidentKey": "Yes",
+    "webAuthnPolicyPasswordlessUserVerificationRequirement": "required",
+    "smtpServer": {
+      "host": "${SMTP_HOST}",
+      "port": "${SMTP_PORT}",
+      "from": "${SMTP_FROM}",
+      "fromDisplayName": "${ACADEMY_EMAIL_BRAND}",
+      "ssl": "${SMTP_SSL}",
+      "starttls": "${SMTP_STARTTLS}",
+      "auth": "${SMTP_AUTH}",
+      "user": "${SMTP_USER}",
+      "password": "${SMTP_PASSWORD}"
+    },
+    "components": {
+      "org.keycloak.keys.KeyProvider": [
+        {
+          "name": "es256",
+          "providerId": "ecdsa-generated",
+          "subComponents": {},
+          "config": {
+            "priority": [
+              "200"
+            ],
+            "ecdsaEllipticCurveKey": [
+              "P-256"
+            ],
+            "active": [
+              "true"
+            ],
+            "enabled": [
+              "true"
+            ]
+          }
+        },
+        {
+          "name": "hmac-internal",
+          "providerId": "hmac-generated",
+          "subComponents": {},
+          "config": {
+            "priority": [
+              "100"
+            ],
+            "algorithm": [
+              "HS512"
+            ],
+            "active": [
+              "true"
+            ],
+            "enabled": [
+              "true"
+            ]
+          }
+        },
+        {
+          "name": "aes-internal",
+          "providerId": "aes-generated",
+          "subComponents": {},
+          "config": {
+            "priority": [
+              "100"
+            ],
+            "active": [
+              "true"
+            ],
+            "enabled": [
+              "true"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "userProfile": {
+    "$comment": "As the members realm: a username, and an admin-only address. No name, and no token carries the address.",
+    "attributes": [
+      "username",
+      "email"
+    ],
+    "memberEditable": [
+      "username"
+    ],
+    "required": [
+      "username"
+    ]
+  },
+  "events": {
+    "$comment": "The members realm's stored events, compared exactly by check.",
+    "eventsEnabled": true,
+    "eventsExpiration": "${EVENTS_EXPIRATION}",
+    "eventsListeners": [
+      "jboss-logging"
+    ],
+    "enabledEventTypes": [
+      "LOGIN",
+      "LOGIN_ERROR",
+      "LOGOUT",
+      "LOGOUT_ERROR",
+      "CODE_TO_TOKEN",
+      "CODE_TO_TOKEN_ERROR",
+      "REFRESH_TOKEN",
+      "REFRESH_TOKEN_ERROR",
+      "CLIENT_LOGIN",
+      "CLIENT_LOGIN_ERROR",
+      "REVOKE_GRANT",
+      "UPDATE_CREDENTIAL",
+      "UPDATE_CREDENTIAL_ERROR",
+      "REMOVE_CREDENTIAL",
+      "REMOVE_CREDENTIAL_ERROR",
+      "DELETE_ACCOUNT",
+      "USER_DISABLED_BY_TEMPORARY_LOCKOUT",
+      "USER_DISABLED_BY_PERMANENT_LOCKOUT",
+      "UPDATE_PASSWORD",
+      "RESET_PASSWORD",
+      "REMOVE_FEDERATED_IDENTITY"
+    ],
+    "adminEventsEnabled": true,
+    "adminEventsDetailsEnabled": true,
+    "adminEventsExpiration": "${ADMIN_EVENTS_EXPIRATION}"
+  },
+  "localization": {
+    "en": {
+      "brandName": "${ACADEMY_EMAIL_BRAND}",
+      "executeActionsSubject": "Set Up Your ${ACADEMY_EMAIL_BRAND} Sign-In",
+      "homeUrl": "${ACADEMY_EMAIL_HOME_URL}"
+    }
+  },
+  "requiredActions": [
+    "webauthn-register-passwordless",
+    "CONFIGURE_RECOVERY_AUTHN_CODES",
+    "delete_credential"
+  ],
+  "browserFlow": {
+    "alias": "academy-browser",
+    "description": "Username, then a passkey or a recovery code (fixA). A username with no usable credential is refused; no set-up page is reachable before authentication.",
+    "nodes": [
+      {
+        "provider": "auth-username-form",
+        "requirement": "REQUIRED"
+      },
+      {
+        "sub": "academy-browser-credential",
+        "requirement": "REQUIRED",
+        "children": [
+          {
+            "provider": "webauthn-authenticator-passwordless",
+            "requirement": "ALTERNATIVE"
+          },
+          {
+            "provider": "auth-recovery-authn-code-form",
+            "requirement": "ALTERNATIVE"
+          }
+        ]
+      }
+    ]
+  },
+  "strict": {
+    "builtInClients": [
+      "account",
+      "account-console",
+      "admin-cli",
+      "broker",
+      "realm-management",
+      "security-admin-console"
+    ],
+    "scopeMappers": {
+      "basic": [
+        {
+          "name": "auth_time",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.session.note": "AUTH_TIME",
+            "id.token.claim": "true",
+            "introspection.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "auth_time",
+            "jsonType.label": "long"
+          }
+        },
+        {
+          "name": "sub",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-sub-mapper",
+          "consentRequired": false,
+          "config": {
+            "introspection.token.claim": "true",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  },
+  "clients": [
+    {
+      "clientId": "academy",
+      "name": "Trading Academy",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "consentRequired": false,
+      "redirectUris": [
+        "${ACADEMY_REDIRECT}"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      },
+      "authenticationFlowBindingOverrides": {},
+      "defaultClientScopes": [
+        "basic"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [],
+      "description": "The Trading Academy's sign-in. Confidential: the Academy holds the secret."
+    },
+    {
+      "clientId": "invite-service",
+      "name": "Invitation service",
+      "description": "Service account the academy's invitation service signs in as, to find, create and email accounts of this realm. manage-users is the narrowest role that creates one. Keycloak generates its secret.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "consentRequired": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      },
+      "authenticationFlowBindingOverrides": {},
+      "defaultClientScopes": [],
+      "optionalClientScopes": [],
+      "protocolMappers": [],
+      "serviceAccountRoles": {
+        "realm-management": [
+          "manage-users",
+          "query-groups",
+          "query-users",
+          "view-users"
+        ]
+      }
+    }
+  ]
+}

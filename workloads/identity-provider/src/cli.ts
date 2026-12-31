@@ -1,9 +1,12 @@
 /**
- * Operator commands for the realms (`members`, `operators`).
+ * Operator commands for the realms (`members`, `operators`, `academy`).
  *
- *   node src/cli.ts configure [--realm NAME]
- *                               make Keycloak match realm/NAME.json, then check it; every realm
- *                               when --realm is not given
+ *   node src/cli.ts configure [--realm NAME | --all-realms]
+ *                               make Keycloak match realm/NAME.json, then check it. On a test
+ *                               target (KC_BASE_URL unset, or a loopback host on port 8180) naming
+ *                               neither means every realm. Any other target is production: one of
+ *                               the two is required, every value the realms use must come from
+ *                               IDP_<NAME>, and all of them are checked before anything changes
  *   node src/cli.ts check [--realm NAME]
  *                               report every difference that matters for sign-in safety (exit 1 on
  *                               any); every realm when --realm is not given
@@ -31,6 +34,8 @@
  *   node src/cli.ts resend ID [--realm NAME] --state DIR
  *                               for an operation waiting on enrolment: look at the account and, if
  *                               nothing has been enrolled, ask for one more email; removes nothing
+ *
+ * end-sessions without --realm skips, and says so, a realm that does not exist yet.
  *
  * jwks, invite and reset act on the members realm unless --realm names another; resume and resend
  * act on the realm the operation's record names, and refuse when --realm names another. invite,
@@ -68,8 +73,8 @@ import { describe, exitCode, invite, reset, resend, resume, status } from "./res
 import type { Continue } from "./reset.ts";
 import { composeRestoreCommand, restore, running } from "./restore.ts";
 import { endSessions } from "./sessions.ts";
-import { REALMS, check, configure, isRealmName, loadDefinition, publishedKeys } from "./realm.ts";
-import type { RealmName } from "./realm.ts";
+import { REALMS, check, configure, isRealmName, loadDefinition, publishedKeys, requireMailPassword } from "./realm.ts";
+import type { RealmDefinition, RealmName } from "./realm.ts";
 
 export function adminFromEnv(env: NodeJS.ProcessEnv = process.env): KeycloakAdmin {
   const password = env["KC_BOOTSTRAP_ADMIN_PASSWORD"];
@@ -79,6 +84,35 @@ export function adminFromEnv(env: NodeJS.ProcessEnv = process.env): KeycloakAdmi
     username: env["KC_BOOTSTRAP_ADMIN_USERNAME"] ?? "bootstrap-admin",
     password,
   });
+}
+
+/** Only the compose stack's own address is a test target; a tunnel or any other host is production. */
+export function isTestTarget(env: NodeJS.ProcessEnv = process.env): boolean {
+  const base = env["KC_BASE_URL"];
+  if (base === undefined) return true;
+  let url: URL;
+  try {
+    url = new URL(base);
+  } catch {
+    return false;
+  }
+  return url.port === "8180" && (url.hostname === "localhost" || url.hostname === "[::1]" || /^127(\.\d+){3}$/.test(url.hostname));
+}
+
+/**
+ * The definitions `configure` will apply, every one loaded and validated before any request: in
+ * production the realms must be named (`--realm NAME` or `--all-realms`) and no test default is used.
+ */
+export function configureDefinitions(args: readonly string[], env: NodeJS.ProcessEnv = process.env): RealmDefinition[] {
+  const all = args.includes("--all-realms");
+  const { realms, named, rest } = realmOption(args.filter((a) => a !== "--all-realms"));
+  if (rest.length) throw new Error(`configure takes --realm NAME or --all-realms, not ${rest.join(" ")}`);
+  if (all && named) throw new Error("give --realm NAME or --all-realms, not both");
+  const production = !isTestTarget(env);
+  if (production && !all && !named) throw new Error(`${env["KC_BASE_URL"]} is a production Keycloak: name the realm with --realm NAME, or give --all-realms. Nothing was changed`);
+  const definitions = realms.map((name) => loadDefinition(env, name, { production }));
+  definitions.forEach(requireMailPassword);
+  return definitions;
 }
 
 async function runBackup(args: readonly string[]): Promise<number> {
@@ -160,6 +194,15 @@ const print = (lines: readonly string[]): void => {
 async function main(command: string | undefined, argv: readonly string[]): Promise<number> {
   if (command === "backup") return runBackup(argv);
   if (command === "restore") return runRestore(argv);
+  if (command === "configure") {
+    const definitions = configureDefinitions(argv);
+    const admin = adminFromEnv();
+    for (const def of definitions) {
+      for (const line of await configure(admin, def)) console.log(line);
+      console.log(`realm ${def.realm.realm} passes its check`);
+    }
+    return 0;
+  }
   const { state, rest: unstated } = stateOption(argv);
   if (command && JOURNALLED.has(command) && !state) {
     console.error(`${command} keeps its record in a state directory outside the repository: give --state DIR, or set IDP_STATE_DIR`);
@@ -170,13 +213,6 @@ async function main(command: string | undefined, argv: readonly string[]): Promi
   const one = loadDefinition(process.env, named ? realms[0] : "members");
   const kc = adminFromEnv();
   switch (command) {
-    case "configure":
-      for (const name of realms) {
-        const def = loadDefinition(process.env, name);
-        for (const line of await configure(kc, def)) console.log(line);
-        console.log(`realm ${name} passes its check`);
-      }
-      return 0;
     case "check": {
       let failed = false;
       for (const name of realms) {
@@ -190,6 +226,10 @@ async function main(command: string | undefined, argv: readonly string[]): Promi
     case "end-sessions":
       for (const name of realms) {
         const realm = loadDefinition(process.env, name).realm.realm;
+        if (!named && (await kc.raw("GET", `/realms/${realm}`)).status === 404) {
+          console.log(`realm ${realm} does not exist; skipped`);
+          continue;
+        }
         const ended = await endSessions(kc, realm);
         console.log(`realm ${realm}: every token issued before ${new Date(ended.notBefore * 1000).toISOString()} is refused; ${ended.remaining.active} online and ${ended.remaining.offline} offline sessions remain`);
       }
@@ -258,7 +298,7 @@ async function main(command: string | undefined, argv: readonly string[]): Promi
       }
     }
     default:
-      console.error("usage: node src/cli.ts configure | check | end-sessions | jwks | invite USERNAME --email ADDRESS | reset USERNAME | status [ID] | resume ID [--username USERNAME --email ADDRESS | --account UUID] | resend ID | backup --out FILE [--docker-host URL] | restore --from FILE [--docker-host URL]  (add --realm NAME for one realm; --state DIR for invite, reset, status, resume and resend)");
+      console.error("usage: node src/cli.ts configure [--realm NAME | --all-realms] | check | end-sessions | jwks | invite USERNAME --email ADDRESS | reset USERNAME | status [ID] | resume ID [--username USERNAME --email ADDRESS | --account UUID] | resend ID | backup --out FILE [--docker-host URL] | restore --from FILE [--docker-host URL]  (add --realm NAME for one realm; --state DIR for invite, reset, status, resume and resend)");
       return 2;
   }
 }
