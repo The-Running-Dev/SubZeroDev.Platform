@@ -124,7 +124,7 @@ The `academy` realm takes `IDP_WEBAUTHN_RP_ID` and the `IDP_SMTP_*` values above
 
 | Variable | Value |
 |---|---|
-| `IDP_ACADEMY_REDIRECT` | the Academy's sign-in callback on `https://academy.subzerodev.com`; its path is not fixed yet |
+| `IDP_ACADEMY_REDIRECT` | `https://academy.subzerodev.com/api/sign-in/callback` |
 | `IDP_ACADEMY_EMAIL_BRAND` | `SubZeroDev Trading Academy` |
 | `IDP_ACADEMY_EMAIL_HOME_URL` | `https://academy.subzerodev.com/` |
 
@@ -382,6 +382,23 @@ if (-not (Test-Path ~/.subzerodev/chat.json)) { Set-Content ~/.subzerodev/chat.j
 [`chat-client-session.json`](chat-client-session.json) saves the secret as `sign_in_client_secret` in
 `~/.subzerodev/chat.json`, for the login proxy that SubZeroDev.Infra runs in front of the chat server. All
 that "The workflows client" says about the realm, the Resend key and the plan before the run holds here.
+
+### The academy realm
+
+The `academy` realm (Stage B of [`design/academy-realm-plan.md`](../../design/academy-realm-plan.md)) is
+configured, and both its client secrets read, by one admin session:
+
+```powershell
+if (-not (Test-Path ~/.subzerodev/tradingacademy.json)) { Set-Content ~/.subzerodev/tradingacademy.json '{}' }
+& ../SubZeroDev.Automation/Invoke-AdminSession.ps1 -ConfigPath deploy/identity-provider/academy-session.json
+```
+
+[`academy-session.json`](academy-session.json) runs `configure --realm academy` with the production values.
+It puts the `invite-service` secret in the var-file as `academy_invite_client_secret`, and the `academy`
+secret in `~/.subzerodev/tradingacademy.json` as `sign_in_client_secret`. Nothing reads either until the
+later stages, so OpenTofu may warn that the var-file holds an undeclared variable. The realm stays
+unreachable from the internet until Stage C. As for "The workflows client", first read
+`./deploy/tofu.ps1 identity-provider plan`: it must show no change.
 
 ## Open, and not settled here
 
