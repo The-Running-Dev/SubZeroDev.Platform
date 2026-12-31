@@ -127,11 +127,14 @@ function isRecord(v: unknown): v is OperationRecord {
 export interface JournalFaults {
   /** Called before every record write; throwing makes the write fail with nothing replaced. */
   beforeWrite?: (record: ResetRecord) => void;
+  /** Called once a lock is held, before the work it guards reads anything. */
+  locked?: () => void;
 }
 
 export class Journal {
   readonly dir: string;
   private readonly faults: JournalFaults;
+  private guard: ((record: OperationRecord) => void) | undefined;
 
   /** Opens (creating if needed) the state directory. Refuses one inside the repository. */
   constructor(dir: string, faults: JournalFaults = {}) {
@@ -139,6 +142,16 @@ export class Journal {
     this.faults = faults;
     if (insideRepository(this.dir)) throw new JournalError(`refusing a state directory inside the repository (${this.dir}): operation records belong with the owner's machine state, not the checkout`);
     for (const d of [this.dir, this.operations, this.locks]) mkdirSync(d, { recursive: true, mode: 0o700 });
+  }
+
+  /**
+   * This journal, refusing through `guard` every record it reads, whoever reads it and however late:
+   * a caller that may act on only some records cannot come by another. Writes are unchanged.
+   */
+  restricted(guard: (record: OperationRecord) => void): Journal {
+    const view = new Journal(this.dir, this.faults);
+    view.guard = guard;
+    return view;
   }
 
   private get operations(): string {
@@ -213,6 +226,7 @@ export class Journal {
     // A record written before invitations were journalled has no kind; it is a reset.
     if (parsed && typeof parsed === "object" && !("kind" in parsed)) parsed = { ...parsed, kind: "reset" };
     if (!isRecord(parsed) || parsed.id !== id) throw new JournalError(`the record of operation ${id} (${path}) is not an operation record this version understands; nothing was done, and the file is left as it is`);
+    this.guard?.(parsed);
     return parsed;
   }
 
@@ -287,6 +301,7 @@ export class Journal {
       closeSync(fd);
     }
     try {
+      this.faults.locked?.();
       return await work();
     } finally {
       unlinkSync(path);

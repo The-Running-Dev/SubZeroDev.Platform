@@ -4,7 +4,7 @@
  * not interfere. Against the local stand-in for the admin API; no Keycloak needed.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -14,8 +14,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { INVITE_REALMS, InviteService, inviteRealm, inviteServer } from "../src/invite-service.ts";
 import type { InviteRealm } from "../src/invite-service.ts";
 import { Journal } from "../src/journal.ts";
-import type { OperationRecord } from "../src/journal.ts";
+import type { JournalFaults, OperationRecord } from "../src/journal.ts";
 import { loadDefinition } from "../src/realm.ts";
+import { invite, resume } from "../src/reset.ts";
 import { standIn } from "./support/stand-in.ts";
 import type { StandIn } from "./support/stand-in.ts";
 
@@ -40,8 +41,8 @@ function state(): string {
   return dir;
 }
 
-const service = (s: StandIn, realm: InviteRealm, dir: string, dailyLimit?: number): InviteService =>
-  new InviteService(s.admin({ client: { realm, id: "invite-service", secret: "client-secret" } }), new Journal(dir), loadDefinition({}, realm), dailyLimit ? { dailyLimit } : {});
+const service = (s: StandIn, realm: InviteRealm, dir: string, dailyLimit?: number, faults: JournalFaults = {}): InviteService =>
+  new InviteService(s.admin({ client: { realm, id: "invite-service", secret: "client-secret" } }), new Journal(dir, faults), loadDefinition({}, realm), dailyLimit ? { dailyLimit } : {});
 
 const accounts = (s: StandIn, realm: string): string[] => (s.realms.get(realm) ?? []).map((u) => u.email);
 
@@ -133,5 +134,104 @@ describe("a journal record that is not the service's own", () => {
       await expect(call()).rejects.toMatchObject({ status: 409, code: "foreign_record" });
     }
     expect([s.requests.length, s.mailed.length]).toEqual(before);
+  });
+});
+
+/** Requests that change an account or send mail. */
+const effects = (s: StandIn): string[] => s.requests.filter((q) => !q.startsWith("GET"));
+
+describe("a record that changes under a running service", () => {
+  const changes: [string, (r: OperationRecord) => Partial<OperationRecord>][] = [
+    ["a same-realm reset", () => ({ kind: "reset", user: "00000000-0000-4000-8000-000000000000", phase: "disable" })],
+    ["another realm's invitation", () => ({ realm: "members" })],
+    ["another instance's invitation", () => ({ instance: "https://elsewhere.example.test" })],
+  ];
+
+  /**
+   * An academy service over one unfinished invitation, whose record is replaced once the next
+   * operation holds its lock: after the service looked it up, before the operation reads it again.
+   */
+  async function raced(fault: { method: string; path: RegExp; kind: "error-before" | "refused" }, change: (r: OperationRecord) => Partial<OperationRecord>) {
+    const s = await keycloak();
+    const dir = state();
+    let armed: string | undefined;
+    const running = service(s, "academy", dir, undefined, {
+      locked: () => {
+        if (!armed) return;
+        const journal = new Journal(dir);
+        const record = journal.read(armed);
+        armed = undefined;
+        journal.write({ ...record, ...change(record) });
+      },
+    });
+    s.faults.push(fault);
+    const { operation } = await running.start(KEY, EMAIL);
+    armed = operation;
+    return { s, running, before: effects(s).length, fired: () => armed === undefined };
+  }
+
+  it.each(changes)("to %s is refused before a resumed create", async (_label, change) => {
+    const { s, running, before, fired } = await raced({ method: "POST", path: /^$/, kind: "error-before" }, change);
+    await expect(running.start(KEY, EMAIL)).rejects.toMatchObject({ code: "foreign_record" });
+    expect(fired()).toBe(true);
+    expect([effects(s).length, s.mailed.length, accounts(s, "academy").length]).toEqual([before, 0, 0]);
+  });
+
+  it.each(changes)("to %s is refused before a resend", async (_label, change) => {
+    const { s, running, before, fired } = await raced({ method: "PUT", path: /^\/execute-actions-email$/, kind: "refused" }, change);
+    await expect(running.resend(KEY)).rejects.toMatchObject({ code: "foreign_record" });
+    expect(fired()).toBe(true);
+    expect([effects(s).length, s.mailed.length]).toEqual([before, 0]);
+  });
+
+  it("that is foreign and unrelated to the key stops every start and resend, before any request", async () => {
+    const s = await keycloak();
+    const dir = state();
+    const running = service(s, "academy", dir);
+    await running.start(KEY, EMAIL);
+    const other = await running.start("request-0002", "two@example.test");
+    const journal = new Journal(dir);
+    journal.write({ ...journal.read(other.operation), realm: "members" });
+    const before = [s.requests.length, s.mailed.length];
+    for (const call of [() => running.start(KEY, EMAIL), () => running.resend(KEY), () => running.start("request-0003", "three@example.test")])
+      await expect(call()).rejects.toMatchObject({ code: "foreign_record" });
+    expect([s.requests.length, s.mailed.length]).toEqual(before);
+  });
+
+  it("leaves the owner's CLI free to resume on a journal of its own", async () => {
+    const s = await keycloak();
+    const journal = new Journal(state());
+    s.faults.push({ method: "POST", path: /^$/, kind: "error-before" });
+    let id = "";
+    await expect(invite(s.admin(), journal, loadDefinition({}, "academy"), "ada", EMAIL, { started: (r) => void (id = r.id) })).rejects.toThrow();
+    expect(await resume(s.admin(), journal, id, { username: "ada", email: EMAIL })).toMatchObject({ phase: "mail" });
+  });
+});
+
+describe("the state directory's owner", () => {
+  it("is named at the first start, so a second realm cannot share an empty volume", async () => {
+    const s = await keycloak();
+    const dir = state();
+    service(s, "members", dir);
+    expect(() => service(s, "academy", dir)).toThrow(/belongs to .*"members".*each service keeps its own/);
+    expect(() => service(s, "members", dir)).not.toThrow();
+  });
+
+  it("is claimed on a members journal written before the marker, which stays readable", async () => {
+    const s = await keycloak();
+    const dir = state();
+    const record = await invite(s.admin(), new Journal(dir), loadDefinition({}, "members"), "ada", EMAIL);
+    expect(existsSync(join(dir, "owner.json"))).toBe(false);
+    service(s, "members", dir);
+    expect(existsSync(join(dir, "owner.json"))).toBe(true);
+    expect(new Journal(dir).read(record.id)).toEqual(record);
+  });
+
+  it("refuses a marker it cannot match", async () => {
+    const s = await keycloak();
+    const dir = state();
+    new Journal(dir);
+    writeFileSync(join(dir, "owner.json"), "");
+    expect(() => service(s, "members", dir)).toThrow(/belongs to/);
   });
 });

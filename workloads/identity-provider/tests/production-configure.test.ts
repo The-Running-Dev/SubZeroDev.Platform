@@ -10,8 +10,8 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { configureDefinitions, isTestTarget } from "../src/cli.ts";
-import { REALMS } from "../src/realm.ts";
+import { checkDefinitions, configureDefinitions, isTestTarget } from "../src/cli.ts";
+import { REALMS, loadDefinition, productionProblem } from "../src/realm.ts";
 
 const workload = fileURLToPath(new URL("..", import.meta.url));
 const deployment = fileURLToPath(new URL("../../../deploy/identity-provider", import.meta.url));
@@ -37,7 +37,7 @@ const academy: Record<string, string> = {
   IDP_SMTP_USER: "user",
   IDP_SMTP_PASSWORD: "password",
   IDP_SMTP_FROM: "no-reply@example.test",
-  IDP_ACADEMY_REDIRECT: "https://academy.example.test/callback",
+  IDP_ACADEMY_REDIRECT: "https://academy.subzerodev.com/test-only-callback",
   IDP_ACADEMY_EMAIL_BRAND: "An Academy",
   IDP_ACADEMY_EMAIL_HOME_URL: "https://academy.example.test/",
 };
@@ -76,7 +76,7 @@ describe("configure in production", () => {
   });
 
   it("validates every selected realm before answering any: --all-realms with only the academy's values is refused", () => {
-    expect(() => configureDefinitions(["--all-realms"], academy)).toThrow(/members\.json needs/);
+    expect(() => configureDefinitions(["--all-realms"], academy)).toThrow(/members\.json cannot be used/);
   });
 
   it("refuses both --realm and --all-realms, and anything else", () => {
@@ -95,9 +95,72 @@ describe("configure in production", () => {
   });
 
   it.each([
+    "https://academy.subzerodev.com/*",
+    "https://*.subzerodev.com/callback",
+    "https://academy.subzerodev.com/callback*",
+    "http://academy.subzerodev.com/callback",
+    "https://academy.example.test/callback",
+    "https://academy.subzerodev.com.example.test/callback",
+    "https://academy.subzerodev.com:8443/callback",
+    "https://academy.subzerodev.com/callback#done",
+    "https://academy.subzerodev.com/callback#",
+    "https://user:password@academy.subzerodev.com/callback",
+    "https://academy.subzerodev.com\\@example.test/callback",
+    "https://academy.subzerodev.com/a/../callback",
+    "https://academy.subzerodev.com",
+    " https://academy.subzerodev.com/callback",
+    "//academy.subzerodev.com/callback",
+    "callback",
+  ])("refuses the academy redirect %j", (url) => {
+    expect(() => configureDefinitions(["--realm", "academy"], { ...academy, IDP_ACADEMY_REDIRECT: url })).toThrow(/IDP_ACADEMY_REDIRECT/);
+  });
+
+  it.each(Object.keys(academy).filter((k) => k.startsWith("IDP_")))("refuses a whitespace-only %s", (name) => {
+    expect(() => configureDefinitions(["--realm", "academy"], { ...academy, [name]: " \t " })).toThrow(`${name} is blank`);
+  });
+
+  it.each([
+    ["IDP_SMTP_PORT", "0"],
+    ["IDP_SMTP_PORT", "70000"],
+    ["IDP_SMTP_PORT", "465x"],
+    ["IDP_SMTP_SSL", "yes"],
+    ["IDP_SMTP_STARTTLS", "False"],
+    ["IDP_SMTP_AUTH", "1"],
+    ["IDP_EVENTS_EXPIRATION", "30d"],
+    ["IDP_ADMIN_EVENTS_EXPIRATION", "-1"],
+    ["IDP_SMTP_HOST", "smtp://example.test"],
+    ["IDP_WEBAUTHN_RP_ID", "https://id.example.test"],
+    ["IDP_SMTP_FROM", "nobody"],
+    ["IDP_ACADEMY_EMAIL_HOME_URL", "https://academy.subzerodev.com/*"],
+  ])("refuses %s of %j", (name, value) => {
+    expect(() => configureDefinitions(["--realm", "academy"], { ...academy, [name]: value })).toThrow(name);
+  });
+
+  it("never repeats a refused value", () => {
+    expect(() => configureDefinitions(["--realm", "academy"], { ...academy, IDP_ACADEMY_REDIRECT: "https://leaked.example.test/*" })).toThrow(/^(?!.*leaked)/s);
+    expect(productionProblem("SMTP_PASSWORD", "  ")).toBe("is blank");
+  });
+
+  it.each(["007", "1e3", "0000", "12345678901234567890", " spaced "])("keeps the credential %j as given", (password) => {
+    const [def] = configureDefinitions(["--realm", "academy"], { ...academy, IDP_SMTP_PASSWORD: password, IDP_SMTP_USER: password });
+    expect(def!.realm["smtpServer"]).toMatchObject({ password, user: password, port: "465" });
+    expect(loadDefinition({ IDP_SMTP_PASSWORD: password }, "academy").realm["smtpServer"]).toMatchObject({ password });
+  });
+
+  it("holds check to the same values, the mail password apart", () => {
+    expect(() => checkDefinitions(["--realm", "academy"], { KC_BASE_URL: academy["KC_BASE_URL"]! })).toThrow(/IDP_ACADEMY_REDIRECT is not set/);
+    expect(() => checkDefinitions([], academy)).toThrow(/members\.json cannot be used/);
+    expect(() => checkDefinitions(["--realm", "academy"], without("IDP_SMTP_FROM"))).toThrow(/IDP_SMTP_FROM/);
+    expect(checkDefinitions(["--realm", "academy"], without("IDP_SMTP_PASSWORD"))).toHaveLength(1);
+    expect(checkDefinitions([], {})).toHaveLength(REALMS.length);
+  });
+
+  it.each([
+    ["a wildcard redirect", ["--realm", "academy"], { ...academy, IDP_ACADEMY_REDIRECT: "https://academy.subzerodev.com/*" }],
     ["no realm named", [], academy],
     ["a value missing", ["--realm", "academy"], without("IDP_ACADEMY_REDIRECT")],
     ["a later realm's value missing", ["--all-realms"], academy],
+    ["only a later realm's value malformed", ["--all-realms"], { ...Object.assign({}, ...sessions.map(([, s]) => environmentOf(s))), ...academy, IDP_ACADEMY_REDIRECT: "https://example.test/cb" }],
   ])("sends no request with %s", async (_label, args, env) => {
     let requests = 0;
     const server = createServer((_req, res) => {

@@ -9,7 +9,9 @@
  *                               IDP_<NAME>, and all of them are checked before anything changes
  *   node src/cli.ts check [--realm NAME]
  *                               report every difference that matters for sign-in safety (exit 1 on
- *                               any); every realm when --realm is not given
+ *                               any); every realm when --realm is not given. In production the
+ *                               values come from IDP_<NAME> as for configure (the mail password,
+ *                               never compared, excepted)
  *   node src/cli.ts jwks [--realm NAME]
  *                               print a realm's published key set, for pinning at the edge
  *   node src/cli.ts invite USERNAME --email ADDRESS [--realm NAME] --state DIR
@@ -115,6 +117,12 @@ export function configureDefinitions(args: readonly string[], env: NodeJS.Proces
   return definitions;
 }
 
+/** The definitions `check` compares against: in production, never one filled from a test default. */
+export function checkDefinitions(args: readonly string[], env: NodeJS.ProcessEnv = process.env): RealmDefinition[] {
+  const production = !isTestTarget(env);
+  return realmOption(args).realms.map((name) => loadDefinition(env, name, { production, comparing: true }));
+}
+
 async function runBackup(args: readonly string[]): Promise<number> {
   const sep = args.indexOf("--");
   const own = sep >= 0 ? args.slice(0, sep) : args;
@@ -203,6 +211,18 @@ async function main(command: string | undefined, argv: readonly string[]): Promi
     }
     return 0;
   }
+  if (command === "check") {
+    const definitions = checkDefinitions(argv);
+    const admin = adminFromEnv();
+    let failed = false;
+    for (const def of definitions) {
+      const problems = await check(admin, def);
+      for (const p of problems) console.log(`problem: ${def.realm.realm}: ${p}`);
+      if (problems.length === 0) console.log(`realm ${def.realm.realm} passes its check`);
+      failed ||= problems.length > 0;
+    }
+    return failed ? 1 : 0;
+  }
   const { state, rest: unstated } = stateOption(argv);
   if (command && JOURNALLED.has(command) && !state) {
     console.error(`${command} keeps its record in a state directory outside the repository: give --state DIR, or set IDP_STATE_DIR`);
@@ -213,16 +233,6 @@ async function main(command: string | undefined, argv: readonly string[]): Promi
   const one = loadDefinition(process.env, named ? realms[0] : "members");
   const kc = adminFromEnv();
   switch (command) {
-    case "check": {
-      let failed = false;
-      for (const name of realms) {
-        const problems = await check(kc, loadDefinition(process.env, name));
-        for (const p of problems) console.log(`problem: ${name}: ${p}`);
-        if (problems.length === 0) console.log(`realm ${name} passes its check`);
-        failed ||= problems.length > 0;
-      }
-      return failed ? 1 : 0;
-    }
     case "end-sessions":
       for (const name of realms) {
         const realm = loadDefinition(process.env, name).realm.realm;

@@ -428,6 +428,9 @@ the passkey prompt, so no product is named in a realm file. `/readyz` reads the 
 and asks whether it may manage accounts, so a lost `manage-users` fails it; a lost `view-users` alone
 does not, because `manage-users` includes viewing and nothing stops working, and `check` still names it.
 The strict check also reports a group on a service account and a post-logout redirect on a client.
+Added after review (F7 to F9): production values are checked for form as well as presence, the URL
+rule covering every realm's redirects, home links and audiences; `check` asks for the same values, the
+mail password apart; and a state directory names its owning Keycloak and realm in `owner.json`.
 Rejected: **reading the roles from the token**, which the client's token does not carry. **A second
 literal name for the sign-in pages**, which puts a product name in the repository.
 Reversibility: cheap. Change the realm file or the service and run `configure`.

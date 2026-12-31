@@ -296,7 +296,10 @@ signs in as its realm's `invite-service` client, and keeps its journal on a volu
 - **One realm per service.** `INVITE_REALM` is `members` (also when unset) or `academy`; anything
   else, `operators` included, stops the process. A second realm is a second service with its own
   secrets, journal volume and daily limit. A journal record of another Keycloak, realm or kind stops
-  the start and is refused wherever it is loaded, so a swapped volume sends nothing.
+  the start, stops every later start and resend, and is refused wherever it is read, the read under an
+  operation's lock included. `owner.json` in the state directory names the Keycloak and realm from the
+  first start, so a second realm's service cannot share even an empty volume. A service moved to
+  another Keycloak address needs a new state directory.
 - **Liveness and readiness.** `/livez` says the process runs. `/readyz` answers `200` only when the
   client secret gets a token whose account can see and create accounts in the realm, and `503`
   otherwise, saying nothing more. Neither needs the caller's secret.
@@ -563,9 +566,13 @@ is test-only, including these:
 **Production.** A test target is `KC_BASE_URL` unset, or a loopback host on port 8180. Anything
 else, an SSH tunnel on another port included, is production, so never tunnel to a production Keycloak
 on local port 8180. There, `configure` needs `--realm NAME` or `--all-realms`, and every value the
-selected realms use must come from a non-empty `IDP_NAME`, the SMTP password included; the only
-defaults kept are those a realm file lists in `productionDefaults`. Every selected realm is validated
-before the first request, so a missing value changes nothing.
+selected realms use must come from a non-blank `IDP_NAME`, the SMTP password included; the only
+defaults kept are those a realm file lists in `productionDefaults`. Every value given must be well
+formed (`productionProblem` in `src/realm.ts`): redirects, home links and audiences are exact HTTPS
+URLs with no wildcard, fragment or userinfo (the native client's loopback callback apart), and the
+academy's redirect is on `academy.subzerodev.com`. Every selected realm is validated before the first
+request, so a missing or malformed value changes nothing. `check` asks for the same values, the mail
+password apart, so it never passes a realm against a test default.
 
 The session lifetimes are not placeholders. They are D9 (decided 2026-11-27): a 5-minute access
 token, a 2-hour idle and 10-hour maximum SSO session, and a 30-day idle offline session with no

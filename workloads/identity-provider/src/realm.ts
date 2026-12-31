@@ -108,6 +108,48 @@ export const isRealmName = (name: string): name is RealmName => (REALMS as reado
 const PLACEHOLDER = /\$\{([A-Z0-9_]+)\}/g;
 const WHOLE_PLACEHOLDER = /^\$\{([A-Z0-9_]+)\}$/;
 
+/** The placeholders that are numbers. Every other value stays the text it was given, a password included. */
+const NUMERIC = new Set(["EVENTS_EXPIRATION", "ADMIN_EVENTS_EXPIRATION"]);
+
+/** The one host the academy's sign-in code may be sent to in production. */
+const ACADEMY_HOST = "academy.subzerodev.com";
+
+/**
+ * An exact HTTPS URL written the way it parses, with no wildcard, fragment or userinfo. Keycloak reads
+ * `*` in a redirect as a wildcard, and `check` compares a realm with the definition made from the
+ * same value, so nothing later would question it.
+ */
+function exactHttps(value: string): URL | undefined {
+  if (/[*#\s\\]/.test(value)) return undefined;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return undefined;
+  }
+  return url.protocol === "https:" && url.href === value && !url.username && !url.password ? url : undefined;
+}
+
+const HOSTNAME = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+
+/** Why a production value cannot be used, or undefined. The answer never repeats the value. */
+export function productionProblem(key: string, value: string): string | undefined {
+  if (!value.trim()) return "is blank";
+  if (key === "SMTP_PASSWORD" || key === "SMTP_USER") return undefined; // literal credentials
+  if (value !== value.trim()) return "has leading or trailing space";
+  if (key === "SMTP_SSL" || key === "SMTP_STARTTLS" || key === "SMTP_AUTH") return value === "true" || value === "false" ? undefined : "must be true or false";
+  if (key === "SMTP_PORT") return /^[1-9]\d{0,4}$/.test(value) && Number(value) <= 65535 ? undefined : "must be a port number";
+  if (NUMERIC.has(key)) return /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? undefined : "must be a whole number of seconds";
+  if (key === "SMTP_HOST" || key === "WEBAUTHN_RP_ID") return HOSTNAME.test(value) ? undefined : "must be a host name, without scheme, port or path";
+  if (key === "SMTP_FROM") return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(value) ? undefined : "must be an email address";
+  if (key === "ACADEMY_REDIRECT") return exactHttps(value)?.host === ACADEMY_HOST ? undefined : `must be an exact https URL on ${ACADEMY_HOST}, with no wildcard, fragment or userinfo`;
+  // The native client's loopback redirect is http by design.
+  if (key === "GAME_CLI_REDIRECT") return value === "http://127.0.0.1/callback" || exactHttps(value) ? undefined : "must be the loopback callback or an exact https URL";
+  if (key.endsWith("_REDIRECT") || key.endsWith("_HOME") || key.endsWith("_HOME_URL") || key.endsWith("_AUDIENCE"))
+    return exactHttps(value) ? undefined : "must be an exact https URL, with no wildcard, fragment or userinfo";
+  return undefined;
+}
+
 /**
  * Reads `realm/<name>.json` and fills `${NAME}` from `IDP_NAME` in `env`, else from the file's
  * `values` (all test-only defaults). A string that is exactly one numeric placeholder becomes a
@@ -115,18 +157,21 @@ const WHOLE_PLACEHOLDER = /^\$\{([A-Z0-9_]+)\}$/;
  * the mail server, the event expiries), so one setting covers them all.
  *
  * In `production` the test-only defaults are not used: every placeholder the realm uses must come from
- * a non-empty `IDP_NAME`, except those the file lists in `productionDefaults`. All that are missing are
- * named in one error.
+ * a non-blank `IDP_NAME`, except those the file lists in `productionDefaults`, and every value given
+ * must be well formed (`productionProblem`). All that are missing or malformed are named in one error.
+ * `comparing` is for `check`, which never compares the mail password and so does not ask for it.
  */
-export function loadDefinition(env: NodeJS.ProcessEnv = process.env, name: RealmName = "members", options: { production?: boolean } = {}): RealmDefinition {
+export function loadDefinition(env: NodeJS.ProcessEnv = process.env, name: RealmName = "members", options: { production?: boolean; comparing?: boolean } = {}): RealmDefinition {
   const source = `realm/${name}.json`;
   const file = JSON.parse(readFileSync(new URL(`../${source}`, import.meta.url), "utf8")) as Record<string, unknown> & { values: Record<string, string>; productionDefaults?: string[] };
-  const missing = new Set<string>();
+  const problems = new Set<string>();
   const value = (key: string): string => {
-    if (options.production && !file.productionDefaults?.includes(key)) {
+    if (options.production) {
       const given = env[`IDP_${key}`];
-      if (!given) missing.add(`IDP_${key}`);
-      return given ?? "";
+      const optional = file.productionDefaults?.includes(key) || (options.comparing && key === "SMTP_PASSWORD");
+      const problem = given ? productionProblem(key, given) : optional && given === undefined ? undefined : "is not set";
+      if (problem) problems.add(`IDP_${key} ${problem}`);
+      if (!optional) return given ?? "";
     }
     const v = env[`IDP_${key}`] ?? file.values[key];
     if (v === undefined) throw new Error(`${source} uses \${${key}} but neither IDP_${key} nor values.${key} is set`);
@@ -137,7 +182,7 @@ export function loadDefinition(env: NodeJS.ProcessEnv = process.env, name: Realm
       const whole = node.match(WHOLE_PLACEHOLDER);
       if (whole) {
         const v = value(whole[1]!);
-        return /^\d+$/.test(v) ? Number(v) : v;
+        return NUMERIC.has(whole[1]!) && /^\d+$/.test(v) ? Number(v) : v;
       }
       return node.replace(PLACEHOLDER, (_, name: string) => value(name));
     }
@@ -158,7 +203,7 @@ export function loadDefinition(env: NodeJS.ProcessEnv = process.env, name: Realm
   if ("actionTokenGeneratedByAdminLifespan" in filled.realm) throw new Error(`${source} sets actionTokenGeneratedByAdminLifespan; it is LINK_LIFESPAN_SECONDS in src/members.ts`);
   filled.realm["actionTokenGeneratedByAdminLifespan"] = LINK_LIFESPAN_SECONDS;
   const def = "GAME_AUDIENCE" in file.values ? { ...filled, gameAudience: value("GAME_AUDIENCE") } : filled;
-  if (missing.size) throw new Error(`${source} needs a value for ${[...missing].sort().join(", ")}; a production Keycloak gets no test default. Nothing was changed`);
+  if (problems.size) throw new Error(`${source} cannot be used on a production Keycloak, which gets no test default: ${[...problems].sort().join("; ")}. Nothing was changed`);
   return def;
 }
 
@@ -402,6 +447,21 @@ function mapperProblems(owner: string, have: Mapper[], want: Mapper[]): string[]
   return problems;
 }
 
+/**
+ * `mapperProblems` for a closed list: the same mappers, and nothing about one differs, an added
+ * configuration key included. Keycloak 26.8.1 adds none of its own to the mappers these realms define.
+ */
+function exactMapperProblems(owner: string, have: Mapper[], want: Mapper[]): string[] {
+  const problems = mapperProblems(owner, have, want);
+  for (const w of want) {
+    const m = have.find((x) => x.name === w.name);
+    if (!m) continue;
+    for (const k of ["protocol", "consentRequired"]) if (m[k] !== w[k]) problems.push(`${owner} mapper ${w.name} ${k} is ${JSON.stringify(m[k] ?? null)}, not ${JSON.stringify(w[k] ?? null)}`);
+    for (const k of Object.keys(m.config)) if (!(k in w.config)) problems.push(`${owner} mapper ${w.name} has ${k} set to ${JSON.stringify(m.config[k])}, which is not in the definition`);
+  }
+  return problems;
+}
+
 const scopesOf = (kc: KeycloakAdmin, realm: string) => kc.get<Scope[]>(`/realms/${enc(realm)}/client-scopes`);
 const audienceOf = (m: Mapper): string | undefined => (m.protocolMapper === "oidc-audience-mapper" ? m.config["included.custom.audience"] : undefined);
 
@@ -509,7 +569,7 @@ async function strictProblems(kc: KeycloakAdmin, def: RealmDefinition, strict: S
       const have = (await kc.get<Scope[]>(`/realms/${enc(realm)}/clients/${found.id}/${kind}-client-scopes`)).map((s) => s.name);
       if (sorted(have) !== sorted(names)) problems.push(`client ${want.clientId} ${kind} scopes are [${sorted(have)}], not [${sorted(names)}]`);
     }
-    problems.push(...mapperProblems(`client ${want.clientId}`, found.protocolMappers ?? [], want.protocolMappers ?? []));
+    problems.push(...exactMapperProblems(`client ${want.clientId}`, found.protocolMappers ?? [], want.protocolMappers ?? []));
     const attributes = (found["attributes"] ?? {}) as Record<string, string>;
     for (const k of GRANT_ATTRIBUTES) if (attributes[k] === "true") problems.push(`client ${want.clientId} has ${k} on`);
     const logout = ((want["attributes"] ?? {}) as Record<string, string>)[POST_LOGOUT] ?? "";
@@ -521,22 +581,50 @@ async function strictProblems(kc: KeycloakAdmin, def: RealmDefinition, strict: S
   for (const [name, mappers] of Object.entries(strict.scopeMappers)) {
     const scope = scopes.find((s) => s.name === name);
     if (!scope) problems.push(`client scope ${name} does not exist`);
-    else problems.push(...mapperProblems(`client scope ${name}`, scope.protocolMappers ?? [], mappers));
+    else problems.push(...exactMapperProblems(`client scope ${name}`, scope.protocolMappers ?? [], mappers));
   }
   problems.push(...(await defaultRoleProblems(kc, realm)));
   return problems;
 }
 
-/** What a service account was given beyond its listed client roles and the realm's default role. */
+type NamedRole = Role & { clientRole?: boolean; containerId?: string };
+
+/** Every role these roles reach through composites, themselves excluded. */
+async function composedBy(kc: KeycloakAdmin, realm: string, roles: Role[]): Promise<NamedRole[]> {
+  const reached: NamedRole[] = [];
+  const seen = new Set(roles.map((r) => r.id));
+  const queue = [...roles];
+  for (let role = queue.shift(); role; role = queue.shift()) {
+    for (const child of await kc.get<NamedRole[]>(`/realms/${enc(realm)}/roles-by-id/${role.id}/composites`)) {
+      if (seen.has(child.id)) continue;
+      seen.add(child.id);
+      reached.push(child);
+      queue.push(child);
+    }
+  }
+  return reached;
+}
+
+/**
+ * What a service account or its client was given beyond the listed client roles and the realm's
+ * default role: directly, through a group, or as a role in the client's scope. A listed role cannot be
+ * widened by a composite: Keycloak refuses that on `realm-management` (`tests/academy.test.ts`).
+ */
 async function extraRoleProblems(kc: KeycloakAdmin, realm: string, client: Client, want: Record<string, string[]>): Promise<string[]> {
   const account = await kc.raw("GET", `/realms/${enc(realm)}/clients/${client.id}/service-account-user`);
   if (account.status !== 200) return []; // `serviceAccountProblems` says so
   const user = `/realms/${enc(realm)}/users/${(JSON.parse(account.body) as { id: string }).id}`;
-  const allowed = new Set([`default-roles-${realm}`, ...Object.entries(want).flatMap(([owner, roles]) => roles.map((r) => `${owner}/${r}`))]);
-  const extra = heldRoles(await kc.get<RoleMappings>(`${user}/role-mappings`)).map((h) => h.label).filter((l) => !allowed.has(l));
+  const listed = new Set(Object.entries(want).flatMap(([owner, roles]) => roles.map((r) => `${owner}/${r}`)));
+  const allowed = new Set([`default-roles-${realm}`, ...listed]);
+  const direct = heldRoles(await kc.get<RoleMappings>(`${user}/role-mappings`));
+  const extra = direct.map((h) => h.label).filter((l) => !allowed.has(l));
   const problems = extra.length ? [`client ${client.clientId} service account also holds [${sorted(extra)}]`] : [];
+
   const groups = await kc.get<{ name: string }[]>(`${user}/groups`);
   if (groups.length) problems.push(`client ${client.clientId} service account is in groups [${sorted(groups.map((g) => g.name))}]`);
+
+  const scoped = heldRoles(await kc.get<RoleMappings>(`/realms/${enc(realm)}/clients/${client.id}/scope-mappings`)).map((h) => h.label).filter((l) => !listed.has(l));
+  if (scoped.length) problems.push(`client ${client.clientId} also has [${sorted(scoped)}] in scope`);
   return problems;
 }
 
@@ -545,17 +633,7 @@ async function defaultRoleProblems(kc: KeycloakAdmin, realm: string): Promise<st
   const root = (await kc.get<{ defaultRole?: Role }>(`/realms/${enc(realm)}`)).defaultRole;
   if (!root) return [];
   const management = await clientUuid(kc, realm, "realm-management");
-  const reached: string[] = [];
-  const seen = new Set<string>();
-  const walk = async (role: Role): Promise<void> => {
-    if (seen.has(role.id)) return;
-    seen.add(role.id);
-    for (const child of await kc.get<(Role & { containerId?: string })[]>(`/realms/${enc(realm)}/roles-by-id/${role.id}/composites`)) {
-      if (child.containerId === management) reached.push(child.name);
-      await walk(child);
-    }
-  };
-  await walk(root);
+  const reached = (await composedBy(kc, realm, [root])).filter((r) => r.containerId === management).map((r) => r.name);
   return reached.length ? [`the default role ${root.name} reaches realm-management roles [${sorted(reached)}]`] : [];
 }
 

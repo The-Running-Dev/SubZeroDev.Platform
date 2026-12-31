@@ -136,6 +136,47 @@ describe.skipIf(!academy)("the academy realm", () => {
       }, new RegExp(`client academy ${kind} scopes are \\[.*email`));
     });
 
+    /** Changes the basic scope's `sub` mapper, expects `problem`, and puts it back. */
+    const alterSub = async (change: (m: Record<string, unknown> & { config: Record<string, string> }) => unknown, problem: RegExp): Promise<void> => {
+      const basic = (await env.kc.get<{ id: string; name: string }[]>(`${path}/client-scopes`)).find((s) => s.name === "basic")!;
+      const at = `${path}/client-scopes/${basic.id}/protocol-mappers/models`;
+      const was = (await env.kc.get<(Record<string, unknown> & { id: string; name: string; config: Record<string, string> })[]>(at)).find((m) => m.name === "sub")!;
+      await drift(async () => {
+        await env.kc.call("PUT", `${at}/${was.id}`, change(structuredClone(was)));
+        return () => env.kc.call("PUT", `${at}/${was.id}`, was);
+      }, problem);
+    };
+
+    it("an altered setting of an existing mapper", async () => {
+      await alterSub((m) => ({ ...m, config: { ...m.config, "access.token.claim": "false" } }), /mapper sub access\.token\.claim is "false"/);
+    });
+
+    it("a setting added to an existing mapper", async () => {
+      await alterSub((m) => ({ ...m, config: { ...m.config, "lightweight.claim": "true" } }), /mapper sub has lightweight\.claim set to "true"/);
+    });
+
+    // Keycloak 26.8.1 does not keep a change to a mapper's `consentRequired`; its type it does keep.
+    it("a changed property of an existing mapper", async () => {
+      await alterSub((m) => ({ ...m, protocolMapper: "oidc-full-name-mapper" }), /mapper sub is oidc-full-name-mapper, not oidc-sub-mapper/);
+    });
+
+    // So a listed role cannot be widened by composing another into it: Keycloak refuses even its admin.
+    it("cannot have a role composed into one of the service account's own", async () => {
+      const management = (await find("realm-management")).id;
+      const listed = await env.kc.get<{ id: string }>(`${path}/clients/${management}/roles/view-users`);
+      const other = await env.kc.get(`${path}/clients/${(await find("account")).id}/roles/view-profile`);
+      expect((await env.kc.raw("POST", `${path}/roles-by-id/${listed.id}/composites`, [other])).status).toBe(403);
+    });
+
+    it("a further role in the service client's scope", async () => {
+      const at = `${path}/clients/${(await find("invite-service")).id}/scope-mappings/realm`;
+      const role = await env.kc.get(`${path}/roles/offline_access`);
+      await drift(async () => {
+        await env.kc.call("POST", at, [role]);
+        return () => env.kc.call("DELETE", at, [role]);
+      }, /client invite-service also has \[offline_access\] in scope/);
+    });
+
     it("another client", async () => {
       await drift(() => added(`${path}/clients`, { clientId: "drift-client", protocol: "openid-connect" }), /client drift-client is neither in the definition nor built in/);
     });
