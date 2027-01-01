@@ -4,8 +4,8 @@
 # to this file. The one published port is Keycloak's, on the host's loopback address, for an SSH tunnel
 # (README.md, "The admin console"). Layer compose.tunnel.yaml over this file.
 #
-# The public hostname reaches only the proxy, which serves /realms/members/, /realms/operators/ and
-# /resources/ and answers 404 to everything else: the master realm and the admin console and API are
+# The public hostname reaches only the proxy, which serves /realms/members/, /realms/operators/,
+# /realms/academy/ and /resources/ and answers 404 to everything else: the master realm and the admin console and API are
 # not public. The operator reaches the admin side through a route added only for the session
 # (README.md, "Admin sessions"), until the Cloudflare Access gate exists.
 #
@@ -85,8 +85,9 @@ services:
       # `front` also carries Keycloak's outbound mail (Resend) and the session-only admin route.
       - front
       - db
-      # The invitation service's way in to the admin API, shared with nothing else.
+      # Each invitation service's way in to the admin API, shared with nothing else.
       - admin
+      - admin-academy
 
   # The public face of id.subzerodev.com: the paths Keycloak's reverse-proxy guide says to expose, and
   # nothing else. The configuration travels in the environment because a Portainer Git stack cannot
@@ -140,6 +141,7 @@ services:
 
             location ^~ /realms/members/ { proxy_pass $$keycloak; }
             location ^~ /realms/operators/ { proxy_pass $$keycloak; }
+            location ^~ /realms/academy/ { proxy_pass $$keycloak; }
             location ^~ /resources/ { proxy_pass $$keycloak; }
             location / { return 404; }
           }
@@ -199,6 +201,44 @@ services:
       invites:
         # The name consumers use, which no service in their own stack is likely to share.
         aliases: [identity-invites]
+
+  # The academy realm's invitation service (design/academy-realm-plan.md, Stage C): the same code as
+  # `invites`, with its own client and caller secrets, journal, daily limit and networks, so the two
+  # cannot reach each other. Nothing here depends on it, so its failure does not stop `invites`.
+  invites-academy:
+    image: ghcr.io/the-running-dev/platform-identity-invites@sha256:e5f884f96468b2103e9caeccee39c6a7f0cfcfb14857b377c281b4d783438fd3
+    restart: unless-stopped
+    environment:
+      KC_BASE_URL: http://keycloak:8080
+      INVITE_REALM: academy
+      INVITE_CLIENT_SECRET: ${ACADEMY_INVITE_CLIENT_SECRET:?Set ACADEMY_INVITE_CLIENT_SECRET}
+      INVITE_API_SECRET: ${ACADEMY_INVITE_API_SECRET:?Set ACADEMY_INVITE_API_SECRET}
+      INVITE_DAILY_LIMIT: "20"
+    volumes:
+      - invites-academy:/var/lib/invites
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    # `/readyz`, unlike `invites`: a wrong client secret or a missing role shows as unhealthy. Every
+    # five minutes, because Keycloak stores each check as a sign-in event for 30 days.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/readyz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5m
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+    networks:
+      admin-academy:
+      invites-academy:
+        aliases: [identity-invites-academy]
 
   # The scheduled backup (decided 2026-11-30, README.md "Backups"): once at start, then daily at
   # BACKUP_AT UTC. pg_dump streams through a hash and a byte count into gpg, which encrypts to the
@@ -340,6 +380,8 @@ volumes:
   # The invitation service's operation journal. Small, and the only record of an invitation in
   # flight; a lost one loses records, not accounts (workloads/identity-provider README).
   invites:
+  # The academy invitation service's journal, kept apart from the members one.
+  invites-academy:
   # Copies waiting for `upload`, in memory: nothing lands on the host's disk. They are ciphertext.
   backups:
     driver_opts:
@@ -368,4 +410,11 @@ networks:
   # it as external; internal, so nothing on it reaches anywhere else.
   invites:
     name: identity-invites
+    internal: true
+  # Keycloak and the academy invitation service only.
+  admin-academy:
+    internal: true
+  # The academy invitation service and the Academy's API, which joins it by name.
+  invites-academy:
+    name: identity-invites-academy
     internal: true

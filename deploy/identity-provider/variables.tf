@@ -78,3 +78,19 @@ variable "invite_client_secret" {
   type        = string
   sensitive   = true
 }
+
+variable "academy_invite_client_secret" {
+  description = "The academy realm's invite-service client secret. The academy admin session writes it into the var-file (README.md, \"The academy realm\")."
+  type        = string
+  sensitive   = true
+  nullable    = false
+
+  validation {
+    condition     = length(trimspace(var.academy_invite_client_secret)) > 0
+    error_message = "Set academy_invite_client_secret from the completed academy admin session; it must not be blank."
+  }
+  validation {
+    condition     = var.academy_invite_client_secret != var.invite_client_secret
+    error_message = "academy_invite_client_secret must not reuse the members invitation client's secret."
+  }
+}

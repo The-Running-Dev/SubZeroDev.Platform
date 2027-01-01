@@ -1,14 +1,16 @@
 # identity-provider deployment (OpenTofu)
 
 Keycloak at `id.subzerodev.com` (decided 2026-11-27, `design/g3/90-decisions.md`), as its own stack on the
-VPS, through `modules/app` of SubZeroDev.Infra. The issuers are `https://id.subzerodev.com/realms/members`
-and `https://id.subzerodev.com/realms/operators`, and the passkey relying-party ID is exactly
-`id.subzerodev.com`. This root manages:
+VPS, through `modules/app` of SubZeroDev.Infra. The issuers are `https://id.subzerodev.com/realms/members`,
+`https://id.subzerodev.com/realms/operators` and, after Stage C is applied,
+`https://id.subzerodev.com/realms/academy`. The passkey relying-party ID is exactly `id.subzerodev.com`.
+This root manages:
 
 - the Portainer Git stack `identity-provider` (`compose.yaml` and `compose.tunnel.yaml`): Keycloak 26.8.1
   on its own PostgreSQL 17, a filtering proxy, the tunnel connector, and the scheduled backup's two
-  services (see "Backups"), and the invitation service (see "The invitation service"). The one
-  published port is Keycloak's, on the host's loopback address (see "The admin console");
+  services (see "Backups"), and the two invitation services (see "The invitation service" and "The
+  academy realm"). The one published port is Keycloak's, on the host's loopback address (see "The admin
+  console");
 - a Cloudflare tunnel and the DNS record for `id.subzerodev.com`, which reaches only the proxy;
 - during an admin session only, a second hostname that reaches Keycloak itself (see "Admin sessions");
 - the database password (`POSTGRES_PASSWORD`, in `modules/app`) and Keycloak's bootstrap admin password
@@ -23,16 +25,15 @@ variable, no deploy job and no GitHub setting. A new version is a change to `com
 The realms are not configured here. `npm run cli -- configure` in `workloads/identity-provider` writes
 them, from the files in `realm/`, during an admin session. Name the realm every time: `configure`
 refuses a production Keycloak without `--realm NAME` or `--all-realms`, and refuses a missing
-production value before changing anything. The `academy` realm is not served here yet
-([`design/academy-realm-plan.md`](../../design/academy-realm-plan.md)).
+production value before changing anything. The `academy` realm has its own section, "The academy realm".
 
 Run everything through `./deploy/tofu.ps1 identity-provider <command>`: it loads credentials from your
 User-scope environment and the stack's values from a private var-file outside the repository.
 
 ## What id.subzerodev.com serves
 
-The proxy passes on `/realms/members/`, `/realms/operators/` and `/resources/`, the paths Keycloak's
-reverse-proxy guide says to expose, and answers `404` to everything else. So the `master` realm, the
+The proxy passes on `/realms/members/`, `/realms/operators/`, `/realms/academy/` and `/resources/`, the
+paths Keycloak's reverse-proxy guide says to expose, and answers `404` to everything else. So the `master` realm, the
 admin console, the admin REST API, `/health` and `/metrics` are not public. It also refuses, before
 matching, any path that names a parent directory, carries a path parameter (`;`), or encodes a dot, a
 slash or a backslash, so no spelling of an admin path reaches Keycloak through an allowed prefix. The
@@ -385,8 +386,20 @@ that "The workflows client" says about the realm, the Resend key and the plan be
 
 ### The academy realm
 
-The `academy` realm (Stage B of [`design/academy-realm-plan.md`](../../design/academy-realm-plan.md)) is
-configured, and both its client secrets read, by one admin session:
+The `academy` realm ([`design/academy-realm-plan.md`](../../design/academy-realm-plan.md)) is served at
+`https://id.subzerodev.com/realms/academy` and has its own invitation service, `invites-academy`. The
+Trading Academy's API joins `identity-invites-academy` by name and calls
+`http://identity-invites-academy:8080`. Its caller secret is
+`./deploy/tofu.ps1 identity-provider output -raw academy_invite_api_secret`.
+
+#### Before merging Stage C: complete Stage B
+
+Run this session on the currently deployed, pre-Stage-C revision, **before merging the deployment
+change**. It uses two automatic applies; first read `./deploy/tofu.ps1 identity-provider plan -input=false`
+and require no pending changes. If Stage B already succeeded, verify its saved results instead of
+rerunning it.
+
+The realm is configured, and both its client secrets read, by one admin session:
 
 ```powershell
 if (-not (Test-Path ~/.subzerodev/tradingacademy.json)) { Set-Content ~/.subzerodev/tradingacademy.json '{}' }
@@ -395,10 +408,83 @@ if (-not (Test-Path ~/.subzerodev/tradingacademy.json)) { Set-Content ~/.subzero
 
 [`academy-session.json`](academy-session.json) runs `configure --realm academy` with the production values.
 It puts the `invite-service` secret in the var-file as `academy_invite_client_secret`, and the `academy`
-secret in `~/.subzerodev/tradingacademy.json` as `sign_in_client_secret`. Nothing reads either until the
-later stages, so OpenTofu may warn that the var-file holds an undeclared variable. The realm stays
-unreachable from the internet until Stage C. As for "The workflows client", first read
-`./deploy/tofu.ps1 identity-provider plan`: it must show no change.
+secret in `~/.subzerodev/tradingacademy.json` as `sign_in_client_secret`. The Academy's deployment reads
+the second. Verify both values exist without printing them, that the academy invitation client secret
+is not the members invitation client secret, that `configure --realm academy` ended with `check`, and
+that the temporary admin hostname no longer answers. `academy_invite_client_secret` has no default and
+must not be null, blank or the members secret. Do not merge Stage C until these checks pass.
+
+If Stage C was merged prematurely and the secret is missing, do not insert a placeholder or attempt
+another admin-session apply from the Stage C root. Revert Stage C on the deployed repository branch
+first (Portainer reads that branch), confirm the old stack is unchanged, and finish Stage B before
+reintroducing Stage C.
+
+#### First apply of the realm's route and invitation service
+
+The plan's "F6" is the full list. Before merging Stage C, record the clean baseline plan and the
+completed Stage B checks above, plus:
+
+- `check` passing for `members` and `operators`, their client lists and settings without secrets, and a
+  digest of each client secret.
+- The running image digests, and the volumes `identity-provider_postgres` and `identity-provider_invites`.
+- A verified backup: a fresh copy, decrypted ("Reading a copy"), its sha256 matched, and restored into a
+  disposable database.
+
+Run `./deploy/tofu.ps1 identity-provider plan -input=false` against the Stage C root with the genuine
+saved credentials, before merging. It must show the stack updated in place, one new password, and no
+replacement of the stack, state or a volume. Do not record plan contents containing secrets. Once
+merged, apply from that revision after authorization and recheck the plan if the state changed. The
+apply restarts Keycloak and the proxy, so sign-in is unavailable for every realm meanwhile (about 2 to
+5 minutes on past redeploys).
+
+Then verify:
+
+1. `check --realm` for all three realms in an admin session.
+2. `https://id.subzerodev.com/realms/academy/.well-known/openid-configuration` answers with that issuer.
+3. `invites-academy` is ready. On the host:
+
+   ```sh
+   docker exec identity-provider-invites-academy-1 node -e "fetch('http://127.0.0.1:8080/readyz').then((r) => { console.log(r.status); if (!r.ok) process.exitCode = 1 }, () => { process.exitCode = 1 })"
+   ```
+
+4. Invite only the owner, then enrol a passkey from the email and verify that the realm accepts it:
+
+   ```sh
+   docker exec identity-provider-invites-academy-1 node -e "fetch('http://127.0.0.1:8080/invites', { method: 'POST', headers: { authorization: 'Bearer ' + process.env.INVITE_API_SECRET, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: 'academy-owner', email: process.argv[1] }) }).then(async (r) => { console.log(r.status, await r.text()); if (!r.ok) process.exitCode = 1 }, () => { process.exitCode = 1 })" you@example.com
+   ```
+
+5. Record the owner's academy subject for the Academy's `ACCESS_REQUEST_OWNER` without recording tokens
+   or credentials. Verify the academy client's application sign-in when the Academy API is deployed
+   with intake disabled; realm enrolment alone is not proof of that client flow.
+6. The existing secret digests match, Adventures sign-in and one invitation resend work, an `operators`
+   client authenticates, and `invites` stays healthy with `invites-academy` stopped. Restart
+   `invites-academy` and verify `/readyz` again.
+
+Until the recorder covers `academy` (the plan's Stage D), only the owner is invited, and a restore
+follows [the manual steps](../../workloads/identity-provider/README.md#the-academy-realm-after-a-restore).
+
+**Rollback:** if the Academy API has been deployed, close its intake and stop or disconnect that API
+from `identity-invites-academy` first. Otherwise a consumer attached to the external network can block
+its removal, and the API's caller secret will no longer be valid. Revert Stage C on the deployed
+repository branch and inspect the plan before applying. Verify the academy route and service are gone;
+inspect the unused networks rather than assuming the stack update removed them. Disable the realm in
+an admin session; do not delete it. Verify the existing realms and services again. Keep the database,
+the `invites-academy` volume and the var-file entry. Do not run `down -v`, and do not run `configure`
+for `academy` while it is meant to stay disabled.
+
+The reverted OpenTofu root removes the academy caller-password resource and its output. Re-enabling
+Stage C later may generate a different caller secret; refresh the Academy's deployment configuration
+from the new output before restarting its API. Never rotate or replace the members credentials as
+part of this rollback.
+
+The local, no-deploy regression checks run from the repository root:
+
+```powershell
+node --test deploy/identity-provider/tests/stage-c.test.mjs
+```
+
+They require OpenTofu and Docker Compose but no Docker engine, real credentials, provider downloads or
+remote state. A green result does not exercise a live apply or rollback.
 
 ## Open, and not settled here
 
