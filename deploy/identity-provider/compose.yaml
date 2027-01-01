@@ -221,10 +221,11 @@ services:
       - /tmp
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    # `/readyz`, unlike `invites`: a wrong client secret or a missing role shows as unhealthy.
+    # `/readyz`, unlike `invites`: a wrong client secret or a missing role shows as unhealthy. Every
+    # five minutes, because Keycloak stores each check as a sign-in event for 30 days.
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/readyz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
-      interval: 30s
+      interval: 5m
       timeout: 10s
       retries: 3
       start_period: 30s
