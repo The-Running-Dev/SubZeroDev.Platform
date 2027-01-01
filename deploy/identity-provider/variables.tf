@@ -78,3 +78,9 @@ variable "invite_client_secret" {
   type        = string
   sensitive   = true
 }
+
+variable "academy_invite_client_secret" {
+  description = "The academy realm's invite-service client secret. The academy admin session writes it into the var-file (README.md, \"The academy realm\")."
+  type        = string
+  sensitive   = true
+}

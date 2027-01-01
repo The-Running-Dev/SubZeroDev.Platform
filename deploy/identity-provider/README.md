@@ -7,7 +7,8 @@ and `https://id.subzerodev.com/realms/operators`, and the passkey relying-party 
 
 - the Portainer Git stack `identity-provider` (`compose.yaml` and `compose.tunnel.yaml`): Keycloak 26.8.1
   on its own PostgreSQL 17, a filtering proxy, the tunnel connector, and the scheduled backup's two
-  services (see "Backups"), and the invitation service (see "The invitation service"). The one
+  services (see "Backups"), and the two invitation services (see "The invitation service" and "The
+  academy realm"). The one
   published port is Keycloak's, on the host's loopback address (see "The admin console");
 - a Cloudflare tunnel and the DNS record for `id.subzerodev.com`, which reaches only the proxy;
 - during an admin session only, a second hostname that reaches Keycloak itself (see "Admin sessions");
@@ -23,16 +24,15 @@ variable, no deploy job and no GitHub setting. A new version is a change to `com
 The realms are not configured here. `npm run cli -- configure` in `workloads/identity-provider` writes
 them, from the files in `realm/`, during an admin session. Name the realm every time: `configure`
 refuses a production Keycloak without `--realm NAME` or `--all-realms`, and refuses a missing
-production value before changing anything. The `academy` realm is not served here yet
-([`design/academy-realm-plan.md`](../../design/academy-realm-plan.md)).
+production value before changing anything. The `academy` realm has its own section, "The academy realm".
 
 Run everything through `./deploy/tofu.ps1 identity-provider <command>`: it loads credentials from your
 User-scope environment and the stack's values from a private var-file outside the repository.
 
 ## What id.subzerodev.com serves
 
-The proxy passes on `/realms/members/`, `/realms/operators/` and `/resources/`, the paths Keycloak's
-reverse-proxy guide says to expose, and answers `404` to everything else. So the `master` realm, the
+The proxy passes on `/realms/members/`, `/realms/operators/`, `/realms/academy/` and `/resources/`, the
+paths Keycloak's reverse-proxy guide says to expose, and answers `404` to everything else. So the `master` realm, the
 admin console, the admin REST API, `/health` and `/metrics` are not public. It also refuses, before
 matching, any path that names a parent directory, carries a path parameter (`;`), or encodes a dot, a
 slash or a backslash, so no spelling of an admin path reaches Keycloak through an allowed prefix. The
@@ -385,7 +385,13 @@ that "The workflows client" says about the realm, the Resend key and the plan be
 
 ### The academy realm
 
-The `academy` realm (Stage B of [`design/academy-realm-plan.md`](../../design/academy-realm-plan.md)) is
+The `academy` realm ([`design/academy-realm-plan.md`](../../design/academy-realm-plan.md)) is served at
+`https://id.subzerodev.com/realms/academy` and has its own invitation service, `invites-academy`. The
+Trading Academy's API joins `identity-invites-academy` by name and calls
+`http://identity-invites-academy:8080`. Its caller secret is
+`./deploy/tofu.ps1 identity-provider output -raw academy_invite_api_secret`.
+
+The realm is
 configured, and both its client secrets read, by one admin session:
 
 ```powershell
@@ -395,10 +401,49 @@ if (-not (Test-Path ~/.subzerodev/tradingacademy.json)) { Set-Content ~/.subzero
 
 [`academy-session.json`](academy-session.json) runs `configure --realm academy` with the production values.
 It puts the `invite-service` secret in the var-file as `academy_invite_client_secret`, and the `academy`
-secret in `~/.subzerodev/tradingacademy.json` as `sign_in_client_secret`. Nothing reads either until the
-later stages, so OpenTofu may warn that the var-file holds an undeclared variable. The realm stays
-unreachable from the internet until Stage C. As for "The workflows client", first read
-`./deploy/tofu.ps1 identity-provider plan`: it must show no change.
+secret in `~/.subzerodev/tradingacademy.json` as `sign_in_client_secret`. The Academy's deployment reads
+the second. `academy_invite_client_secret` has no default, so a plain `apply` without it fails. As for
+"The workflows client", first read `./deploy/tofu.ps1 identity-provider plan`: it must show no change.
+
+#### First apply of the realm's route and invitation service
+
+The plan's "F6" is the full list. Before the apply, record:
+
+- `check` passing for `members` and `operators`, their client lists and settings without secrets, and a
+  digest of each client secret.
+- The running image digests, and the volumes `identity-provider_postgres` and `identity-provider_invites`.
+- A verified backup: a fresh copy, decrypted ("Reading a copy"), its sha256 matched, and restored into a
+  disposable database.
+
+`plan` must show the stack updated in place, one new password, and no replacement of the stack or a
+volume. The apply restarts Keycloak and the proxy, so sign-in is unavailable for every realm meanwhile
+(about 2 to 5 minutes on past redeploys).
+
+Then verify:
+
+1. `check --realm` for all three realms in an admin session.
+2. `https://id.subzerodev.com/realms/academy/.well-known/openid-configuration` answers with that issuer.
+3. `invites-academy` is ready. On the host:
+
+   ```sh
+   docker exec identity-provider-invites-academy-1 node -e "fetch('http://127.0.0.1:8080/readyz').then((r) => console.log(r.status))"
+   ```
+
+4. Invite the owner, then enrol a passkey from the email and sign in:
+
+   ```sh
+   docker exec identity-provider-invites-academy-1 node -e "fetch('http://127.0.0.1:8080/invites', { method: 'POST', headers: { authorization: 'Bearer ' + process.env.INVITE_API_SECRET, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: 'academy-owner', email: process.argv[1] }) }).then(async (r) => console.log(r.status, await r.text()))" you@example.com
+   ```
+
+5. The secret digests match, Adventures sign-in and one invitation resend work, an `operators` client
+   authenticates, and `invites` stays healthy with `invites-academy` stopped.
+
+Until the recorder covers `academy` (the plan's Stage D), only the owner is invited, and a restore
+follows [the manual steps](../../workloads/identity-provider/README.md#the-academy-realm-after-a-restore).
+
+**Rollback:** revert the change and apply, which removes the service, networks and route. Disable the
+realm; do not delete it. Keep the database, the `invites-academy` volume and the var-file entry. Do not
+run `down -v`, and do not run `configure` for `academy` while it is meant to stay disabled.
 
 ## Open, and not settled here
 

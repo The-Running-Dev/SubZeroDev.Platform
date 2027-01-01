@@ -75,6 +75,13 @@ resource "random_password" "invite_api" {
   special = false
 }
 
+# The same for the academy invitation service: the Trading Academy's stack reads it from this state
+# (output `academy_invite_api_secret`).
+resource "random_password" "academy_invite_api" {
+  length  = 48
+  special = false
+}
+
 module "app" {
   source = "git::https://github.com/The-Running-Dev/SubZeroDev.Infra.git//modules/app?ref=v2.8.0"
 
@@ -99,8 +106,11 @@ module "app" {
     KC_BOOTSTRAP_ADMIN_PASSWORD = random_password.bootstrap_admin.result
     INVITE_API_SECRET           = random_password.invite_api.result
     INVITE_CLIENT_SECRET        = var.invite_client_secret
-    BACKUP_ACCESS_KEY_ID        = var.backup_access_key_id
-    BACKUP_SECRET_ACCESS_KEY    = var.backup_secret_access_key
+    ACADEMY_INVITE_API_SECRET   = random_password.academy_invite_api.result
+    # Set by the academy admin session (academy-session.json).
+    ACADEMY_INVITE_CLIENT_SECRET = var.academy_invite_client_secret
+    BACKUP_ACCESS_KEY_ID         = var.backup_access_key_id
+    BACKUP_SECRET_ACCESS_KEY     = var.backup_secret_access_key
   }
   # The scheduled backup's destination and recipient (README.md, "Backups").
   env = {
@@ -136,5 +146,11 @@ output "admin_password" {
 output "invite_api_secret" {
   description = "The invitation service's caller secret, for the consumer's PLATFORM_INVITES_SECRET."
   value       = random_password.invite_api.result
+  sensitive   = true
+}
+
+output "academy_invite_api_secret" {
+  description = "The academy invitation service's caller secret, for the Trading Academy's PLATFORM_INVITES_SECRET."
+  value       = random_password.academy_invite_api.result
   sensitive   = true
 }
