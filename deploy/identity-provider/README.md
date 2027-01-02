@@ -121,10 +121,12 @@ The production values, which differ from the test defaults in `workloads/identit
 `IDP_GAME_CLI_REDIRECT` keeps its loopback default in both realms. The event expiries keep their test values while
 event retention is undecided.
 
-The `academy` realm takes `IDP_WEBAUTHN_RP_ID` and the `IDP_SMTP_*` values above, and these:
+The `academy` realm takes `IDP_WEBAUTHN_RP_ID` and the `IDP_SMTP_*` values above, except the sender, and
+these. `--all-realms` sets one sender for every realm, so configure `academy` on its own.
 
 | Variable | Value |
 |---|---|
+| `IDP_SMTP_FROM` | `academy@id-mail.subzerodev.com` |
 | `IDP_ACADEMY_REDIRECT` | `https://academy.subzerodev.com/api/sign-in/callback` |
 | `IDP_ACADEMY_EMAIL_BRAND` | `SubZeroDev Trading Academy` |
 | `IDP_ACADEMY_EMAIL_HOME_URL` | `https://academy.subzerodev.com/` |

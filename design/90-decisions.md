@@ -434,3 +434,12 @@ mail password apart; and a state directory names its owning Keycloak and realm i
 Rejected: **reading the roles from the token**, which the client's token does not carry. **A second
 literal name for the sign-in pages**, which puts a product name in the repository.
 Reversibility: cheap. Change the realm file or the service and run `configure`.
+
+### 2027-01-02 — The academy realm sends its email from academy@
+
+Context: [`academy-realm-plan.md`](academy-realm-plan.md) set the academy realm's sender to the existing
+`no-reply@id-mail.subzerodev.com`. The owner chose `academy@id-mail.subzerodev.com` instead.
+Chosen: the academy realm's setup and passkey emails come from `academy@`. The Resend key is unchanged:
+it is restricted to the domain, not to one address.
+Rejected: **`no-reply@`**, as `members` and `operators` use, which the plan had.
+Reversibility: cheap. Change the session file and run `configure --realm academy`.

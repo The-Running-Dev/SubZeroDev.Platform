@@ -50,7 +50,7 @@
     "smtpPassword": {
       "Env": "IDP_SMTP_PASSWORD",
       "File": "~/.subzerodev/resend-id-mail-smtp.key",
-      "Prompt": "Resend API key for no-reply@id-mail.subzerodev.com"
+      "Prompt": "Resend API key for academy@id-mail.subzerodev.com"
     },
     "secretFile": {
       "Value": "~/.subzerodev/tradingacademy.json"
@@ -71,7 +71,7 @@
     "IDP_SMTP_AUTH": "true",
     "IDP_SMTP_USER": "resend",
     "IDP_SMTP_PASSWORD": "{smtpPassword}",
-    "IDP_SMTP_FROM": "no-reply@id-mail.subzerodev.com",
+    "IDP_SMTP_FROM": "academy@id-mail.subzerodev.com",
     "IDP_ACADEMY_REDIRECT": "https://academy.subzerodev.com/api/sign-in/callback",
     "IDP_ACADEMY_EMAIL_BRAND": "SubZeroDev Trading Academy",
     "IDP_ACADEMY_EMAIL_HOME_URL": "https://academy.subzerodev.com/"
